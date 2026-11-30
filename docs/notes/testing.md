@@ -889,3 +889,19 @@ Found while proving the 0.20.3 update (docs/screenshots.md, "Video only").
   port per instance, linked by `linktool seed <asker's link dir> <answerer's link dir> 127.0.0.1
   <answerer's link port>` with both quit. The asker then sees the answerer under the name it
   advertises (`-omni.link.name`), not the "app" the seed wrote.
+
+## Steps added for the day, the pool and a lived session (2026-11-30)
+
+- `dayturn:<n>`: the model's day n days on, told with the system's own `NSCalendarDayChanged`
+  (ui.md, "The day that did not turn"). New searches are still dated by the real clock, so after
+  `dayturn:1` they land under "Yesterday".
+- `pump`: an empty event, handled by the app, which drains the main thread's autorelease pool
+  (ui.md, "The pool nothing drained"). `-omni.mainPoolDrain NO` is the arm without the drain.
+- `shotfeed:<dir>|<hoursAgo>|<seconds apart>`: the session a moment at a time, each moment's shots
+  handed to the indexer as they are stored, for what a lived session holds in memory and costs a
+  shot. Without the third part the whole session is stored first and indexed as one batch.
+- `listen` logs `listen <n> done counts[...]` after each file of steps: the bodies that ran for
+  it (end the file with a `wait` for the draws to land). `dumpui` carries `historyFolders` (title,
+  searches, open) as the sidebar words them, `calendarDay` and `mainPoolPosts`.
+- A renamed copy is a new user: it stops at "Where Omni runs" until `-omni.computeUnit gpu` is among
+  its arguments, and every step after that is sent to a window showing the chooser.

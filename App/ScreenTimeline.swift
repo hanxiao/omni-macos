@@ -620,11 +620,13 @@ private enum ShotCaption {
         guard let shot else { return "" }
         return [time(shot), subject(shot)].filter { !$0.isEmpty }.joined(separator: ", ")
     }
-    static func day(_ day: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return "Today" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
-        return day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    /// `today`: AppModel.calendarDay, so a timeline left open over midnight is worded again.
+    static func day(_ day: Date, today: Date) -> String {
+        switch SidebarFolds.daysBack(day, from: today) {
+        case 0: return "Today"
+        case 1: return "Yesterday"
+        default: return day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        }
     }
 }
 
@@ -659,12 +661,14 @@ private struct TimelineBar: View {
 }
 
 private struct DayPicker: View {
+    @Environment(AppModel.self) private var model: AppModel
     let state: ScreenTimelineState
 
     private var index: Int? { state.day.flatMap { state.days.firstIndex(of: $0) } }
 
     var body: some View {
         let _ = UIProbe.count("body.DayPicker")
+        let today = model.calendarDay
         HStack(spacing: 2) {
             Button { state.stepDay(-1) } label: { Image(systemName: "chevron.left") }
                 .disabled((index ?? 0) == 0)
@@ -672,7 +676,7 @@ private struct DayPicker: View {
                 .accessibilityLabel("Previous day")
             Menu {
                 ForEach(state.days.reversed(), id: \.self) { day in
-                    Toggle(ShotCaption.day(day), isOn: Binding(get: { state.day == day }, set: { _ in state.reload(day: day) }))
+                    Toggle(ShotCaption.day(day, today: today), isOn: Binding(get: { state.day == day }, set: { _ in state.reload(day: day) }))
                 }
                 if state.displays.count > 1 {
                     Divider()
@@ -682,7 +686,7 @@ private struct DayPicker: View {
                     }
                 }
             } label: {
-                Text(state.day.map(ShotCaption.day) ?? "").font(.callout.weight(.medium))
+                Text(state.day.map { ShotCaption.day($0, today: today) } ?? "").font(.callout.weight(.medium))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -999,9 +1003,7 @@ enum ScreenshotsDelete {
                 alert.informativeText = d.shots == 1 ? "1 screenshot, \(from.formatted(clock))"
                     : "\(d.shots.formatted()) screenshots, \(from.formatted(clock)) to \(to.formatted(clock))"
             case .day:
-                let calendar = Calendar.current
-                let day = calendar.isDateInToday(from) ? "Today" : calendar.isDateInYesterday(from) ? "Yesterday"
-                    : from.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                let day = ShotCaption.day(from, today: model.calendarDay)
                 alert.messageText = "Delete this day?"
                 alert.informativeText = "\(day), \(d.shots.formatted()) screenshot\(d.shots == 1 ? "" : "s")"
             }

@@ -111,8 +111,35 @@ public final class ScreenFrameDecoder {
 
     /// The frame's pixels (BGRA, IOSurface-backed). `parameterSets` is non-empty for a key frame.
     public func decode(_ data: Data, parameterSets: [Data]) -> CVPixelBuffer? {
-        if !parameterSets.isEmpty, !start(parameterSets) { return nil }
-        guard let session, let format else { return nil }
+        decode(run: [(data, parameterSets)])
+    }
+
+    /// A run of frames in order, a picture made of the last only (BGRA, IOSurface-backed), and the
+    /// decoder not waited for between them: the frames on the way are decoded for the next to
+    /// decode from and never converted. nil when any of them could not be decoded.
+    public func decode(run frames: [(data: Data, parameterSets: [Data])]) -> CVPixelBuffer? {
+        guard let last = frames.indices.last else { return nil }
+        let out = Handoff<CVPixelBuffer>(), failed = Handoff<Bool>()
+        for (i, f) in frames.enumerated() {
+            if !f.parameterSets.isEmpty {
+                // A new format may need a new session: what was handed to the old one is waited for.
+                if let session { VTDecompressionSessionWaitForAsynchronousFrames(session) }
+                guard start(f.parameterSets) else { return nil }
+            }
+            guard let session, let sample = sample(f.data) else { return nil }
+            var flags: VTDecodeFrameFlags = [._EnableAsynchronousDecompression]
+            if i != last { flags.insert(._DoNotOutputFrame) }
+            let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: flags, infoFlagsOut: nil) { status, _, image, _, _ in
+                if status != noErr { failed.set(true) } else if i == last, let image { out.set(image) }
+            }
+            guard status == noErr else { VTDecompressionSessionWaitForAsynchronousFrames(session); return nil }
+        }
+        if let session { VTDecompressionSessionWaitForAsynchronousFrames(session) }
+        return failed.take() == true ? nil : out.take()
+    }
+
+    private func sample(_ data: Data) -> CMSampleBuffer? {
+        guard let format else { return nil }
         var block: CMBlockBuffer?
         guard CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: data.count,
                                                  blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0,
@@ -124,14 +151,8 @@ public final class ScreenFrameDecoder {
         var size = data.count
         guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: format,
                                         sampleCount: 1, sampleTimingEntryCount: 0, sampleTimingArray: nil,
-                                        sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &sample) == noErr,
-              let sample else { return nil }
-        let out = Handoff<CVPixelBuffer>()
-        // No asynchronous flag: the handler has run by the time this returns.
-        let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
-            if status == noErr, let image { out.set(image) }
-        }
-        return status == noErr ? out.take() : nil
+                                        sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &sample) == noErr else { return nil }
+        return sample
     }
 
     private func start(_ sets: [Data]) -> Bool {

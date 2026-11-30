@@ -719,13 +719,26 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     // end-of-pass via indexingIdle(); after a debounce with no further GPU work the cache is
     // returned to the OS. The next burst re-allocates from Metal, which is invisible against a
     // pass. OMNI_IDLE_TRIM=0 disables; a numeric value overrides the delay (seconds).
+    //
+    // FIVE SECONDS, NOT SIXTY (0.20.7). With Screenshots on, an indexed shot is an image through
+    // the engine every 16 s or so of use, so sixty idle seconds never came while the Mac was in
+    // use and the buffers one image leaves (542 MB, Nano, a 1920 x 1080 picture) were held all
+    // day. An isolated run fed a 3840 x 2160 shot every 5 s for five minutes (36 of 60 indexed,
+    // most of them 5 s apart), the two delays back to back on one build: the footprint through
+    // the session 2,776 MB on average against 2,958, under 2.4 GB at 35% of the looks against
+    // 4%, and 2,222 MB against 2,752 thirty seconds after the last shot (2,145 at rest before).
+    // What letting go costs is the next allocation: the image embed 124 ms p50 against 123 (36
+    // shots each), and a query with its embedding on the 9.73M-row bench index 17.2 ms p50 /
+    // 36.9 p90 with the cache let go before every one against 16.9 / 36.3 kept
+    // (`OMNI_SEARCHREAL_COLD=1 omni-verify searchreal`). Shots 5 s apart mostly still share a
+    // warm cache: the trim is asked for when an update ends, after its screen text is read.
     private let trimLock = NSLock()
     private var trimGen: UInt64 = 0
     private var lastGPUWork = Date.distantPast   // stamped at every run() exit
     private static let idleTrimDelay: TimeInterval? = {
         let env = ProcessInfo.processInfo.environment["OMNI_IDLE_TRIM"]
         if env == "0" { return nil }
-        return env.flatMap { Double($0) } ?? 60
+        return env.flatMap { Double($0) } ?? 5
     }()
 
     /// A batch on the Neural Engine waiting on queries finishes now: a Pause waits for it.

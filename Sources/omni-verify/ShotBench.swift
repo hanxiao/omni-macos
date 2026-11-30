@@ -4,6 +4,7 @@ import CoreVideo
 import ImageIO
 import Vision
 import VideoToolbox
+import Accelerate
 import UniformTypeIdentifiers
 #if canImport(OmniKit)
 import OmniKit
@@ -867,7 +868,7 @@ enum ShotBench {
                 let short = max(1, min(size.width, size.height))
                 long = min(max(size.width, size.height), Int((Double(side) * Double(max(size.width, size.height)) / Double(short)).rounded(.up)))
             }
-            return history.picture(of: shot, maxDimension: long) == nil ? -1 : ms(t)
+            return history.picture(of: shot, maxDimension: long, fit: .display) == nil ? -1 : ms(t)
         }
         func report(_ name: String, _ entries: [ScreenHistory.Entry], width: Int) {
             let t = Date()
@@ -1049,7 +1050,217 @@ enum ShotBench {
         try? still(out, type: .png, quality: nil).write(to: URL(fileURLWithPath: path))
     }
 
+    /// `shotbench stages <source> <prose> <photo> <new scratch dir> [--scale 1|2] [--points WxH]`:
+    /// where the time goes when a frame is taken out of the video, each stage through the app's own
+    /// code on the generated session recorded by `ScreenHistory.record`: the jump from a key frame
+    /// to a shot (a thumbnail, a click on the track, a served read), the frame as a CGImage, its fits
+    /// (a tile, the index's picture, a served picture), what the index reads of it, a JPEG.
+    static func stages(_ args: [String]) {
+        guard args.count >= 4 else { print("usage: shotbench stages <source> <prose> <photo> <new scratch dir> [--scale 1|2] [--points WxH]"); return }
+        var scale = 1, points = (1920, 1080)
+        var i = 4
+        while i + 1 < args.count {
+            if args[i] == "--scale" { scale = Int(args[i + 1]) ?? 1 }
+            if args[i] == "--points" { let p = args[i + 1].split(separator: "x").compactMap { Int($0) }; if p.count == 2 { points = (p[0], p[1]) } }
+            i += 2
+        }
+        let source = (try? String(contentsOfFile: args[0], encoding: .utf8)) ?? ""
+        let prose = (try? String(contentsOfFile: args[1], encoding: .utf8)) ?? ""
+        let photo = CGImageSourceCreateWithURL(URL(fileURLWithPath: args[2]) as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        let renderer = Renderer(scale: scale, points: points, source: source, prose: prose, photo: photo)
+        let proseHeight = renderer.prose.boundingRect(with: CGSize(width: 924, height: 1e7), options: [.usesLineFragmentOrigin]).height + 560
+        let script = session(source: renderer.source, proseHeight: proseHeight, frames: 150)
+        let frames = script.map { renderer.render($0.1) }
+        let root = URL(fileURLWithPath: args[3])
+        let segments = root.appendingPathComponent("history"), stills = root.appendingPathComponent("stills")
+        try? FileManager.default.createDirectory(at: segments, withIntermediateDirectories: true)
+        func stat(_ name: String, _ v: [Double], unit: String = "ms") {
+            let o = v.sorted()
+            guard !o.isEmpty else { print("\(name): nothing"); return }
+            print(String(format: "%@  n=%d  mean %.1f  p50 %.1f  p90 %.1f  max %.1f %@", name.padding(toLength: 34, withPad: " ", startingAt: 0),
+                         o.count, o.reduce(0, +) / Double(o.count), o[o.count / 2], o[min(o.count - 1, o.count * 9 / 10)], o.last!, unit))
+        }
+        let t0 = Date().timeIntervalSince1970 - 3600
+        var recordMs: [Double] = []
+        do {
+            let writer = ScreenHistory(history: segments, stills: stills)
+            for (k, frame) in frames.enumerated() {
+                let t = Date()
+                _ = writer.record(frame, time: t0 + Double(k) * 5, display: 1, app: script[k].1.app == 0 ? "Editor" : "Browser",
+                                  title: script[k].1.app == 0 ? "source.swift" : "Field notes", settled: script[k].2, scale: Double(scale))
+                recordMs.append(ms(t))
+            }
+            writer.stop()
+        }
+        print("session: \(frames.count) frames \(renderer.width)x\(renderer.height) at \(scale)x")
+        stat("record (signature, gate, encode)", recordMs)
+
+        // The jump: every shot of the session asked for from the newest back, so each is decoded
+        // from its key frame and none is a step from the one before.
+        let history = ScreenHistory(history: segments, stills: stills)
+        let all = history.shots(from: t0 - 1, to: t0 + 5 * Double(frames.count) + 1)
+        var jump: [Double] = []
+        for shot in all.reversed() { let t = Date(); _ = history.pixels(shot); jump.append(ms(t)) }
+        stat("jump to a shot, cold", jump)
+        var step: [Double] = []
+        for shot in all { let t = Date(); _ = history.pixels(shot); step.append(ms(t)) }
+        stat("step to the next shot", step)
+
+        // The frame in hand (the reader holds it): what each use makes of it.
+        let indexed = all.filter(\.indexed)
+        var image: [Double] = [], still: [Double] = [], tile: [Double] = [], served: [Double] = [], read: [Double] = [], text: [Double] = []
+        var jpegServed: [Double] = [], jpegFull: [Double] = [], pieces = 0, side = 0
+        for shot in indexed {
+            guard let pixels = history.pixels(shot) else { continue }
+            var t = Date(); let cg = ScreenCodec.cgImage(pixels); image.append(ms(t))
+            t = Date(); let atStill = history.picture(of: shot)?.image; still.append(ms(t))
+            t = Date(); _ = history.picture(of: shot, maxDimension: 456, fit: .display); tile.append(ms(t))
+            t = Date(); let atServed = history.picture(of: shot, maxDimension: 1568)?.image; served.append(ms(t))
+            if let atStill {
+                side = ScreenText.readSide(width: atStill.width, height: atStill.height, dpi: nil)
+                t = Date(); let big = ScreenText.fitted(atStill, long: side); read.append(ms(t))
+                if let big {
+                    pieces = ScreenText.tiles(width: big.width, height: big.height).count
+                    t = Date(); _ = ScreenText.recognize(pieces: big); text.append(ms(t))
+                }
+            }
+            if let atServed { t = Date(); _ = Self.still(atServed, type: .jpeg, quality: 0.8, hardware: true); jpegServed.append(ms(t)) }
+            if let cg { t = Date(); _ = Self.still(cg, type: .jpeg, quality: 0.8, hardware: true); jpegFull.append(ms(t)) }
+        }
+        print("indexed shots: \(indexed.count) of \(all.count)")
+        stat("frame as a CGImage", image)
+        stat("picture at the index's size", still)
+        stat("picture for a tile (456), as the window fits it", tile)
+        stat("picture as served (1568)", served)
+        stat("enlarged for the reader (\(side))", read)
+        stat("text read in \(pieces) pieces", text)
+        stat("JPEG of the served picture", jpegServed)
+        stat("JPEG of the whole frame", jpegFull)
+
+        // The fit alone, CoreGraphics at high quality (0.20.6) against vImage's, and how far apart
+        // the two pictures are.
+        if let shot = indexed.first, let pixels = history.pixels(shot) {
+            if let image = ScreenCodec.cgImage(pixels) {
+                print("the decoded frame's colour space: \(image.colorSpace?.name as String? ?? "unnamed") \(String(describing: image.colorSpace))")
+                let keys = [kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrixKey]
+                print("its attachments: " + keys.map { "\($0)=\(CVBufferCopyAttachment(pixels, $0, nil).map { "\($0)" } ?? "none")" }.joined(separator: " "))
+                if let same = scaledCG(pixels, renderer.width, renderer.height, .none), let a = Self.pixels(same, renderer.width, renderer.height) {
+                    print(String(format: "the frame drawn into sRGB at its own size against its own bytes: %.1f dB", psnr(a, pixels)))
+                }
+            }
+            for long in [456, 1568, 1920] where long < renderer.width {
+                let w = long, h = Int((Double(renderer.height) * Double(long) / Double(renderer.width)).rounded())
+                var cgMs: [Double] = [], viMs: [Double] = [], medMs: [Double] = []
+                var viOut: CGImage?, cgOut: CGImage?
+                for _ in 0 ..< 10 {
+                    var t = Date(); cgOut = scaledCG(pixels, w, h, .high); cgMs.append(ms(t))
+                    t = Date(); _ = scaledCG(pixels, w, h, .medium); medMs.append(ms(t))
+                    t = Date(); viOut = scaledVImage(pixels, w, h); viMs.append(ms(t))
+                }
+                stat("fit to \(long): CoreGraphics high", cgMs)
+                stat("fit to \(long): CoreGraphics medium", medMs)
+                stat("fit to \(long): vImage high quality", viMs)
+                if let cgOut, let viOut, let a = Self.pixels(cgOut, w, h), let b = Self.pixels(viOut, w, h) {
+                    print(String(format: "    vImage against CoreGraphics high: %.1f dB", psnr(a, b)))
+                    if let dump = ProcessInfo.processInfo.environment["SHOTBENCH_DUMP"] {
+                        try? Self.still(cgOut, type: .png, quality: nil).write(to: URL(fileURLWithPath: "\(dump)/fit-\(long)-cg.png"))
+                        try? Self.still(viOut, type: .png, quality: nil).write(to: URL(fileURLWithPath: "\(dump)/fit-\(long)-vimage.png"))
+                    }
+                }
+            }
+        }
+
+        // The decoder alone: a run from a key frame to the frame before the next, a frame at a time
+        // (each waited for and made a picture of, as through 0.20.6) against the run handed over
+        // whole (`decode(run:)`), and whether the last frame is the same picture.
+        guard let encoder = ScreenFrameEncoder(width: renderer.width, height: renderer.height) else { return }
+        let encoded = frames.compactMap { encoder.encode($0) }
+        let keys = encoded.indices.filter { encoded[$0].isKey } + [encoded.count]
+        var everyMs: [Double] = [], runMs: [Double] = [], keptMs: [Double] = [], same = 0, runs = 0
+        let kept = ScreenFrameDecoder()
+        for round in 0 ..< 3 {
+            for (from, to) in zip(keys, keys.dropFirst()) where to - from > 1 {
+                let a = ScreenFrameDecoder(), b = ScreenFrameDecoder()
+                let run = (from ..< to).map { (data: encoded[$0].data, parameterSets: encoded[$0].parameterSets) }
+                var t = Date()
+                var whole: CVPixelBuffer?
+                for f in run { whole = a.decode(f.data, parameterSets: f.parameterSets) }
+                everyMs.append(ms(t))
+                t = Date(); let handed = b.decode(run: run); runMs.append(ms(t))
+                t = Date(); _ = kept.decode(run: run); keptMs.append(ms(t))
+                if round == 0 {
+                    runs += 1
+                    if let whole, let handed, psnr(whole, handed) == .infinity { same += 1 }
+                }
+            }
+        }
+        stat("run of \(ScreenCodec.keyInterval), a frame at a time", everyMs)
+        stat("the run handed over whole", runMs)
+        stat("the same, the decoder kept", keptMs)
+        print("the last frame is the same picture: \(same) of \(runs) runs")
+    }
+
+    private static func scaledCG(_ pixels: CVPixelBuffer, _ w: Int, _ h: Int, _ quality: CGInterpolationQuality) -> CGImage? {
+        guard let image = ScreenCodec.cgImage(pixels), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
+        cg.interpolationQuality = quality
+        cg.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return cg.makeImage()
+    }
+
+    private static func scaledVImage(_ pixels: CVPixelBuffer, _ w: Int, _ h: Int) -> CGImage? {
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixels), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+              let out = cg.data else { return nil }
+        var src = vImage_Buffer(data: base, height: vImagePixelCount(CVPixelBufferGetHeight(pixels)),
+                                width: vImagePixelCount(CVPixelBufferGetWidth(pixels)), rowBytes: CVPixelBufferGetBytesPerRow(pixels))
+        var dst = vImage_Buffer(data: out, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: cg.bytesPerRow)
+        guard vImageScale_ARGB8888(&src, &dst, nil, vImage_Flags(kvImageHighQualityResampling)) == kvImageNoError else { return nil }
+        return cg.makeImage()
+    }
+
+    private static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &info) { p in
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return ok == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
+    }
+
+    /// `shotbench held <Screen History> <Screenshots>`: what the history keeps in memory. The
+    /// process's footprint before anything is read, with every segment's table read, with one shot
+    /// read (a reader at rest: its decoder and the frame it gave), and after the reader's rest.
+    static func held(_ args: [String]) {
+        guard args.count >= 2 else { print("usage: shotbench held <Screen History> <Screenshots>"); return }
+        // SHOTBENCH_REST=<seconds>: how long the reader is kept, for looking at the decoder's own process meanwhile.
+        let rest = ProcessInfo.processInfo.environment["SHOTBENCH_REST"].flatMap { Double($0) } ?? 2
+        let history = ScreenHistory(history: URL(fileURLWithPath: args[0]), stills: URL(fileURLWithPath: args[1]), readerRest: rest)
+        let f0 = footprintMB()
+        let t = Date()
+        let all = history.shots(from: 0, to: Date().timeIntervalSince1970 + 86_400)
+        let f1 = footprintMB()
+        print(String(format: "tables: %d shots listed in %.0f ms, %+.1f MB (%.0f bytes a shot)", all.count, ms(t), f1 - f0, (f1 - f0) * 1_048_576 / Double(max(all.count, 1))))
+        guard let shot = all.last else { return }
+        for round in 1 ... 3 {
+            let before = footprintMB()
+            // Read as a tile's fit reads it: every page of the frame.
+            autoreleasepool { _ = history.picture(of: shot, maxDimension: 456, fit: .display) }
+            let kept = footprintMB(), readers = history.readersKept
+            if rest > 2 { print(String(format: "round %d: reader kept, %+.1f MB here", round, kept - before)); fflush(stdout) }
+            Thread.sleep(forTimeInterval: rest + 1.5)
+            print(String(format: "round %d: one shot read %+.1f MB with %d reader kept; after its rest %+.1f MB with %d", round, kept - before, readers,
+                         footprintMB() - before, history.readersKept))
+        }
+    }
+
     static func run(_ args: [String]) {
+        if args.first == "stages" { stages(Array(args.dropFirst())); return }
+        if args.first == "held" { held(Array(args.dropFirst())); return }
         if args.first == "migrate" { migrate(Array(args.dropFirst())); return }
         if args.first == "state" { state(Array(args.dropFirst())); return }
         if args.first == "thumbs" { thumbs(Array(args.dropFirst())); return }

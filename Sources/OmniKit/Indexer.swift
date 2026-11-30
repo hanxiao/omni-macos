@@ -2374,6 +2374,7 @@ public final class Indexer: @unchecked Sendable {
             if cursorsGone { sweepTurnTexts() }
             p.notRead = Array(walkOutcome.unreadableDirs) + blindRoots + rereadsMissedLock.withLock { Array(rereadsMissed) }
         }
+        embedder.indexingIdle()   // before the wait for the screen text too: see `update`
         drainScreenText()
         // Identifiers of files indexed before IDIndex existed, then the contents no file holds.
         // A complete pass only, like the sweep above; cancellable like everything in it.
@@ -3171,7 +3172,13 @@ public final class Indexer: @unchecked Sendable {
     /// Vision nor Vision on the GPU. `all`: the end of a pass, the lane drained first. Anything not
     /// added is left to the enrichment (re-armed).
     func addReadScreenText(all: Bool) {
+        let t0 = omniPerfEnabled ? Date() : nil
         let (reads, dropped) = screenLane.take(all: all, cancelled: isCancelled, limit: stallLimit)
+        defer {
+            if let t0, !reads.isEmpty || dropped > 0 {
+                omniPerfLog(String(format: "screen-text added=%d dropped=%d waited+added=%.0fms", reads.count, dropped, -t0.timeIntervalSinceNow * 1000))
+            }
+        }
         var notDone = dropped
         for r in reads {
             if isCancelled { notDone += 1; continue }
@@ -4247,6 +4254,11 @@ public final class Indexer: @unchecked Sendable {
         omniPerfLog(String(format: "update events=%d files=%d work=%d dedup=%d deleted=%d prefixes=%d tokens=%d %.0fms",
                            paths.count, files.count, work.count, dedupHits, toDelete.count, vanishedPrefixes.count,
                            ((embedder as? OmniEngine)?.tokensProcessed ?? 0) - tok0, -tUpdate.timeIntervalSinceNow * 1000))
+        // Asked for before the screen text is waited for as well as after: the wait is Vision's,
+        // seconds a shot with the engine idle, and the buffers the pictures left were held
+        // through it (41 shots embedded 16 at a time: 3.2 GB for the 85 s their text took, where
+        // 2.5 was enough; one shot's 542 MB for its 2 s).
+        embedder.indexingIdle()
         drainScreenText()
         embedder.indexingIdle()   // arm the debounced GPU buffer-cache trim
         return !work.isEmpty || !toDelete.isEmpty || (finished && !vanishedPrefixes.isEmpty)

@@ -674,9 +674,65 @@ final class ScreenHistoryTests: XCTestCase {
         XCTAssertEqual([fitted.image.width, fitted.image.height, fitted.width], [2000, 1125, 2560])
         let read = try XCTUnwrap(history.picture(of: shot))
         XCTAssertEqual([read.image.width, read.image.height, read.width], [1280, 720, 2560])
+        // A tile the window draws is fitted another way: the same size, the same picture.
+        let tile = try XCTUnwrap(history.picture(of: shot, maxDimension: 2000, fit: .display))
+        XCTAssertEqual([tile.image.width, tile.image.height, tile.width], [2000, 1125, 2560])
+        XCTAssertLessThan(apart(try seen(fitted.image), try seen(tile.image)), 8, "the two fits are one picture")
+        XCTAssertEqual(history.picture(of: shot, maxDimension: 4096, fit: .display)?.image.width, 2560, "never enlarged")
         history.clear()
         XCTAssertNil(history.shot(atPath: path), "a cleared history has no shot at the path")
         XCTAssertNil(history.picture(of: shot))
+    }
+
+    /// A picture as it is seen: drawn into sRGB, whatever colour space it is in.
+    private func seen(_ image: CGImage) throws -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        try out.withUnsafeMutableBytes { p in
+            let cg = try XCTUnwrap(CGContext(data: p.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                             space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            cg.interpolationQuality = .none
+            cg.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return out
+    }
+
+    private func apart(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        Double(zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(max(a.count, 1))
+    }
+
+    /// The fit a tile is drawn with (vImage) puts the picture where the index's fit (CoreGraphics)
+    /// puts it: one block on a dark screen has its middle at the same place in both, to a quarter
+    /// of a pixel, and is as bright.
+    func testATilesFitDoesNotMoveThePicture() throws {
+        let w = 2560, h = 1440
+        let pixels = ScreenCodec.makePixelBuffer(width: w, height: h)!
+        CVPixelBufferLockBaseAddress(pixels, [])
+        let cg = try XCTUnwrap(CGContext(data: CVPixelBufferGetBaseAddress(pixels), width: w, height: h, bitsPerComponent: 8,
+                                         bytesPerRow: CVPixelBufferGetBytesPerRow(pixels), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                         bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        cg.setFillColor(CGColor(gray: 0.08, alpha: 1)); cg.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        cg.setFillColor(CGColor(gray: 0.9, alpha: 1)); cg.fill(CGRect(x: 701, y: 333, width: 403, height: 207))
+        CVPixelBufferUnlockBaseAddress(pixels, [])
+        let r = try XCTUnwrap(history.record(pixels, time: t0, display: 1, app: "Xcode", title: "a.swift", settled: false))
+        let shot = r.shot      // not one the index takes (a block shows little); its frame is read all the same
+        for side in [456, 1000, 2000] {
+            let exact = try XCTUnwrap(history.picture(of: shot, maxDimension: side)).image
+            let tile = try XCTUnwrap(history.picture(of: shot, maxDimension: side, fit: .display)).image
+            XCTAssertEqual([tile.width, tile.height], [exact.width, exact.height])
+            func middle(_ image: CGImage) throws -> (x: Double, y: Double, light: Double) {
+                let bytes = try seen(image)
+                var sum = 0.0, sx = 0.0, sy = 0.0
+                for y in 0 ..< image.height { for x in 0 ..< image.width {
+                    let v = max(0, Double(bytes[(y * image.width + x) * 4 + 1]) - 40)      // the block, not the screen behind it
+                    sum += v; sx += v * Double(x); sy += v * Double(y)
+                } }
+                return (sx / sum, sy / sum, sum / Double(image.width * image.height))
+            }
+            let a = try middle(exact), b = try middle(tile)
+            XCTAssertEqual(a.x, b.x, accuracy: 0.25, "side \(side)")
+            XCTAssertEqual(a.y, b.y, accuracy: 0.25, "side \(side)")
+            XCTAssertEqual(a.light, b.light, accuracy: a.light * 0.03, "side \(side)")
+        }
     }
 
     func testClearLeavesNothingAndRecordingGoesOn() throws {
@@ -747,6 +803,112 @@ final class ScreenHistoryTests: XCTestCase {
         XCTAssertEqual(tally.read.frames, 3 * 8 * 30)
         // And one at a time afterwards, back to front.
         for i in (0 ..< 30).reversed() { XCTAssertLessThan(meanDifference(sources[i], try XCTUnwrap(h.pixels(shots[i]))), 4, "frame \(i)") }
+    }
+
+    /// Every byte of two frames, colour and all.
+    private func sameBytes(_ a: CVPixelBuffer, _ b: CVPixelBuffer) -> Bool {
+        CVPixelBufferLockBaseAddress(a, .readOnly); CVPixelBufferLockBaseAddress(b, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(a, .readOnly); CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        let w = CVPixelBufferGetWidth(a), h = CVPixelBufferGetHeight(a)
+        guard w == CVPixelBufferGetWidth(b), h == CVPixelBufferGetHeight(b) else { return false }
+        let pa = CVPixelBufferGetBaseAddress(a)!, sa = CVPixelBufferGetBytesPerRow(a)
+        let pb = CVPixelBufferGetBaseAddress(b)!, sb = CVPixelBufferGetBytesPerRow(b)
+        return (0 ..< h).allSatisfy { memcmp(pa + $0 * sa, pb + $0 * sb, w * 4) == 0 }
+    }
+
+    /// A jump hands the run from the key frame to the decoder whole and has a picture made of its
+    /// last frame only. What comes back is, byte for byte, the frame that stepping there one
+    /// frame at a time gives: at the key frame, after it, the last before the next key and past it.
+    func testAJumpGivesTheFrameSteppingGives() throws {
+        let h = open()
+        for i in 0 ..< 40 {
+            XCTAssertNotNil(h.record(frame(page: 1, typed: i), time: t0 + Double(i) * 5, display: 1, app: "Xcode", title: "a.swift", settled: false))
+        }
+        h.stop()
+        let shots = everyShot(h)
+        XCTAssertEqual(shots.count, 40)
+        let stepping = open()
+        let stepped = try shots.map { try XCTUnwrap(stepping.pixels($0)) }
+        for i in [0, 1, 7, 29, 30, 31, 39] {
+            let jumped = try XCTUnwrap(open().pixels(shots[i]), "frame \(i)")
+            XCTAssertTrue(sameBytes(stepped[i], jumped), "frame \(i) jumped to is the frame stepped to")
+        }
+        // And backwards through one history, every read a jump inside a run already begun.
+        let back = open()
+        for i in (0 ..< 40).reversed() { XCTAssertTrue(sameBytes(stepped[i], try XCTUnwrap(back.pixels(shots[i]))), "frame \(i), going back") }
+    }
+
+    /// The run as the decoder is given it, against the same frames given one at a time.
+    func testARunHandedOverDecodesToTheLastFrameOfTheRun() throws {
+        let encoder = try XCTUnwrap(ScreenFrameEncoder(width: width, height: height))
+        let frames = try (0 ..< 12).map { try XCTUnwrap(encoder.encode(frame(page: 3, typed: $0))) }
+        let one = ScreenFrameDecoder(), whole = ScreenFrameDecoder()
+        var last: CVPixelBuffer?
+        for f in frames { last = try XCTUnwrap(one.decode(f.data, parameterSets: f.parameterSets)) }
+        let run = try XCTUnwrap(whole.decode(run: frames.map { ($0.data, $0.parameterSets) }))
+        XCTAssertTrue(sameBytes(try XCTUnwrap(last), run))
+        // The decoder goes on from where the run left it.
+        let next = try XCTUnwrap(encoder.encode(frame(page: 3, typed: 12)))
+        XCTAssertTrue(sameBytes(try XCTUnwrap(one.decode(next.data, parameterSets: next.parameterSets)),
+                                try XCTUnwrap(whole.decode(next.data, parameterSets: next.parameterSets))))
+        XCTAssertNil(whole.decode(run: []))
+        // A frame that is not one fails the run, and the frames before it do not come back in its place.
+        XCTAssertNil(ScreenFrameDecoder().decode(run: [(frames[0].data, frames[0].parameterSets), (Data(repeating: 7, count: 64), [])]))
+    }
+
+    /// The tables of the segments asked for longest ago are let go, and a segment asked for again
+    /// is read again: every frame is still its own, in any order, and the listings do not change.
+    func testOldSegmentsTablesAreLetGoAndReadAgain() throws {
+        let h = ScreenHistory(history: dir.appendingPathComponent("Screen History"), stills: dir.appendingPathComponent("Screenshots"),
+                              segmentFrames: 2, tablesKept: 4)
+        let sources = recordThirtyPages(h)
+        XCTAssertGreaterThan(h.tablesHeld, 0)
+        h.stop()
+        let all = everyShot(h)
+        XCTAssertEqual(all.count, 30)
+        XCTAssertEqual(Set(all.map(\.segment)).count, 15)
+        XCTAssertLessThanOrEqual(h.tablesHeld, 4, "fifteen segments listed, four tables kept")
+        let paths = indexed(h)
+        for round in 0 ..< 2 {
+            for i in round == 0 ? Array(0 ..< 30) : Array((0 ..< 30).reversed()) {
+                XCTAssertLessThan(meanDifference(sources[i], try XCTUnwrap(h.pixels(all[i]))), 4, "frame \(i), round \(round)")
+                XCTAssertLessThanOrEqual(h.tablesHeld, 4)
+            }
+        }
+        XCTAssertEqual(everyShot(h), all)
+        XCTAssertEqual(indexed(h), paths)
+        for path in paths { XCTAssertNotNil(h.shot(atPath: path)) }
+        // A segment being written keeps its table whatever else is asked for.
+        let more = try XCTUnwrap(h.record(frame(page: 900), time: thirtyTime(29) + 50, display: 1, app: "App", title: "Late", settled: false))
+        _ = everyShot(h)
+        XCTAssertNotNil(h.record(frame(page: 901), time: thirtyTime(29) + 55, display: 1, app: "App", title: "Late", settled: false))
+        let late = h.shots(from: thirtyTime(29) + 40, to: thirtyTime(29) + 60)
+        XCTAssertEqual(late.map(\.index), [0, 1], "the open segment's frames are numbered on from its own table")
+        XCTAssertEqual(late.first?.segment, more.shot.segment)
+        XCTAssertLessThan(meanDifference(frame(page: 901), try XCTUnwrap(h.pixels(late[1]))), 4)
+    }
+
+    /// With nothing read for a while the last reader goes too: its decoder and the frame it held.
+    /// A read meanwhile keeps it, and a read after it is the same frame.
+    func testTheLastReaderIsLetGoWhenNothingIsRead() throws {
+        let h = ScreenHistory(history: dir.appendingPathComponent("Screen History"), stills: dir.appendingPathComponent("Screenshots"),
+                              readerRest: 1)
+        for i in 0 ..< 6 {
+            XCTAssertNotNil(h.record(frame(page: 1, typed: i), time: t0 + Double(i) * 5, display: 1, app: "Xcode", title: "a.swift", settled: false))
+        }
+        h.stop()
+        let shots = everyShot(h)
+        let first = try XCTUnwrap(h.pixels(shots[4]))
+        XCTAssertEqual(h.readersKept, 1)
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertNotNil(h.pixels(shots[5]))
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(h.readersKept, 1, "read 0.6 s ago: not rested yet")
+        let deadline = Date().addingTimeInterval(10)
+        while h.readersKept > 0, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        XCTAssertEqual(h.readersKept, 0)
+        XCTAssertTrue(sameBytes(first, try XCTUnwrap(h.pixels(shots[4]))), "the same frame after the rest")
+        XCTAssertEqual(h.readersKept, 1)
     }
 
     /// Shots deleted, pruned and cleared while they are being read: a read gives the shot's own

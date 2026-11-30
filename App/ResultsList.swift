@@ -685,7 +685,7 @@ struct ResultRow: View {
     /// whether it is a directory, and this is read from `body` - on a row whose file lives on a
     /// network share that is a blocking round trip on the main thread (7 ms warm, seconds cold),
     /// paid again for every row on every redraw. NSString does it purely lexically.
-    private var fileName: String { ResultPath.name(hit.path, modified: hit.modified) }
+    private var fileName: String { ResultPath.name(hit.path, modified: hit.modified, today: ResultPath.isShot(hit.path) ? model.calendarDay : .distantPast) }
     /// Emphasized = selected AND the window is key: the state that earns the solid accent fill and
     /// white text. A non-key window falls back to the unemphasized grey, like every native list.
     private var emphasized: Bool { selected && controlActive == .key }
@@ -922,6 +922,7 @@ struct PassagesView: View {
 }
 
 struct ResultGridItem: View {
+    @Environment(AppModel.self) private var model: AppModel
     let hit: SearchHit
     let selected: Bool
     /// Non-nil when this cell stands for a stack of duplicates.
@@ -930,7 +931,7 @@ struct ResultGridItem: View {
     var onToggleStack: (() -> Void)? = nil
     @Environment(\.controlActiveState) private var controlActive
     /// Lexical, not filesystem - see the note on ResultRow.fileName.
-    private var fileName: String { ResultPath.name(hit.path, modified: hit.modified) }
+    private var fileName: String { ResultPath.name(hit.path, modified: hit.modified, today: ResultPath.isShot(hit.path) ? model.calendarDay : .distantPast) }
 
     var body: some View {
         VStack(spacing: 6) {

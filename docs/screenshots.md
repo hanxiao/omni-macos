@@ -658,7 +658,8 @@ under the temporary directory (a later launch deletes the folders of launches th
 - READERS. One decoder walking from the key frame served every read through 0.20.2's timeline; a
   grid of results asks for four thumbnails at once (`Thumbnail.decodeGate`). The history keeps up
   to four readers (`readerCount`), each with its decoder, open segment and last decoded frame,
-  and drops to one at rest. 40 thumbnails at 256, three interleaved rounds: p50 10.9-12.5 ms from
+  and drops to one at rest (to none 5 s after the last read, from 0.20.7: "Out of the video
+  faster"). 40 thumbnails at 256, three interleaved rounds: p50 10.9-12.5 ms from
   the video against 17.2-19.6 ms from 0.20.2's files; wall 259-319 ms four at a time against
   318-396 ms.
 - A READ BESIDE A DELETE. A delete rewrites a segment beside itself and renames it over. A reader
@@ -841,6 +842,149 @@ frame carries its parameter sets, and a stretch re-encoded after a delete decode
 segment, so nothing is migrated. Retention stays 30 days (Han). `omni-verify eval` cannot see this:
 its screenshots are drawn PNG files, never through the codec.
 
+## Out of the video faster, and less kept (0.20.7, measured 2026-11-30)
+
+Han, 2026-11-30: review what the recent releases added, make it faster and lighter, and nothing
+worse for it. Measured first, stage by stage (`omni-verify shotbench stages <source> <prose>
+<photo> <scratch> [--scale 1|2] [--points WxH]`: the drawn 150-shot session through
+`ScreenHistory.record`, then each thing made of a frame, through the app's own code), M3 Ultra.
+
+| a stage, ms | 1920 x 1080 | 3840 x 2160 |
+|---|---|---|
+| record a shot (signature, gate, encode) | 11.0-11.2 | 28.5-29.4 |
+| jump to a shot from its key frame, mean / p90 | 34.3 / 58.5 | 87-90 / 151-155 |
+| step to the next shot | 2.5 | 5.6-5.7 |
+| the frame fitted for a tile (456 long) | 7.6 | 23.3-27.0 |
+| fitted as served (1568 long) | 11.8 | 30.3-31.0 |
+| fitted as the index holds it (a 2x display) | | 36.3 |
+| enlarged for the reader (2880 / 5760 long) | 25.2 | 22.3 / 98.2 |
+| its text read, 8 / 28 pieces | 849-859 | 843 / 1,945 |
+| a JPEG of the served picture / of the whole frame | 3.3 / 4.1 | 3.3 / 13.3-14.6 |
+
+THE JUMP WAS MOSTLY FRAMES NOBODY LOOKED AT. A shot that is not the next one is decoded from its
+key frame, up to 29 frames before it, and each of those was decoded synchronously and converted to
+BGRA as if it were wanted. `ScreenFrameDecoder.decode(run:)` hands the run to VideoToolbox whole
+(asynchronous decompression, `kVTDecodeFrame_DoNotOutputFrame` on every frame but the last) and
+waits once.
+
+| a run of 30 frames, ms | 1920 x 1080 | 3840 x 2160 |
+|---|---|---|
+| a frame at a time, each made a picture of (0.20.6) | 57.8-58.6 | 152-154 |
+| each waited for, a picture of the last only | 25.8 | 58.7-66.1 |
+| the run handed over (shipped), a new decoder | 15.6-16.4 | 48.8-51.2 |
+| the same, the decoder kept | 12.8 | 44.7-45.5 |
+| jump to a shot through `ScreenHistory.pixels`, mean / p90 | 8.2 / 12.1 | 25.8-26.9 / 41.7-43.0 |
+
+The last frame is the same bytes whichever way (every run of the session, and
+`testAJumpGivesTheFrameSteppingGives`, `testARunHandedOverDecodesToTheLastFrameOfTheRun`). It is
+what a tile, a click on the track, a served read, a deleted span's re-encode and a recorder's
+starting gate wait for.
+
+A TILE IS FITTED BY vImage (`ScreenHistory.Fit.display`, `Thumbnail.render` only): 0.6 ms against
+7.6 at 1920 x 1080 and 3.9-4.0 against 23.3-27.0 at 3840 x 2160. The two fits set side by side are
+one picture to the eye, the picture in the same place (`testATilesFitDoesNotMoveThePicture`: its
+middle within a quarter of a pixel, as bright within 3%) and 33-34 dB apart by the numbers: other
+weights, and no conversion of colour. A decoded frame carries the Rec. 709 tag (`CoreMedia709`),
+CoreGraphics converts it to sRGB as it scales (37.1 dB from the frame's own bytes at its own
+size), and the tile keeps the frame's colour space instead. So everything the index is given (its
+picture, the reader's, an exported HEIC) and everything served stays CoreGraphics: no vector moves.
+
+SERVED. An answer's pictures (`include_images`) were made one after another as their rows were
+written; the first ten media results are made four at a time now (`MCPAdapter.fourAtATime`: as
+many as the window decodes at once and as many readers as the history keeps). And a served date
+was spelled by a formatter made for the call, an ISO8601DateFormatter 185 µs and a DateFormatter
+39 µs, five dates a screenshot row and four a stretch: `ServedClock` spells them from the clock's
+fields in 4 µs and 2 µs, the same text to the formatters' own rounding (ServedClockTests; 1.6
+million moments on nine time zones and 1.2 million around every midnight before that).
+
+Through the app (isolated renamed copies, Nano, the session at 3840 x 2160 fed: 150 stored, 41
+indexed; 0.20.6 from /Applications against this build, runs interleaved, other jobs on the Mac
+throughout; served over the MCP endpoint, `uv run Tools/agenteval/shotserved.py`):
+
+| | 0.20.6 | now |
+|---|---|---|
+| launch ready | 0.97 s | 0.97 s (1.54 once) |
+| 150 frames stored | 9.04 s | 9.01-9.05 s |
+| the 41 pictures in the index (one update) | 5,117 ms | 5,039-5,113 ms |
+| 20 searches of the shots, ten results each | 191-233 ms | 133-179 ms |
+| the same with their ten pictures | 21.2-23.0 s | 5.5-6.2 s |
+| ten whole reads, newest first (each a jump) | 1,289-1,344 ms | 716-740 ms |
+| ten whole reads, oldest first | 768-797 ms | 579-599 ms |
+| ten region reads | 561-588 ms | 375-390 ms |
+| a scrub of 171 steps: decode p50 / p90 / max | 40.1-42.6 / 140-141 / 163-172 ms | 15.2-15.9 / 40.8-41.3 / 46.6-48.1 ms |
+| its wall time | 9.7-9.9 s | 3.3-3.4 s |
+| main-thread blocks over 250 ms | 0 | 0 |
+
+Five rounds of the plain searches on 0.20.6 and seven on this build are in those ranges; two more
+on 0.20.6 (637, 735 ms) and two on this build (450, 605 ms) met another job's use of the GPU, a
+query at 25-38 ms where it is 7-11, and are left out on both sides.
+
+KEPT IN MEMORY, AND LET GO NOW.
+
+- A READER AT REST. With nothing being read the history kept one reader, its decoder and its last
+  frame, for as long as the app ran. The decoder is the system's (VTDecoderXPCService): 170 MB
+  there for a 3840 x 2160 history, under 1 MB in Omni. After 5 s with nothing read it goes
+  (`readerRest`; 7 MB in the service then), and the next read is a jump.
+- THE TABLES. A segment's table (every frame's time, window and place in its file) was kept once
+  anything had asked for it: 73 MB for thirty days of shots 5 s apart with every day visited
+  (`shotbench held`: 172,800 shots, 443 bytes each), and more with every day kept. The 128
+  segments asked for last are kept, beside those being written (`tablesKept`); one read again is
+  0.6 ms. A window's name is held once for the shots that share it, not once a shot.
+- THE ENGINE'S BUFFERS. An indexed shot is an image through the engine, which kept the buffers it
+  leaves (542 MB) until sixty idle seconds had passed: with a shot every 16 s or so, all day. Five
+  seconds now (OmniEngine, "FIVE SECONDS, NOT SIXTY"). An isolated run fed a shot every 5 s for five
+  minutes (`shotfeed:<dir>|1|5`; 36 of 60 indexed), the two delays back to back on one build:
+
+  | | 60 s | 5 s |
+  |---|---|---|
+  | footprint through the session, mean | 2,958 MB | 2,776 MB |
+  | looks (every 2 s) under 2.4 GB | 4% | 35% |
+  | 30 s after the last shot | 2,752 MB | 2,222 MB |
+  | image embed a shot, p50 | 123 ms | 124 ms |
+  | text read a shot, p50 | 2,160 ms | 2,187 ms |
+
+  At rest before the session: 2,145 MB. A query with its embedding on the 9.73M-row bench index:
+  16.9 ms p50 / 36.3 p90 with the cache kept, 17.2 / 36.9 with it let go before every query.
+  And the trim is asked for before an update or a pass waits for its screen text, not only
+  after: the wait is Vision's, with the engine idle. With the 5 s delay and the ask only after,
+  the 41 pictures' buffers were held through the 85 s their text took (3,180-3,215 MB); asked
+  for before as well, 2,440-2,500.
+
+  The footprint 25 s after each journey in turn (and 75 s after the session, where both builds
+  have let their buffers go):
+
+  | 25 s after | 0.20.6 | now |
+  |---|---|---|
+  | the session indexed and its text read | 2,581 MB | 2,063-2,065 MB |
+  | the served journeys, two rounds | 2,605 MB | 2,118 MB |
+  | a scrub of the timeline | 2,135 MB | 2,133-2,152 MB |
+  | a grid of results that are shots | 2,653 MB | 2,136-2,151 MB |
+  | 75 s after the session | 2,060-2,069 MB | 2,057-2,062 MB |
+
+  By kind the two are the same at rest: 1,819 MB of the model on the GPU, 190-225 MB of heap.
+- WHAT THE WINDOW REPLACED WHILE NO EVENT CAME (`MainPoolDrain`; notes/ui.md, "The pool nothing
+  drained"): not the feature's, found by its journeys run six times over.
+
+MEASURED AND LEFT AS IT IS.
+
+- THE TEXT IS 96% OF WHAT A SHOT COSTS and none of it is Omni's: 849 ms of 890 at 1920 x 1080.
+  Handing the reader its pieces differently changes nothing (a frame's eight pieces: a handler a
+  piece 840 ms, one handler with a region a request 808, a copy of each piece 815, four at once
+  816; English only 769 and 44 of 48 pieces read the same). A profile of it is threads waiting on
+  the inference they asked for.
+- NOT READING A PIECE THE READER HAS READ. Of the 328 pieces of the session's 41 indexed shots, 36-37
+  are byte for byte a piece of one of the eight indexed shots before; of the rest 5-9 are within
+  24 of 255 of the same place in the shot before, and the others really changed (a furthest
+  sample 222-227 of 255 on average). The gate indexes a shot because it is new. Not built.
+- THE TEXT LANE'S PRIORITY. In the app a 3840 x 2160 shot at 2x is read in 2.0-2.2 s on the lane's
+  utility queue, where the bench's main thread takes 0.85 s. It is work done beside the user's, and
+  an update waits for it before the next (a file saved just then is indexed that much later).
+  Left: the lane is serial by measurement, and a higher priority takes the performance cores from
+  whatever is in front.
+- THE SERVED PICTURE'S FIT. vImage would take 23 ms off a whole read of a 3840 x 2160 shot
+  (30.8 to 7.2 at 1568 long). Left on CoreGraphics: an agent's reader may ignore a colour tag, and
+  the picture's numbers would change.
+
 ## Isolated runs
 
 An isolated run (`-omni.dbDir`) reads `-omni.screenshots.enabled` from its arguments only and
@@ -852,7 +996,7 @@ does not have (`screen-access allowed=false`, the no-access pane). What it recor
 screen: it goes to scratch and is deleted with the run. A second Omni on that screen is in the
 shots only under another bundle id: ScreenCaptureKit leaves an app out by bundle id, whatever pid
 the filter was built from (a 1500 x 950 window turning dark read novelty 0.001; from the renamed
-copy of `Scripts/chaos-app.sh`, 0.149 and 0.126, indexed). Otherwise its shots are fed: perf-script `shotfeed:<dir>[|hoursAgo]` puts PNG frames
+copy of `Scripts/chaos-app.sh`, 0.149 and 0.126, indexed). Otherwise its shots are fed: perf-script `shotfeed:<dir>[|hoursAgo[|seconds apart]]` puts PNG frames
 (`<n>[@<display>][!] <App> - <Title>.png`, "!" for a settled shot, 5 s apart) through the path a capture
 takes. Other steps: `screenshots:on|off|clear`, `shotselect:<n>`, `shotscrub:<n>`,
 `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`,

@@ -1862,11 +1862,11 @@ final class AppModel {
     /// Record a prepared session instead of the screen (the `shotfeed` script step): PNG frames in
     /// name order, 5 s apart, the first `hoursAgo` back from now. `<n>[!] <App> - <Title>.png`; a
     /// "!" after the number marks the shot the user stopped on.
-    func feedScreenshots(from dir: URL, hoursAgo: Double) {
+    func feedScreenshots(from dir: URL, hoursAgo: Double, apart: Double = 0) {
         try? FileManager.default.createDirectory(at: Self.screenHistoryDirectory, withIntermediateDirectories: true)
         refreshScreenshotsRoot()
         let recorder = screenRecorder ?? makeScreenRecorder()
-        recorder.feed(dir, start: Date().timeIntervalSince1970 - hoursAgo * 3600) { stored, indexed in
+        recorder.feed(dir, start: Date().timeIntervalSince1970 - hoursAgo * 3600, apart: apart) { stored, indexed in
             omniPerfLog("shotfeed stored=\(stored) indexed=\(indexed)")
         }
     }
@@ -3302,6 +3302,8 @@ final class AppModel {
         loadIgnore()
         loadPerf()
         loadHistory()   // the query-image sweep and the dead-recents prune run when it arrives
+        watchCalendarDay()
+        MainPoolDrain.install()
         if let raw = UserDefaults.standard.string(forKey: "omni.historyMode"), let m = HistoryMode(rawValue: raw) { historyMode = m }
         if UserDefaults.standard.object(forKey: "omni.saveServingHistory") != nil {
             saveServingHistory = UserDefaults.standard.bool(forKey: "omni.saveServingHistory")
@@ -3391,6 +3393,56 @@ final class AppModel {
         if searchHistory.count != before { persistHistory() }
     }
 
+    // MARK: - The calendar day
+
+    /// TODAY, AS THE WINDOW WORDS IT: the start of the current day in the Mac's calendar and time
+    /// zone. Observed, and moved when the day turns (`watchCalendarDay`). Whatever says "Today" or
+    /// "Yesterday", opens a folder because it is recent or folds one because it is old reads this
+    /// and never `Date()`: a body that asks the clock is not run again when the clock moves. Omni
+    /// left running over midnight went on calling yesterday's searches "Today", and the next
+    /// search then made a second "Today" above it, since a day's row is drawn from its date and
+    /// its date had not changed (Han, 2026-11-30).
+    private(set) var calendarDay = Calendar.current.startOfDay(for: Date())
+    /// `dayturn:<n>` (perf script): the day, n days on from the clock's.
+    @ObservationIgnored private var dayOffsetForScript = 0
+    @ObservationIgnored private var dayObservers: [NSObjectProtocol] = []
+
+    /// The system says when the day turns (also after a sleep through midnight, on waking), when
+    /// the clock is set and when the time zone moves; it promises no exact time for the first, so
+    /// the day is read again whenever Omni comes to the front.
+    private func watchCalendarDay() {
+        guard dayObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        let sources: [(NotificationCenter, Notification.Name)] = [
+            (center, .NSCalendarDayChanged), (center, .NSSystemClockDidChange), (center, .NSSystemTimeZoneDidChange),
+            (center, NSApplication.didBecomeActiveNotification),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification),
+        ]
+        for (from, name) in sources {
+            dayObservers.append(from.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshCalendarDay() }
+            })
+        }
+    }
+
+    private func refreshCalendarDay() {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: cal.date(byAdding: .day, value: dayOffsetForScript, to: Date()) ?? Date())
+        guard today != calendarDay else { return }
+        calendarDay = today
+        omniPerfLog("calendar-day " + SidebarFolds.dayKey(today))
+        // What the new day makes too old leaves now, not at the next search.
+        let before = searchHistory.count
+        pruneHistory()
+        if searchHistory.count != before { persistHistory() }
+    }
+
+    /// `dayturn:<n>` (perf script): the day turns n times, told as the system tells it.
+    func turnDayForScript(_ days: Int) {
+        dayOffsetForScript += days
+        NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+    }
+
     // MARK: - Search history
 
     /// The sidebar's Bookmarks section, most recently used first.
@@ -3407,7 +3459,7 @@ final class AppModel {
     var historyDays: [(day: Date, range: Range<Int>, month: Bool)] {
         let items = searchHistory
         let cal = Calendar.current
-        let today = cal.startOfDay(for: Date())
+        let today = calendarDay
         if daysCache.revision == historyRevision, daysCache.today == today { return daysCache.days }
         let cutoff = cal.date(byAdding: .day, value: -(Self.historyDayFolders - 1), to: today) ?? today
         var days: [(day: Date, range: Range<Int>, month: Bool)] = []

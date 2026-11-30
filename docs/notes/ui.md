@@ -2010,3 +2010,80 @@ The File menu and a row's menu said "Show in Finder" and "Move to Trash" over it
   which is what changed. One earlier run of 0.20.2 did draw rows (ResultRow, Thumbnail) and compares
   with nothing here: counts are compared within one regime.
 
+
+## The day that did not turn (History, 2026-11-30)
+
+Han: "the left drawer history where 'today', 'yesterday' group wont updated if omni stays in backend
+longer than 24h". Omni left running over midnight went on calling yesterday's searches "Today"; the
+next search then made a second "Today" above it.
+
+A BODY THAT ASKS THE CLOCK IS NOT RUN AGAIN WHEN THE CLOCK MOVES. The folders were right
+(`AppModel.historyDays` is rebuilt "when the day turns", its cache keyed by the day), but nothing ran
+the section's body at midnight: Observation runs a body when a property it read is written, and the
+day was `Date()`. And once a search did run it, the old day's row kept its title: a `DayRow` was
+given its date and whether it is open, both unchanged, so SwiftUI did not run its body, and the
+title was worked out there (`Calendar.isDateInToday`).
+
+- `AppModel.calendarDay`: the start of today, observed, moved by `NSCalendarDayChanged` (which the
+  system also posts on waking from a sleep through midnight), a clock or time zone change, a wake,
+  and Omni coming to the front (the notification promises no exact time). What the day's turn makes
+  older than Settings > History keeps is pruned then, not at the next search.
+- Whatever words a date against today is handed that day and reads no clock: the History section,
+  its `DayRow` (`today` is a stored input, so the row is drawn again), which folders start open
+  (`SidebarFolds.isOpen(today:)`), the timeline's day menu and its Delete alert, and a shot's name in
+  the results (the time alone today, the date before it otherwise: `ResultPath.name(today:)`).
+- Through the app (isolated renamed copy, `seedhistory:1500:5000`, then `dayturn:1`, which moves the
+  model's day and posts the system's notification; `dumpui` reads the folders through the row's own
+  title function): before, "Today (2, open), Yesterday (5, open), Sat, Nov 28 ..."; after, with no
+  search and no click, "Yesterday (2, open), Sun, Nov 29 (5), Sat, Nov 28 ...", the searches past
+  the retention gone (42 folders to 31). `body.DayRow` ran 13 times at the turn and not at the
+  search that followed. The window's own picture shows the same rows.
+- Not changed: Settings > Storage's "Last indexed ... ago" is worded when the pane is drawn.
+
+## The pool nothing drained (2026-11-30)
+
+Looking for leaks in the screenshot journeys (an isolated instance, the journeys six times over,
+the footprint at rest after each): 2,146, 2,179, 2,193, 2,201, 2,209, 2,218 MB, 8 MB more a cycle
+at the end. `leaks` counted the same 269,266 unreferenced blocks before and after four more cycles
+(one-time tables, the tokenizer's among them): nothing leaked in its sense. `heap` by class: every
+cycle left 36 more `CellHostingView`, `ListTableRowView` and `NSHostingView<AnyView>` with their
+text layout, and by step it was each visit to Recents or a folder, whose list is made anew. Every
+one of them was referenced from one place (`leaks --trace`): a page of the main thread's
+autorelease pool.
+
+APPKIT DRAINS THE MAIN THREAD'S POOL WHEN IT HAS HANDLED AN EVENT, AND AT NO OTHER TIME. Its loop is
+a pool, the wait for an event, the event, the drain. What the main thread does while it waits (a
+timer, a main-queue block, a SwiftUI update for a value that changed) autoreleases into the pool of
+the event still to come. A script-driven instance gets no events at all, so nothing it replaced
+was ever freed. A user's Omni gets them while it is used; left behind other windows while it
+indexes, records and answers agents, it gets none for hours, and whatever the window replaced in
+that time is kept until the pointer next crosses it.
+
+`MainPoolDrain` (App/MainPoolDrain.swift): a run loop observer on the main loop's default mode.
+When the loop has woken for something and is about to wait, and no event was handled in the last
+5 s (`NSApp.currentEvent`'s time), it posts an empty application-defined event; the loop comes
+round, handles it, and the pool goes. Work that follows a drain by less than 5 s is looked at
+again when the 5 s are up (one timer, only then). An idle Omni is not woken; one at work handles
+one empty event every 5 s at most.
+
+| ten visits each to a folder and Recents | cells | rows | laid-out text | footprint |
+|---|---|---|---|---|
+| before | 1 | 24 | 272 | 2,160 MB |
+| after, drain off (`-omni.mainPoolDrain NO`, 0.20.6's way) | 301 | 324 | 1,777 | 2,216 MB |
+| the same, after one empty event by hand (`pump`) | 1 | 24 | 277 | 2,196 MB |
+| after, drain on | 1 | 24 | 277 | 2,175 MB |
+
+The six cycles with the drain: 2,110, 2,126, 2,141, 2,143, 2,144, 2,148 MB (the first two fill the
+thumbnail cache), 917,000 heap blocks at the end against 1,120,000.
+
+- The empty event is in the app's own queue and nowhere else: the login session's idle clock
+  (`CGEventSource.secondsSinceLastEventType`, which the screen recorder's away rule reads) went on
+  counting through ten of them, for all input and for application-defined events alike.
+- Posted only in the default mode: a menu, a drag and a modal panel run their own loops on their
+  own events.
+- `NSApp.currentEvent` can be the empty event for code that runs after it and before the next real
+  one. The three readers (a drag's start, a menu's validation, hangwatch's click mark) run inside
+  a real event's handling.
+- A MEASUREMENT ON A SCRIPT-DRIVEN INSTANCE THAT COUNTS MEMORY NEEDS EVENTS, or it measures the pool:
+  perf-script `pump` posts one. Footprints taken before this note on such instances include
+  whatever the window had replaced since launch.

@@ -3732,3 +3732,18 @@ keeps once per file were taken from whichever row came last.
   | update, search p50 / p99 | 11.8 / 365 ms | 13.2 / 369, 13.5 / 343 ms |
   | delpaths 100,000 files | 87.80, 90.79 s | 86.27, 87.17 s |
   | delpaths, search p50 / p99 | 9.0 / 322, 9.9 / 315 ms | 8.8 / 345, 9.5 / 309 ms |
+
+## The buffers one image left, and the dates a served answer spelled (2026-11-30)
+
+- THE IDLE TRIM IS 5 S, NOT 60 (OmniEngine, "FIVE SECONDS, NOT SIXTY"). MLX's buffer cache was let
+  go after sixty idle seconds, which never came with Screenshots on (an indexed shot is an image
+  through the engine every 16 s or so of use): 542 MB held all day. Measured with the two delays
+  back to back and a query on the 9.73M-row bench index with the cache let go before each
+  (`OMNI_SEARCHREAL_COLD=1 omni-verify searchreal`: 17.2 ms p50 against 16.9, digest
+  134b9ff183fd2f29 as before); the table is in docs/screenshots.md, "Out of the video faster".
+- A SERVED DATE IS SPELLED BY HAND (`ServedClock`): every result row made a DateFormatter (39 µs)
+  and every screenshot row five ISO8601DateFormatters (185 µs each). Same text, by test against
+  both formatters on ten time zones.
+- A SERVED ANSWER'S PICTURES ARE MADE FOUR AT A TIME (`MCPAdapter.fourAtATime`), the first ten media
+  results ahead of the rows: 20 searches with ten 3840 x 2160 shots each, 21.2-23.0 s to 5.5-5.8 s.
+

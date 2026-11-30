@@ -59,12 +59,8 @@ enum MCPAdapter {
 
     /// yyyy-MM-dd in the local calendar. The only date format that is unambiguous to a reader who
     /// does not know the server's locale, and the only precision a relevance question ever needs.
-    static func shortDate(_ epoch: Double) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date(timeIntervalSince1970: epoch))
-    }
+    /// Spelled by hand (ServedClock): a DateFormatter made for every result was 39 µs a row.
+    static func shortDate(_ epoch: Double) -> String { ServedClock.day(epoch) }
 
     /// What `initialize` tells a client about the whole server. Also the body of SKILL.md
     /// (AgentSkill), so it is written for an agent reading it cold.
@@ -461,6 +457,17 @@ enum MCPAdapter {
             // Judged over the whole pool, so a later page is folded by the same measure as the first.
             let poolWeak = listing ? [] : VectorStore.weakFold(pool.map(\.representative))
             let weaker = reps.indices.map { offset + $0 < poolWeak.count ? poolWeak[offset + $0] : false }
+            // THE PICTURES FIRST, FOUR AT A TIME. Each is a decode, a fit and a JPEG (for a shot a
+            // jump into the video), and made one after another as their rows were written, ten of
+            // them were the answer's time: 1,136 ms a search of 3840 x 2160 shots, 555 once a jump
+            // cost a third (docs/screenshots.md). The first `maxInlineImages` media results, which
+            // are the ones inlined unless one fails; a later one is still made in its turn below.
+            func isMedia(_ h: SearchHit) -> Bool { h.fileKind == FileKind.image.rawValue || h.fileKind == FileKind.scan.rawValue }
+            var pictures: [Int: String?] = [:]
+            if includeImages {
+                let ahead = Array(reps.indices.filter { isMedia(reps[$0]) }.prefix(maxInlineImages))
+                for (k, made) in Self.fourAtATime(ahead.count, { thumbnailBase64(for: reps[ahead[$0]]) }).enumerated() { pictures[ahead[k]] = made }
+            }
             for (i, h) in reps.enumerated() {
                 let score = Int((max(0, min(1, h.score)) * 100).rounded())
                 let locator = passages[i]?.locator ?? h.locator
@@ -492,14 +499,13 @@ enum MCPAdapter {
                     if !snippet.isEmpty { text += "\n   \(String(snippet.prefix(maxSnippet)))" }
                 }
                 content.append(["type": "text", "text": text])
-                let isMedia = h.fileKind == FileKind.image.rawValue || h.fileKind == FileKind.scan.rawValue
                 // Not every screenshot's picture on the command line as well: ten of them cost 285 ms a
                 // search (34 ms without), for pictures an agent mostly never opens. read_file of the
                 // link gives the one it wants (docs/screenshots.md, "A shot as a link").
-                if includeImages && isMedia {
+                if includeImages && isMedia(h) {
                     if inlined >= maxInlineImages {
                         cappedSkips += 1                         // genuinely skipped by the cap
-                    } else if let b64 = thumbnailBase64(for: h) {
+                    } else if let b64 = pictures[i] ?? thumbnailBase64(for: h) {
                         content.append(["type": "image", "data": b64, "mimeType": "image/jpeg", pictureMark: screen[h.path]?.link ?? h.path])
                         inlined += 1
                     }
@@ -1269,6 +1275,21 @@ enum MCPAdapter {
     }
 
     // MARK: - Inline thumbnails
+
+    /// `work(0 ..< count)`, four at a time, in order. Four threads and no more: as many pictures
+    /// as the window decodes at once, and as many readers as the screen history keeps.
+    private static func fourAtATime<T>(_ count: Int, _ work: @escaping @Sendable (Int) -> T) -> [T] {
+        guard count > 1 else { return (0 ..< count).map(work) }
+        let slots = UnsafeMutablePointer<T?>.allocate(capacity: count)
+        slots.initialize(repeating: nil, count: count)
+        defer { slots.deinitialize(count: count); slots.deallocate() }
+        nonisolated(unsafe) let out = slots       // each index is written by one lane only
+        let lanes = min(4, count)
+        DispatchQueue.concurrentPerform(iterations: lanes) { lane in
+            for k in stride(from: lane, to: count, by: lanes) { out[k] = work(k) }
+        }
+        return (0 ..< count).map { slots[$0]! }
+    }
 
     /// A base64 JPEG thumbnail for a media hit, longest edge `inlineImageMaxEdge`. Image hits
     /// are downsampled from the file; scanned-PDF hits render the matching page. nil if the

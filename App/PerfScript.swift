@@ -15,7 +15,7 @@ import os
 /// `wait:<seconds>`, `intent:<text>` (the Shortcuts search action's own search, logged). For recording the intro video: `type:<text>` (a key at a time, searching at
 /// each word), `similar:<path>`, `select:<result index>`, `map:<folder>`, `frame:<w>x<h>`
 /// (window size, centered), `front`, `appearance:light|dark`, `ocrview:raw|rendered|split|triple`, `ocrpage:<n>`, `history:<n>`, `sort:<order>`,
-/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `ocrrun:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
+/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `ocrrun:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
 /// CPU is read, so what it set in motion is counted too. `repeat:<n>` before a step repeats it.
 @MainActor
 enum PerfScript {
@@ -75,6 +75,8 @@ enum PerfScript {
                 omniPerfLog("listen \(n) \(step)")
                 if step.hasPrefix("wait:") { try? await Task.sleep(for: .seconds(Double(step.dropFirst(5)) ?? 0)) } else { perform(step, model) }
             }
+            // What the window drew for this file's steps (end it with a wait for the draws to land).
+            omniPerfLog("listen \(n) done" + UIProbe.takeTotals())
             try? "".write(toFile: path + ".done", atomically: true, encoding: .utf8)
             n += 1
         }
@@ -201,6 +203,8 @@ enum PerfScript {
                 sv.contentView.scroll(to: NSPoint(x: 0, y: max(0, (doc - view) * f)))
                 sv.reflectScrolledClipView(sv.contentView)
             }
+        case "dayturn": model.turnDayForScript(Int(arg) ?? 1)   // the calendar day turns n times, told as the system tells it
+        case "pump": MainPoolDrain.post()   // an empty event: the app handles it and drains the main thread's autorelease pool
         case "historyfold":   // open or close the n-th History folder (a day or a month), newest first; -k: the k-th month
             NotificationCenter.default.post(name: .omniPerfHistoryFold, object: Int(arg) ?? 0)
         case "sort": model.sortOrder = SortOrder(rawValue: arg) ?? .relevance
@@ -387,6 +391,14 @@ enum PerfScript {
                 "timeline": ScreenTimelineState.current?.perfSummary ?? [:],
                 "folderCounts": model.folderFileCounts,   // the sidebar's per-folder numbers
                 "history": model.searchHistory.prefix(20).map { ["text": $0.displayText, "source": $0.source] },
+                // The History folders as the sidebar words them on the model's day.
+                "historyFolders": model.historyDays.map { d in
+                    ["title": DayRow.title(d.day, month: d.month, today: model.calendarDay),
+                     "searches": model.historyItems(in: d.range).count,
+                     "open": SidebarFolds.load().isOpen(d.day, month: d.month, today: model.calendarDay)] as [String: Any]
+                },
+                "calendarDay": SidebarFolds.dayKey(model.calendarDay),
+                "mainPoolPosts": MainPoolDrain.posted,
                 "indexing": model.indexState == .indexing,
                 "indexedFiles": model.indexedFiles,
                 "paused": model.isPaused,
@@ -471,10 +483,11 @@ enum PerfScript {
             if arg == "clear" { model.clearClipboardHistory() } else { model.setClipboardEnabled(arg == "on") }
         case "screenshots": // on | off | clear (Clear without its confirmation)
             if arg == "clear" { model.clearScreenshots() } else { model.setScreenshotsEnabled(arg == "on") }
-        case "shotfeed":    // <dir>[|hoursAgo]: record a prepared session of PNG frames instead of the screen
+        case "shotfeed":    // <dir>[|hoursAgo[|seconds apart]]: record a prepared session of PNG frames instead of the screen
             let parts = arg.split(separator: "|").map(String.init)
             if let dir = parts.first {
-                model.feedScreenshots(from: URL(fileURLWithPath: dir), hoursAgo: parts.count > 1 ? Double(parts[1]) ?? 1 : 1)
+                model.feedScreenshots(from: URL(fileURLWithPath: dir), hoursAgo: parts.count > 1 ? Double(parts[1]) ?? 1 : 1,
+                                      apart: parts.count > 2 ? Double(parts[2]) ?? 0 : 0)
             }
         case "shotselect":  // the n-th shot of the day on the timeline (negative: from the newest)
             NotificationCenter.default.post(name: .omniPerfShot, object: "select:" + arg)

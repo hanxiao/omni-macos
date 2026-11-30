@@ -358,7 +358,7 @@ struct Sidebar: View {
             let all = model.historyDays
             let pick = n >= 0 ? (all.indices.contains(n) ? all[n] : nil)
                               : all.filter(\.month).dropFirst(-n - 1).first
-            if let d = pick { $folds.day(d.day, month: d.month).wrappedValue.toggle() }
+            if let d = pick { $folds.day(d.day, month: d.month, today: model.calendarDay).wrappedValue.toggle() }
         }
         .sheet(isPresented: Binding(get: { model.showPhotoPicker }, set: { model.showPhotoPicker = $0 })) { PhotoSourcePicker() }
         // The system's alert, not a sheet laid out by hand: macOS places the title and the buttons,
@@ -499,6 +499,8 @@ private struct HistorySections: View {
             }
         }
         let days = model.historyDays
+        // The day the rows are worded for: read here, so the section is drawn again when it turns.
+        let today = model.calendarDay
         if !days.isEmpty {
             Section(isExpanded: $folds.section("History")) {
                 // FLAT ROWS, not a DisclosureGroup. A disclosure triangle anywhere in the List makes
@@ -512,9 +514,9 @@ private struct HistorySections: View {
                 // change at 20,000 searches, once per batch of an agent's searches (2026-10-26). The
                 // days and the open days' searches are one flat list. Past 30 days a folder is a
                 // month (AppModel.historyDays).
-                ForEach(rows(days)) { row in
+                ForEach(rows(days, today: today)) { row in
                     switch row.kind {
-                    case .day(let day, let range, let month): dayRow(day, range, month: month)
+                    case .day(let day, let range, let month): dayRow(day, range, month: month, today: today)
                     case .search(let item): historyRow(item, indent: true)
                     }
                 }
@@ -535,23 +537,23 @@ private struct HistorySections: View {
         init(id: String, kind: Kind) { self.id = id.hashValue; self.kind = kind }
     }
 
-    private func rows(_ days: [(day: Date, range: Range<Int>, month: Bool)]) -> [Row] {
+    private func rows(_ days: [(day: Date, range: Range<Int>, month: Bool)], today: Date) -> [Row] {
         var rows: [Row] = []
         rows.reserveCapacity(days.count)
         for d in days {
             let key = SidebarFolds.key(d.day, month: d.month)
             rows.append(Row(id: "day:" + key, kind: .day(d.day, d.range, month: d.month)))
-            if folds.isOpen(d.day, month: d.month) {
+            if folds.isOpen(d.day, month: d.month, today: today) {
                 rows += model.historyItems(in: d.range).map { Row(id: $0.id, kind: .search($0)) }
             }
         }
         return rows
     }
 
-    private func dayRow(_ day: Date, _ range: Range<Int>, month: Bool) -> some View {
-        let open = $folds.day(day, month: month)
+    private func dayRow(_ day: Date, _ range: Range<Int>, month: Bool, today: Date) -> some View {
+        let open = $folds.day(day, month: month, today: today)
         return Button { withAnimation(.snappy(duration: 0.2)) { open.wrappedValue.toggle() } } label: {
-            DayRow(day: day, month: month, open: open.wrappedValue)
+            DayRow(day: day, month: month, today: today, open: open.wrappedValue)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -661,10 +663,14 @@ private struct SidebarHeader: View {
 
 /// A day in the History section: a calendar, named the way Finder dates things. Under the pointer it
 /// shows a chevron, the same mark a section header shows.
-private struct DayRow: View {
+struct DayRow: View {
     let day: Date
     /// A month folder: past 30 days History folds by month.
     var month = false
+    /// The day the title is worded from (AppModel.calendarDay). A STORED INPUT, not `Date()` read
+    /// in the body: a row is drawn again only when what it is given changes, and a day's own date
+    /// does not change when it stops being today.
+    let today: Date
     let open: Bool
 
     /// All in the system's locale: "Today" and "Yesterday" come from the relative formatter, and
@@ -677,20 +683,27 @@ private struct DayRow: View {
         return f
     }()
 
-    private var title: String {
+    /// What a History folder is called on the day `today`. Also what `dumpui` reports.
+    static func title(_ day: Date, month: Bool, today: Date) -> String {
         let cal = Calendar.current
         if month {
             // "September" this year, "September 2025" before it, in the system's locale.
-            return cal.isDate(day, equalTo: Date(), toGranularity: .year)
+            return cal.isDate(day, equalTo: today, toGranularity: .year)
                 ? day.formatted(.dateTime.month(.wide)) : day.formatted(.dateTime.month(.wide).year())
         }
-        if cal.isDateInToday(day) || cal.isDateInYesterday(day) { return Self.relative.string(from: day) }
-        let sameYear = cal.isDate(day, equalTo: Date(), toGranularity: .year)
+        // The formatter words a date against the clock's own day: it is given the clock's today or
+        // yesterday, for the day that is `today`'s.
+        if let back = SidebarFolds.daysBack(day, from: today), back <= 1,
+           let same = cal.date(byAdding: .day, value: -back, to: Date()) { return relative.string(from: same) }
+        let sameYear = cal.isDate(day, equalTo: today, toGranularity: .year)
         return sameYear ? day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
                         : day.formatted(.dateTime.month(.abbreviated).day().year())
     }
 
+    private var title: String { Self.title(day, month: month, today: today) }
+
     var body: some View {
+        let _ = UIProbe.count("body.DayRow")
         HStack(spacing: 7) {
             // A calendar, not a folder: folders in this sidebar are real ones on disk, and a day
             // of searches is not one.
@@ -748,11 +761,18 @@ struct SidebarFolds: Codable, Equatable {
     }
 
     /// A folder nobody touched: today and yesterday open, every other day and every month closed.
-    func isOpen(_ day: Date, month: Bool = false) -> Bool {
+    /// `today` is AppModel.calendarDay, which moves when the day turns.
+    func isOpen(_ day: Date, month: Bool = false, today: Date) -> Bool {
         if let set = days[Self.key(day, month: month)] { return set }
         guard !month else { return false }
+        return Self.daysBack(day, from: today).map { $0 <= 1 } ?? false
+    }
+
+    /// How many calendar days `day` lies before `today`: 0 today, 1 yesterday. nil for a later day.
+    static func daysBack(_ day: Date, from today: Date) -> Int? {
         let cal = Calendar.current
-        return cal.isDateInToday(day) || cal.isDateInYesterday(day)
+        guard let n = cal.dateComponents([.day], from: cal.startOfDay(for: day), to: cal.startOfDay(for: today)).day, n >= 0 else { return nil }
+        return n
     }
 }
 
@@ -763,8 +783,8 @@ extension Binding where Value == SidebarFolds {
                           if open { wrappedValue.collapsed.remove(name) } else { wrappedValue.collapsed.insert(name) }
                       })
     }
-    func day(_ day: Date, month: Bool = false) -> Binding<Bool> {
-        Binding<Bool>(get: { wrappedValue.isOpen(day, month: month) },
+    func day(_ day: Date, month: Bool = false, today: Date) -> Binding<Bool> {
+        Binding<Bool>(get: { wrappedValue.isOpen(day, month: month, today: today) },
                       set: { wrappedValue.days[SidebarFolds.key(day, month: month)] = $0 })
     }
 }

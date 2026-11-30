@@ -313,14 +313,15 @@ enum ResultPath {
     /// ("00:12:34 Home X"; the date before it when not today). A shot's path is the name 0.20.2's
     /// HEIC had, which no file carries now; cut in the middle, four shots of one window read the
     /// same and the time that tells them apart was what went. `modified` is the shot's time.
-    /// Lexical, as ResultRow.fileName must be: read from row bodies.
-    static func name(_ p: String, modified: Double) -> String {
+    /// Lexical, as ResultRow.fileName must be: read from row bodies. `today`: AppModel.calendarDay,
+    /// for a shot; a list left open over midnight then gives yesterday's shots their date.
+    static func name(_ p: String, modified: Double, today: Date) -> String {
         let file = (p as NSString).lastPathComponent
         guard isShot(p), file.utf8.count > 20 else { return file }
         var subject = String((file as NSString).deletingPathExtension.dropFirst(20))   // "2026-11-16 00.12.34 "
         if let dash = subject.range(of: " - ") { subject = String(subject[dash.upperBound...]) }
         let date = Date(timeIntervalSince1970: modified)
-        let when = Calendar.current.isDateInToday(date) ? date.formatted(shotTime) : date.formatted(shotDayTime)
+        let when = SidebarFolds.daysBack(date, from: today) == 0 ? date.formatted(shotTime) : date.formatted(shotDayTime)
         return subject.isEmpty ? when : when + "  " + subject
     }
     private static let shotTime = Date.FormatStyle().hour().minute().second()

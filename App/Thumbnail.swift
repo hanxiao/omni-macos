@@ -160,7 +160,7 @@ struct Thumbnail: View {
             let cg = await Self.decodeBounded { () -> CGImage? in
                 guard let shot = history.shot(atPath: path) else { return nil }
                 let long = history.size(of: shot).map { coverPixels(maxPixel, width: $0.width, height: $0.height) } ?? maxPixel
-                return history.picture(of: shot, maxDimension: long)?.image
+                return history.picture(of: shot, maxDimension: long, fit: .display)?.image
             }
             if Task.isCancelled { return nil }
             if let cg { return cg }

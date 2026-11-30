@@ -3,6 +3,7 @@ import CoreVideo
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
+import Accelerate
 
 /// THE SCREEN HISTORY (docs/screenshots.md): every shot of the desktop, as video, and nothing else.
 /// The few shots worth finding again (ScreenGate) are flagged in the video, and the index holds
@@ -115,6 +116,15 @@ public final class ScreenHistory: @unchecked Sendable {
 
     private let lock = NSLock()            // tables, listing
     private var tables: [String: [Frame]] = [:]
+    /// THE TABLES OF `tablesKept` SEGMENTS ARE KEPT, beside those being written; the ones asked for
+    /// longest ago go. A table was kept for as long as the app ran once anything had asked for it
+    /// (a day opened on the timeline, a result that is a shot, the stretch of work around one):
+    /// 73 MB for thirty days of shots 5 s apart, every day visited, and more with every day
+    /// kept (`shotbench held`: 172,800 shots, 443 bytes each). Read again, a segment's table is
+    /// 0.6 ms. `tableAsked`: the count of asks at which each was last asked for.
+    private var tableAsked: [String: Int] = [:]
+    private var asks = 0
+    private let tablesKept: Int
     /// Counts the tables taken back because their segment's file changed or went. What was read
     /// of a file under one count is not kept, nor a reader's place used, under another.
     private var tableChanges = 0
@@ -148,11 +158,17 @@ public final class ScreenHistory: @unchecked Sendable {
     private var readers: [Reader] = []
     private var readerUse = 0
     private var dropsWaiting = 0
+    /// A look at whether the last reader may go is on its way (`rest`).
+    private var restAsked = false
+    /// How long the last reader is kept with nothing read: seconds.
+    private let readerRest: Double
 
     private let segmentFrames: Int
 
-    public init(history: URL, stills: URL, segmentFrames: Int = ScreenHistory.maxSegmentFrames) {
-        self.history = history; self.stills = stills; self.segmentFrames = segmentFrames
+    public init(history: URL, stills: URL, segmentFrames: Int = ScreenHistory.maxSegmentFrames, readerRest: Double = 5,
+                tablesKept: Int = 128) {
+        self.history = history; self.stills = stills; self.segmentFrames = segmentFrames; self.readerRest = readerRest
+        self.tablesKept = max(1, tablesKept)
         let parent = stills.deletingLastPathComponent().path
         let real = realpath(parent, nil).map { p in defer { free(p) }; return String(cString: p) } ?? parent
         root = real + "/" + stills.lastPathComponent
@@ -274,7 +290,7 @@ public final class ScreenHistory: @unchecked Sendable {
 
     private func closeWriters() {
         for w in writers.values { try? w.handle.close() }
-        lock.withLock { live.removeAll() }
+        lock.withLock { live.removeAll(); letTablesGo() }
         writers.removeAll(); lastStored.removeAll(); gates.removeAll()
     }
 
@@ -338,6 +354,7 @@ public final class ScreenHistory: @unchecked Sendable {
             infos[name] = info
             live.insert(name)
             listing?.append(Ref(name: name, start: Double(start), display: display))
+            letTablesGo()       // the segment before this one is closed now, and its table one more kept
         }
         return w
     }
@@ -484,11 +501,14 @@ public final class ScreenHistory: @unchecked Sendable {
         var frames: [Frame] = []
         frames.reserveCapacity(heads.count)
         var key = 0
+        // One window's shots follow one another: its names are held once, not once a shot.
+        var names: [UInt8] = [], appLength = -1, app = "", title = ""
         for h in heads {
             let isKey = h.flags & 1 != 0
             if isKey { key = frames.count }
             let number = number(flags: h.flags)
-            let shot = Shot(time: h.time, display: segment.display, indexed: number > 0, app: h.app, title: h.title, segment: name,
+            if h.appLength != appLength || h.names != names { names = h.names; appLength = h.appLength; app = h.app; title = h.title }
+            let shot = Shot(time: h.time, display: segment.display, indexed: number > 0, app: app, title: title, segment: name,
                             index: frames.count, number: number)
             frames.append(Frame(shot: shot, isKey: isKey, sets: h.sets, record: UInt64(h.at), payload: UInt64(h.payload), length: h.length, key: key))
         }
@@ -518,18 +538,38 @@ public final class ScreenHistory: @unchecked Sendable {
     /// was being read is read again: the table kept is never one of a file that is gone.
     private func framesNow(of name: String) -> (table: [Frame], changes: Int) {
         while true {
-            let (cached, seen) = lock.withLock { (tables[name], tableChanges) }
+            let (cached, seen) = lock.withLock { () -> ([Frame]?, Int) in
+                let table = tables[name]
+                if table != nil { asks += 1; tableAsked[name] = asks }
+                return (table, tableChanges)
+            }
             if let cached { return (cached, seen) }
             let scanned = Self.scan(history.appendingPathComponent(name), name: name)
             let kept: [Frame]? = lock.withLock {
                 guard tableChanges == seen else { return nil }
                 if let raced = tables[name] { return raced }
                 tables[name] = scanned
+                asks += 1; tableAsked[name] = asks
+                letTablesGo()
                 return scanned
             }
             if let kept { return (kept, seen) }
         }
     }
+
+    /// Under `lock`: past `tablesKept` closed segments, the tables asked for longest ago go, an
+    /// eighth of them at a time. Never one being written: the writer's table is the only record
+    /// of where its frames are until the segment is read again.
+    private func letTablesGo() {
+        let closed = tables.keys.filter { !live.contains($0) }
+        guard closed.count > tablesKept else { return }
+        let go = closed.count - tablesKept + tablesKept / 8
+        for name in closed.sorted(by: { tableAsked[$0] ?? 0 < tableAsked[$1] ?? 0 }).prefix(go) { tables[name] = nil }
+        tableAsked = tableAsked.filter { tables[$0.key] != nil }
+    }
+
+    /// How many segments' tables are held.
+    var tablesHeld: Int { lock.withLock { tables.count } }
 
     /// The shots taken in a span of time, oldest first.
     public func shots(from: Double, to: Double) -> [Shot] {
@@ -589,7 +629,12 @@ public final class ScreenHistory: @unchecked Sendable {
             reader.reading = (shot.segment, handle)
         }
         guard let handle = reader.reading?.handle else { return nil }
-        var out: CVPixelBuffer?
+        // THE RUN IS HANDED TO THE DECODER WHOLE, AND ONLY ITS LAST FRAME IS MADE A PICTURE OF. Decoded
+        // one at a time, each waited for and each converted to BGRA, the frames on the way from the
+        // key frame were most of a jump: 152 ms for a run of 30 at 3840 x 2160 against 45 this way,
+        // 59 against 13 at 1920 x 1080, the last frame the same bytes (shotbench stages).
+        var run: [(data: Data, parameterSets: [Data])] = []
+        run.reserveCapacity(shot.index - first + 1)
         for i in first ... shot.index {
             let f = table[i]
             guard let data = Self.payload(of: f, in: handle) else {
@@ -598,14 +643,13 @@ public final class ScreenHistory: @unchecked Sendable {
                 reader.decoder = ScreenFrameDecoder()
                 return nil
             }
-            guard let image = reader.decoder.decode(data, parameterSets: f.sets) else {
-                reader.decoded = nil
-                reader.decoder = ScreenFrameDecoder()
-                return nil
-            }
-            out = image
+            run.append((data, f.sets))
         }
-        guard let out else { return nil }
+        guard let out = reader.decoder.decode(run: run) else {
+            reader.decoded = nil
+            reader.decoder = ScreenFrameDecoder()
+            return nil
+        }
         reader.decoded = (shot.segment, shot.index, out)
         return out
     }
@@ -657,15 +701,36 @@ public final class ScreenHistory: @unchecked Sendable {
     }
 
     /// With nothing being read there is one reader, the one used last: a frame at the display's
-    /// size and a decoder are not kept for each place a drawn page was read at.
+    /// size and a decoder are not kept for each place a drawn page was read at. And after
+    /// `readerRest` with nothing read, none: one page of results that held a shot otherwise kept
+    /// a decoder and a frame for as long as the app ran. The decoder is the system's
+    /// (VTDecoderXPCService): 170 MB there for a 3840 x 2160 history while a reader is kept, 7 MB
+    /// once it has rested, and under 1 MB either way in this process (`SHOTBENCH_REST=10
+    /// shotbench held`, the service's footprint read beside it). What a kept reader saves is the
+    /// step to the next frame, and a read after a rest is a jump from the key frame, which costs
+    /// what a click on the track does.
     private func giveBack(_ reader: Reader) {
         decoding.lock(); defer { decoding.unlock() }
         reader.busy = false
         if !readers.contains(where: \.busy) {
             for other in readers where other !== reader { other.forget() }
             readers = [reader]
+            if !restAsked { restAsked = true; rest(after: readerUse) }
         }
         decoding.broadcast()
+    }
+
+    /// Under `decoding`: look again in `readerRest`, and let the reader go if nothing was read since.
+    private func rest(after use: Int) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + readerRest) { [weak self] in
+            guard let self else { return }
+            decoding.lock(); defer { decoding.unlock() }
+            guard !readers.isEmpty else { restAsked = false; return }
+            if readerUse != use || readers.contains(where: \.busy) { rest(after: readerUse); return }
+            restAsked = false
+            for reader in readers { reader.forget() }
+            readers = []
+        }
     }
 
     /// Before a segment's file changes or goes: waits out the reads under way and drops every
@@ -680,8 +745,8 @@ public final class ScreenHistory: @unchecked Sendable {
         decoding.broadcast()
     }
 
-    /// How many readers are kept: one at most with nothing being read.
-    var readersKept: Int { decoding.withLock { readers.count } }
+    /// How many readers are kept: one at most with nothing being read, none after a rest.
+    public var readersKept: Int { decoding.withLock { readers.count } }
 
     /// The stretch of work around a moment: nil when no shot is within `sessionGap` of it.
     ///
@@ -902,11 +967,23 @@ public final class ScreenHistory: @unchecked Sendable {
         return Self.fit(width: info.width, height: info.height, maxDimension: info.side)
     }
 
+    /// How a frame is brought to a size.
+    public enum Fit: Sendable {
+        /// CoreGraphics at high quality, into sRGB: the pixels the index embeds and reads its text
+        /// from, and what a served or exported picture is. Every vector of a shot was made of these.
+        case exact
+        /// vImage's high-quality resampling, in the frame's own colour space: a tile the window
+        /// draws. A 3840 x 2160 frame to a tile in 3.6 ms against 23.6, the same picture to the eye
+        /// set side by side and 33 dB from `exact` by the numbers (other weights, and no conversion
+        /// of colour), so never what the index is given.
+        case display
+    }
+
     /// A shot's picture, no larger than `maxDimension` (nil: as the index reads it, `size(of:)`),
     /// with the size of the frame it was cut from.
-    public func picture(of shot: Shot, maxDimension: Int? = nil) -> (image: CGImage, width: Int, height: Int)? {
+    public func picture(of shot: Shot, maxDimension: Int? = nil, fit: Fit = .exact) -> (image: CGImage, width: Int, height: Int)? {
         guard let side = maxDimension ?? info(of: shot.segment).map(\.side), side > 0,
-              let pixels = pixels(shot), let image = Self.fitted(pixels, maxDimension: side) else { return nil }
+              let pixels = pixels(shot), let image = Self.fitted(pixels, maxDimension: side, fit: fit) else { return nil }
         return (image, CVPixelBufferGetWidth(pixels), CVPixelBufferGetHeight(pixels))
     }
 
@@ -944,16 +1021,36 @@ public final class ScreenHistory: @unchecked Sendable {
         return (max(1, Int((Double(width) * k).rounded())), max(1, Int((Double(height) * k).rounded())))
     }
 
-    private static func fitted(_ pixels: CVPixelBuffer, maxDimension: Int) -> CGImage? {
+    private static func fitted(_ pixels: CVPixelBuffer, maxDimension: Int, fit how: Fit = .exact) -> CGImage? {
         guard let image = ScreenCodec.cgImage(pixels) else { return nil }
         let (w, h) = fit(width: image.width, height: image.height, maxDimension: maxDimension)
         guard w != image.width || h != image.height else { return image }
+        if how == .display, let fast = resampled(pixels, width: w, height: h, space: image.colorSpace) { return fast }
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                  bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
         cg.interpolationQuality = .high
         cg.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         return cg.makeImage()
+    }
+
+    /// The frame's own bytes resampled (vImage, high quality), in the colour space it is in.
+    private static func resampled(_ pixels: CVPixelBuffer, width w: Int, height h: Int, space: CGColorSpace?) -> CGImage? {
+        guard CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA, let space, space.model == .rgb else { return nil }
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixels) else { return nil }
+        let rowBytes = w * 4
+        guard let out = CFDataCreateMutable(kCFAllocatorDefault, rowBytes * h) else { return nil }
+        CFDataSetLength(out, rowBytes * h)
+        var source = vImage_Buffer(data: base, height: vImagePixelCount(CVPixelBufferGetHeight(pixels)),
+                                   width: vImagePixelCount(CVPixelBufferGetWidth(pixels)), rowBytes: CVPixelBufferGetBytesPerRow(pixels))
+        var target = vImage_Buffer(data: CFDataGetMutableBytePtr(out), height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: rowBytes)
+        guard vImageScale_ARGB8888(&source, &target, nil, vImage_Flags(kvImageHighQualityResampling)) == kvImageNoError,
+              let provider = CGDataProvider(data: out) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
     /// A name's worth of an app name or window title: one line, no path separators, bounded.

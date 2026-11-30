@@ -4727,6 +4727,23 @@ if args.count >= 4 && args[1] == "searchreal" {
     print(String(format: "SEARCHREAL sharing=%@ chunks=%d n=%d p50=%.1fms p90=%.1fms p99=%.1fms digest=%016llx (plain+kind+folder)",
                  true ? "on " : "off", store.count, lat.count,
                  pct(0.5), pct(0.9), pct(0.99), digest))
+    // OMNI_SEARCHREAL_COLD=1: a query with its embedding, the engine's buffer cache as the last
+    // query left it against let go just before (what the idle trim does), turn about.
+    if ProcessInfo.processInfo.environment["OMNI_SEARCHREAL_COLD"] == "1" {
+        var warm: [Double] = [], cold: [Double] = []
+        for r in 0 ..< reps * 2 {
+            for text in probes {
+                if r % 2 == 1 { omniClearGPUCache() }
+                let t = Date()
+                _ = store.search(engine.embedText(text + " \(r)", as: .query), topK: 10)
+                if r % 2 == 1 { cold.append(-t.timeIntervalSinceNow * 1000) } else { warm.append(-t.timeIntervalSinceNow * 1000) }
+            }
+        }
+        warm.sort(); cold.sort()
+        func at(_ v: [Double], _ p: Double) -> Double { v[Swift.min(v.count - 1, Int(Double(v.count) * p))] }
+        print(String(format: "SEARCHREAL embed+search, cache kept: p50=%.1fms p90=%.1fms   cache let go first: p50=%.1fms p90=%.1fms (n=%d each)",
+                     at(warm, 0.5), at(warm, 0.9), at(cold, 0.5), at(cold, 0.9), warm.count))
+    }
     // THE SERVED FILTER, with its own digest so the one above stays comparable across builds: what
     // MCP, REST and a linked Mac search with - the clipboard history excluded - plus a `-in:` and a
     // `-ext:` from the box. The first search of each pays the mask build; the rest hit its cache.

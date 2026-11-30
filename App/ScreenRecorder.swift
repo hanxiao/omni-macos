@@ -164,19 +164,30 @@ final class ScreenRecorder: @unchecked Sendable {
     /// order, 5 s apart from `start`; `<n>[!][@<display>] <App> - <Title>.png`, "!" marking the shot
     /// the user stopped on and "@2" a second display's frame of the same moment as `<n>`. `done`
     /// gets the shots stored and how many of them went to the index.
-    func feed(_ dir: URL, start: Double, done: @escaping @MainActor @Sendable (Int, Int) -> Void) {
+    ///
+    /// `apart` over 0: a moment every `apart` seconds, each one's shots handed on as they are
+    /// stored, as a look's are (a session as it is lived, for what it holds in memory between shots).
+    func feed(_ dir: URL, start: Double, apart: Double = 0, done: @escaping @MainActor @Sendable (Int, Int) -> Void) {
         queue.async { [self] in
             let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
                 .filter { $0.pathExtension.lowercased() == "png" }
                 .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             var stored: [ScreenHistory.Recorded] = []
-            var moment = -1, lastNumber: Substring?
+            var moment = -1, lastNumber: Substring?, handed = 0
             for file in files {
                 guard let pixels = Self.pixels(of: file) else { continue }
                 let name = file.deletingPathExtension().lastPathComponent
                 let token = name.prefix { !$0.isWhitespace }
                 let number = token.prefix { $0.isNumber }
-                if number != lastNumber { moment += 1; lastNumber = number }
+                if number != lastNumber {
+                    if apart > 0, moment >= 0 {
+                        let batch = stored.suffix(from: handed)
+                        handed = stored.count
+                        if !batch.isEmpty { DispatchQueue.main.async { MainActor.assumeIsolated { self.onStored(Array(batch)) } } }
+                        Thread.sleep(forTimeInterval: apart)
+                    }
+                    moment += 1; lastNumber = number
+                }
                 let display = token.split(separator: "@").dropFirst().first.flatMap { UInt32($0) } ?? 1
                 let subject = name.dropFirst(token.count).trimmingCharacters(in: .whitespaces)
                 let parts = subject.components(separatedBy: " - ")
@@ -186,10 +197,10 @@ final class ScreenRecorder: @unchecked Sendable {
                 }
             }
             history.stop()
-            let out = stored
+            let out = stored, rest = Array(stored.suffix(from: handed))
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if !out.isEmpty { self.onStored(out) }
+                    if !rest.isEmpty { self.onStored(rest) }
                     done(out.count, out.filter { $0.path != nil }.count)
                 }
             }

@@ -79,12 +79,8 @@ enum ScreenHints {
 
     /// ISO 8601 to the second with the local offset ("2026-11-10T13:16:27+01:00"): what
     /// `modified_after` and `modified_before` read back (SearchArgs.parseTime).
-    static func stamp(_ epoch: Double) -> String {
-        let f = ISO8601DateFormatter()
-        f.timeZone = .current
-        f.formatOptions = [.withInternetDateTime]
-        return f.string(from: Date(timeIntervalSince1970: epoch))
-    }
+    /// Spelled by hand, not by a formatter made for the call (ServedClock).
+    static func stamp(_ epoch: Double) -> String { ServedClock.stamp(epoch) }
 
     /// The range that takes in a stretch: its first minute to the end of its last. `until` is
     /// exclusive, as the filter reads it.
