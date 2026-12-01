@@ -3747,3 +3747,129 @@ keeps once per file were taken from whichever row came last.
 - A SERVED ANSWER'S PICTURES ARE MADE FOUR AT A TIME (`MCPAdapter.fourAtATime`), the first ten media
   results ahead of the rows: 20 searches with ten 3840 x 2160 shots each, 21.2-23.0 s to 5.5-5.8 s.
 
+## A sheet of the pictures (2026-11-30, 0.20.8)
+
+Han: an agent that searches pictures mostly is not looking for one it knows; it does not know what
+is there. Could the answer be one picture of them all, "a Pinterest like clipped waterfall", each
+numbered, with its name and meta? And then: for agents only, "mcp/cli/http ... not for our human
+ui", and "auto clip out all the padding and wide space to make each image look more content rich".
+
+What an image-only answer said before: a path and five tags a result. For the eval bed's penguin,
+"pigeon, whale, puppy, snork, elk". `include_images` added up to ten separate 800-pixel JPEGs, ten
+images in the agent's context for the first ten results and nothing for the rest.
+
+NOW (`ContactSheet` in OmniKit, `MCPAdapter.sheet`): when an answer's page holds two or more
+image or scan results and pictures are wanted, they come as ONE sheet after the rows. Tiles in
+columns, each under the leftmost of the short columns (so the numbers run along and down). Over
+each tile, from its top left corner, its label: the result's number on a dark plate (the number
+its row has); a name (a file's, a screenshot's window); what the name gives way to (a scan's
+"Page 3"; a screenshot's time of day, sixteen shots of one window having one name); and what it
+is while there is room (a date, a size). Over the picture and not on it: a number set on a corner
+hides what is there, and a picture cut to its content begins at its corner. 1,568 wide and no taller while eight columns can hold the page: as few columns as
+fit, so the tiles are as large as the count allows. One picture alone still comes as itself.
+
+- FOR AN AGENT, NEVER FOR THE WINDOW. The sheet is made by the served adapters and by nothing
+  else (`grep ContactSheet App`: MCPAdapter, SchemaAdapters); the app's results are tiles a person
+  scrolls.
+  - MCP and the command line: `include_images: true` gives the pictures among the results, mixed
+    or not (numbered 1, 2, 3, 6, 8... as their rows are). Not given: by itself when EVERY result
+    of the page is a picture, which is the search Han means. `false`: never. On the command line
+    the sheet is one saved file under the rows (`picture: <path>`).
+  - REST `/v1/search`: `"include_images": true` adds `sheet` to the answer (`mime_type`, `data`
+    as base64, `width`, `height`, `results`: the places of the results on it). ONLY WHEN ASKED:
+    this answer is JSON a program reads, or that an agent's `curl` prints into its own context,
+    and a megabyte of base64 nobody asked for is a picture to neither. `ContactSheet.plan` is the
+    one rule for which results go on it (ContactSheetTests).
+- EACH PICTURE CUT TO WHAT IT SHOWS (`ContactSheet.content(of:)`, then `part` for the tile's
+  shape). A tile is small; what is blank in the picture is the first thing it can do without. A
+  page with three lines at its top is a strip of those lines, not a white page with a grey smear
+  (twenty PDF pages: 4 columns of 382-pixel tiles where the whole pages took 6 of 252, and the
+  words 1.8 times the size); a window on a desktop is what is in the window; a full screen whose
+  right half is empty loses that half. Read at 384 pixels on the long edge, a row or a column
+  goes from an edge while it is
+  1. THE MARGIN SO FAR, sample for sample (the picture's first line starts it; a backdrop that
+     shades slowly is followed);
+  2. the margin CROSSED BY SOMETHING THIN (2% of the side: one line of text), and only when
+     margin alone follows the run of such lines (3% of the side) and the side has not lost 2% of
+     the picture's changes that way: the clock over the empty half of a screen, a page's number
+     under an empty page. When content follows, the run was that content's own edge, and stays;
+  3. ANOTHER SURFACE altogether (90% of it differs): a window's edge after the desktop, whose own
+     empty page is the margin from there on. Four to a side; a side that keeps crossing them is
+     stripes, and the picture is taken again with this rule off for that side.
+  Rows, then columns, and again until nothing goes. A twenty-fifth of the picture is kept round
+  what is found; content small both ways (a word on a page) keeps a fifth of the page round it.
+  The tile takes the content's shape, between a third of its width and one and a half times it
+  (`part` widens or deepens the content with what lies round it rather than cut it for the shape).
+  Each picture is made once, at about twice its tile (`pictureEdge`), so a part of it fills a tile.
+  WHAT EACH PART IS THERE FOR, each found on a picture and now a test:
+  - One colour only (the first cut): the clock in a menu bar kept half a screen of nothing, and a
+    barcode's stripes, each one colour, went as margins and left the label's text.
+  - A line that is its neighbour again: a solid bar went from its end, every column of it being
+    the next one. Hence the margin SO FAR, kept sample by sample.
+  - Thin crossings without the "margin follows" rule: a paragraph's one longest line lost its last
+    letters ("in the firs"), a flyer's sentence its first ("ew in store from March") because the
+    photograph under it made a line of text 2% of nothing. At 4% of the side an editor's two
+    longest lines lost their ends.
+  - Samples 16 apart: a sidebar's dim names read as nothing and lost their first letters. 8.
+  - The margin following a line while something crossed it: the soft edges of the clock's letters
+    led it away a step at a time, and the empty screen after the clock was no longer the margin.
+  - Everything going (a solid mark alone on a page is a surface with nothing in it): taken again
+    by rule 1 and 2 alone.
+  NOT DONE BY A MODEL. What is blank is a fact about samples; the tower would cost a forward a
+  picture (a sheet is 50) to guess at it. A front window on a desktop PICTURE is not found: nothing
+  round it is margin, and a shot's record holds its window's name, not its frame.
+- WHAT IT COSTS A MODEL (Anthropic's vision guide, read 2026-11-30: an image is 28 x 28 pixel
+  patches after it is scaled to its tier's limits, 1,568 pixels and about 1,568 tokens before
+  Claude 4.7, 2,576 pixels and 4,784 tokens from it; past 20 images in a request a stricter size
+  limit applies to every one of them, tool results included). `omni-verify sheet <out.jpg>
+  [--plain] [--whole] [--boxes] [--count N] <pictures, PDFs or folders>` draws one from files and
+  prints both (`--whole`: nothing cut; `--boxes`: where each content was found):
+
+  | pictures | columns, tile | sheet | tokens, standard / high-resolution tier |
+  |---|---|---|---|
+  | 8 of the bed's | 4, 382 px | 1568 x 852 | 1,566 / 1,736 |
+  | 24 | 6, 252 px | 1568 x 1184 | 1,530 / 2,408 |
+  | 46 (17 cut) | 7, 214 px (8, 187 whole) | 1568 x 1545 | 1,560 / 3,136 |
+  | 20 PDF pages (all cut) | 4, 382 px (6, 252 whole) | 1568 x 1386 | 1,554 / 2,800 |
+  | 16 full-screen frames (all cut) | 4, 382 px | 1568 x 1140 | 1,564 / 2,296 |
+  | ten separate 800 x 450 pictures | | | 4,930, as ten images |
+
+  The content is found in 1.2-1.7 ms a picture.
+- WHAT IT COSTS OMNI (isolated renamed copy, Nano, the bed's 46 pictures and 4 scan pages, 41
+  fed shots at 1920 x 1080; MCP over HTTP, nine rounds, each search with its sheet and with
+  `include_images: false` turn about, medians):
+
+  | answer | with its sheet | without | the answer |
+  |---|---|---|---|
+  | 12 pictures | 63 ms | 11 ms | 0.79 MB |
+  | 20 pictures | 80 ms | 14 ms | 0.83 MB |
+  | 46 pictures | 101 ms | 13 ms | 0.86 MB |
+  | 16 screenshots | 128 ms | 23 ms | 0.67 MB |
+  | 41 screenshots | 192 ms | 17 ms | 0.67 MB |
+  | 4 scan pages | 50 ms | 10 ms | 0.36 MB |
+  | 9 pictures among 12 results | 56 ms | 8 ms | 0.50 MB |
+
+  REST, 20 pictures: 80 ms against 11 (its sheet is the MCP one byte for byte). `omni search` of
+  20 pictures: 0.10-0.11 s against 0.02-0.03 s. Against the sheet before any cut (pictures made at
+  their tiles' size, earlier the same day: 20 pictures 81-84 ms, 46 112-119, 16 screenshots 121)
+  the cut costs nothing.
+  - EACH PICTURE IS SCALED TO ITS TILE IN THE LANES THAT MADE IT (`ContactSheet.cut`, four at a
+    time; `draw` then only places them). Made at twice their tiles and scaled in the one draw,
+    one after another, the same answers took 67, 87, 116, 168, 232 and 53 ms: the draw alone was
+    37-78 ms of a sheet in `omni-verify sheet`, and is 6-10 ms scaled plus 14-27 ms drawn. The
+    same sheets, byte for byte (and by test, sample for sample).
+  - A screenshot costs most: its frame is read out of the video (four readers).
+  - 1,200 sheets served in a row: footprint 2,276 MB before, 2,339-2,353 MB on the way, 2,217 MB
+    after. Nothing kept. No block of the main thread over 250 ms (hangwatch on throughout).
+- GONE WITH IT: the ten separate pictures and their cap (`maxInlineImages`, "N more image results
+  not inlined").
+- NOT ON THE SHEET: a linked Mac's pictures (its results had no inline pictures before either).
+- ContactSheetTests (19): every tile on the sheet and none over another for 1 to 50 mixed shapes,
+  as few columns as fit, numbers along the rows, fifty tall pages cut to fit, each picture in its
+  own tile under its number's plate with its name written and nothing set on the picture, a page
+  kept in a narrow tile's label; which results go on it; and the cut: a window on an empty desktop
+  and on a soft one, a screen under a menu bar, bars over and under a picture, a photograph, a
+  chart's line, a scatter of points, a chart's bars, a barcode beside text, a page's number, a
+  line wider than what is under it, one word on a page; and pictures cut ahead of the draw make
+  the sheet that drawing them one after another makes.
+

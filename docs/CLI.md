@@ -71,11 +71,14 @@ From "CLI is All Agents Need", reviewed 2026-10-07:
   its content, and prints the path where the picture was: `omni read_file
   omni://screenshots/20261112200123` (a screenshot is a link, not a file: docs/screenshots.md,
   "A shot as a link"; `--region` four times, left top right bottom, cuts a part at full
-  resolution) prints one path, `omni search ... --include_images` a `picture:` line under each result that has one, and
+  resolution) prints one path, `omni search ...` of pictures one `picture:` line under its rows, the sheet of them all
+  (a search whose results are all pictures, or any with `--include-images`; `--include-images false` for none), and
   `--json` adds `pictures` (each the file and its picture). Saved by `omni`, not by the app, so it
   is on the disk of whoever ran the command; pictures older than a day are removed. The server
   names the file of each image block in `_meta` `io.hanxiao.omni/picture`, on CLI calls only. REST
-  has no read route and gained none: `/v1/search` returns paths and the `screenshot` object.
+  has no read route and gained none: `/v1/search` returns paths and the `screenshot` object, and
+  with `"include_images": true` the same sheet as `sheet` (base64 JPEG; only when asked, never by
+  itself: notes/index.md, "A sheet of the pictures").
 - Progressive help. `omni --help`: the commands and two examples. `omni <tool> --help`: usage, the
   first sentence, examples, one line per option. `--help-all`: every description in full.
   Examples live once, as argument sets in each tool's `_meta`, and are rendered as commands. A

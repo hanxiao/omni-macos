@@ -415,11 +415,18 @@ enum SearchAdapter {
         // of one ranking. Cut to top_k + offset, a small top_k fetched fewer name matches
         // (fuseLexical) and tied copies reordered from page to page.
         let deep = min(max(topK + offset, MCPAdapter.summaryPool), 400)
+        // The pictures among the results as one sheet, as the MCP tool draws them (MCPAdapter.sheet).
+        // ONLY WHEN ASKED FOR here: this answer is JSON a program reads, or an agent's curl prints
+        // into its own context, and a megabyte of base64 nobody asked for is a picture to neither.
+        let pictures = (body["include_images"] as? Bool) ?? false
         if listing {
             let pool = backend.groupedResults(backend.list(filter: filter, topK: deep), enabled: false, limit: deep)
             let groups = offset < pool.count ? Array(pool[offset ..< min(pool.count, offset + topK)]) : []
-            return HTTPResponse.json(["results": rows(groups, backend: backend, scored: false),
-                                      "grouped": false, "offset": offset, "ranked": pool.count])
+            let screen = ScreenHints.moments(groups.map(\.representative))
+            var out: [String: Any] = ["results": rows(groups, backend: backend, scored: false, screen: screen),
+                                      "grouped": false, "offset": offset, "ranked": pool.count]
+            if pictures, let made = sheet(groups.map(\.representative), offset: offset, screen: screen) { out["sheet"] = made }
+            return HTTPResponse.json(out)
         }
         let fetch = group ? min(deep * 3, 600) : deep
         let (hits, vector) = backend.searchReturningVector(query, topK: fetch, filter: filter, surface: .rest)
@@ -432,12 +439,25 @@ enum SearchAdapter {
         if let width = body["max_snippet"] as? Int, width > 0 {
             passages = textPassages(groups.map(\.representative), query: query, vector: vector, width: min(width, 2000), backend: backend)
         }
-        return HTTPResponse.json(["query": query, "results": rows(groups, backend: backend, passages: passages),
-                                  "grouped": group, "offset": offset, "ranked": pool.count])
+        let screen = ScreenHints.moments(groups.map(\.representative))
+        var out: [String: Any] = ["query": query, "results": rows(groups, backend: backend, passages: passages, screen: screen),
+                                  "grouped": group, "offset": offset, "ranked": pool.count]
+        if pictures, let made = sheet(groups.map(\.representative), offset: offset, screen: screen) { out["sheet"] = made }
+        return HTTPResponse.json(out)
+    }
+
+    /// `sheet`, with `include_images`: the pictures among a page's results as one JPEG, each tile
+    /// numbered by its result's place (`results`: those places, counted from 1 across pages). Two
+    /// pictures at least; one alone has its path.
+    private static func sheet(_ reps: [SearchHit], offset: Int, screen: [String: ScreenHints.Moment]) -> [String: Any]? {
+        let on = ContactSheet.plan(reps, wanted: true).onSheet
+        guard !on.isEmpty, let made = MCPAdapter.sheet(of: on.map { (offset + $0 + 1, reps[$0], reps[$0].locator) }, screen: screen) else { return nil }
+        return ["mime_type": "image/jpeg", "data": made.jpeg, "width": made.width, "height": made.height,
+                "results": on.map { offset + $0 + 1 }]
     }
 
     /// This endpoint's own fields; the filters are SearchArgs.keys.
-    static let fields: Set<String> = ["query", "top_k", "offset", "sort", "group_duplicates", "max_snippet", "filters"]
+    static let fields: Set<String> = ["query", "top_k", "offset", "sort", "group_duplicates", "max_snippet", "filters", "include_images"]
 
     /// Each text hit's matching passage (ServingBackend.passages), nil for the rest. Shared with
     /// the MCP search tool.

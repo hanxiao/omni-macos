@@ -40,11 +40,9 @@ enum MCPAdapter {
     /// vectors (WindowVectors) instead of embedding a 200- and a 220-character tiling of one chunk.
     static let defaultSnippet = Indexer.defaultSnippetLength
 
-    /// Longest edge of an inlined thumbnail (matches jina-ai/MCP's image handling).
+    /// Longest edge of the one picture an answer with a single image result carries (matches
+    /// jina-ai/MCP's image handling). Two or more come as one sheet (`sheet`).
     private static let inlineImageMaxEdge = 800
-    /// Hard cap on inlined thumbnails per response, so an all-images search can't flood the
-    /// client's context with base64. Image hits past this are still returned as links/text.
-    private static let maxInlineImages = 10
     /// A listing counts the screenshots it left out up to this many.
     static let shotsLeftOutCap = 1000
     static func shotsLeftOutLine(_ n: Int) -> String {
@@ -259,7 +257,7 @@ enum MCPAdapter {
                     ],
                     "include_images": [
                         "type": "boolean",
-                        "description": "Inline a small JPEG of each image and scan result (at most \(maxInlineImages)). Off by default."
+                        "description": "The image and scan results as one picture: a sheet of them, each under its result's number and its name, cut to what it shows (a single one comes as itself). To see what was found before reading any of it; read_file shows one whole. On by itself when every result is an image; false turns that off."
                     ],
                     "kinds": [
                         "type": "array",
@@ -351,7 +349,8 @@ enum MCPAdapter {
         // Ranges are checked against the schema before any tool runs (invalidArgument).
         let topK = (args["top_k"] as? Int) ?? 10
         let maxSnippet = (args["max_snippet"] as? Int) ?? Self.defaultSnippet
-        let includeImages = (args["include_images"] as? Bool) ?? false
+        // Not given: pictures come by themselves when every result is one (see `sheet`).
+        let includeImages = args["include_images"] as? Bool
         let (parsed, err) = SearchArgs.filter(args)
         if let err { return toolError(id: id, "search failed: \(err)") }
         let filter = parsed
@@ -451,23 +450,17 @@ enum MCPAdapter {
             }
             content.append(diagnostic(text))
         } else {
-            var inlined = 0          // thumbnails emitted so far (capped)
-            var cappedSkips = 0      // media hits skipped specifically because the cap was already reached
             // The app folds these under "Show N Weaker Matches"; an agent is told the same thing.
             // Judged over the whole pool, so a later page is folded by the same measure as the first.
             let poolWeak = listing ? [] : VectorStore.weakFold(pool.map(\.representative))
             let weaker = reps.indices.map { offset + $0 < poolWeak.count ? poolWeak[offset + $0] : false }
-            // THE PICTURES FIRST, FOUR AT A TIME. Each is a decode, a fit and a JPEG (for a shot a
-            // jump into the video), and made one after another as their rows were written, ten of
-            // them were the answer's time: 1,136 ms a search of 3840 x 2160 shots, 555 once a jump
-            // cost a third (docs/screenshots.md). The first `maxInlineImages` media results, which
-            // are the ones inlined unless one fails; a later one is still made in its turn below.
-            func isMedia(_ h: SearchHit) -> Bool { h.fileKind == FileKind.image.rawValue || h.fileKind == FileKind.scan.rawValue }
-            var pictures: [Int: String?] = [:]
-            if includeImages {
-                let ahead = Array(reps.indices.filter { isMedia(reps[$0]) }.prefix(maxInlineImages))
-                for (k, made) in Self.fourAtATime(ahead.count, { thumbnailBase64(for: reps[ahead[$0]]) }).enumerated() { pictures[ahead[k]] = made }
-            }
+            // THE PICTURES AS ONE SHEET (ContactSheet; notes/index.md, "A sheet of the pictures").
+            // Asked for with include_images, and by itself when every result is a picture: an agent
+            // that searches pictures mostly does not know what is there, and their names and tags do
+            // not show it. Two or more come as one sheet, each tile numbered as its row is; one alone
+            // comes as itself.
+            let (wantsPictures, media) = ContactSheet.plan(reps, wanted: includeImages)
+            let onSheet = !media.isEmpty
             for (i, h) in reps.enumerated() {
                 let score = Int((max(0, min(1, h.score)) * 100).rounded())
                 let locator = passages[i]?.locator ?? h.locator
@@ -499,22 +492,16 @@ enum MCPAdapter {
                     if !snippet.isEmpty { text += "\n   \(String(snippet.prefix(maxSnippet)))" }
                 }
                 content.append(["type": "text", "text": text])
-                // Not every screenshot's picture on the command line as well: ten of them cost 285 ms a
-                // search (34 ms without), for pictures an agent mostly never opens. read_file of the
-                // link gives the one it wants (docs/screenshots.md, "A shot as a link").
-                if includeImages && isMedia(h) {
-                    if inlined >= maxInlineImages {
-                        cappedSkips += 1                         // genuinely skipped by the cap
-                    } else if let b64 = pictures[i] ?? thumbnailBase64(for: h) {
-                        content.append(["type": "image", "data": b64, "mimeType": "image/jpeg", pictureMark: screen[h.path]?.link ?? h.path])
-                        inlined += 1
-                    }
-                    // else: a decode failure (missing/corrupt file) - the text block still carries the
-                    // path; don't count it against the cap message, which is about hitting the limit.
+                // The one picture of an answer that has one. A file that cannot be decoded leaves
+                // its row as it is: the text carries the path.
+                if wantsPictures, !onSheet, ContactSheet.isPicture(h), let b64 = thumbnailBase64(for: h) {
+                    content.append(["type": "image", "data": b64, "mimeType": "image/jpeg", pictureMark: screen[h.path]?.link ?? h.path])
                 }
             }
-            if cappedSkips > 0 {
-                content.append(diagnostic("(\(cappedSkips) more image result(s) not inlined; cap is \(maxInlineImages). Open them by path.)"))
+            if onSheet, let made = sheet(of: media.map { (offset + $0 + 1, reps[$0], passages[$0]?.locator ?? reps[$0].locator) }, screen: screen) {
+                content.append(["type": "text", "text": "The \(media.count) pictures on one sheet, numbered as above, each cut to what it shows. "
+                    + (cli ? "omni read_file <path>" : "read_file") + " shows one whole."])
+                content.append(["type": "image", "data": made.jpeg, "mimeType": "image/jpeg", pictureMark: "sheet"])
             }
             let roots = snap?.sources.filter { $0.kind == "folder" }.map(\.key) ?? []
             for line in ScreenHints.sessionLines(reps, screen, offset: offset, cli: cli) {
@@ -1278,7 +1265,7 @@ enum MCPAdapter {
 
     /// `work(0 ..< count)`, four at a time, in order. Four threads and no more: as many pictures
     /// as the window decodes at once, and as many readers as the screen history keeps.
-    private static func fourAtATime<T>(_ count: Int, _ work: @escaping @Sendable (Int) -> T) -> [T] {
+    static func fourAtATime<T>(_ count: Int, _ work: @escaping @Sendable (Int) -> T) -> [T] {
         guard count > 1 else { return (0 ..< count).map(work) }
         let slots = UnsafeMutablePointer<T?>.allocate(capacity: count)
         slots.initialize(repeating: nil, count: count)
@@ -1289,6 +1276,58 @@ enum MCPAdapter {
             for k in stride(from: lane, to: count, by: lanes) { out[k] = work(k) }
         }
         return (0 ..< count).map { slots[$0]! }
+    }
+
+    /// The media results of an answer as one sheet (ContactSheet), a base64 JPEG. Each tile: the
+    /// result's number, and under it a name and a line of what it is (a file's name, its date and
+    /// size; a screenshot's window and moment; a scan's page). Each picture is made once, four at
+    /// a time, and what is blank round its content found while it is in hand (`content(of:)`):
+    /// the tile shows the content and has its shape. nil when the sheet cannot be drawn.
+    ///
+    /// FOR AN AGENT, NEVER FOR THE WINDOW (Han, 2026-11-30): MCP, the command line and REST answer
+    /// with it; the app's own results are tiles a person scrolls.
+    static func sheet(of results: [(number: Int, hit: SearchHit, locator: String)],
+                      screen: [String: ScreenHints.Moment]) -> (jpeg: String, width: Int, height: Int)? {
+        let edge = ContactSheet.pictureEdge(count: results.count)
+        struct Made: @unchecked Sendable { let picture: CGImage; let content: CGRect }
+        let made = fourAtATime(results.count) { i -> Made? in
+            let h = results[i].hit
+            let picture = h.kind == FileKind.scan.rawValue ? pdfPage(path: h.path, pageIndex: pageIndex(from: h.locator), maxEdge: edge)
+                                                           : image(path: h.path, maxEdge: edge, tile: true)
+            return picture.map { Made(picture: $0, content: ContactSheet.content(of: $0)) }
+        }
+        let tiles = results.enumerated().map { i, r -> ContactSheet.Tile in
+            let h = r.hit
+            var name = (h.path as NSString).lastPathComponent
+            // What the name gives way to. A page says where in its file the picture is (a picture's
+            // own "Text" does not).
+            var place = h.kind == FileKind.scan.rawValue ? r.locator : ""
+            var detail = [shortDate(h.modified), h.width > 0 && h.height > 0 ? "\(h.width) x \(h.height)" : ""]
+            let shot = screen[h.path]
+            if let moment = shot {
+                let front = [moment.app, moment.title].filter { !$0.isEmpty }.joined(separator: " - ")
+                name = front.isEmpty ? "Screenshot" : front
+                // Sixteen shots of one window have one name: the time of day is what tells them
+                // apart, and stays; the day goes first on a narrow tile.
+                let stamp = ScreenHints.stamp(moment.taken)                  // 2026-11-10T13:49:13-08:00
+                place = String(stamp.dropFirst(11).prefix(8))
+                detail = [String(stamp.prefix(10))]
+            }
+            // The tile's shape is the shape of what the picture shows; one that could not be made
+            // keeps the shape the index knows it by.
+            return ContactSheet.Tile(number: r.number, width: made[i]?.picture.width ?? h.width, height: made[i]?.picture.height ?? h.height,
+                                     content: made[i]?.content ?? CGRect(x: 0, y: 0, width: 1, height: 1), name: name, place: place,
+                                     detail: detail.filter { !$0.isEmpty }.joined(separator: "  "), nameIsFile: shot == nil)
+        }
+        let layout = ContactSheet.layout(tiles)
+        // Each picture scaled to its tile in the same lanes: done in the one draw, one after
+        // another, it was 40-65 ms of a sheet.
+        struct Cut: @unchecked Sendable { let picture: CGImage }
+        let cuts = fourAtATime(results.count) { i in
+            made[i].flatMap { ContactSheet.cut($0.picture, for: tiles[i], frame: layout.frames[i]) }.map(Cut.init)
+        }
+        guard let drawn = ContactSheet.draw(tiles, layout: layout, cut: { cuts[$0]?.picture }), let jpeg = jpegBase64(drawn) else { return nil }
+        return (jpeg, drawn.width, drawn.height)
     }
 
     /// A base64 JPEG thumbnail for a media hit, longest edge `inlineImageMaxEdge`. Image hits
@@ -1307,7 +1346,9 @@ enum MCPAdapter {
     }
 
     /// An image file or a Photos asset, its longest edge no more than `maxEdge` (never enlarged).
-    private static func image(path: String, maxEdge: Int) -> CGImage? {
+    /// `tile`: for a tile of the sheet, which is drawn into the sheet's own colour space, so a
+    /// screenshot's frame may be fitted the fast way (ScreenHistory.Fit.display).
+    private static func image(path: String, maxEdge: Int, tile: Bool = false) -> CGImage? {
         // A Photos asset has no file to open; PhotoKit renders it at the same edge cap. Network
         // access stays off - a served response must not trigger an iCloud download.
         if let ref = PhotoLibrary.Ref(path) {
@@ -1317,7 +1358,7 @@ enum MCPAdapter {
         // index holds it, no larger than the cap.
         if let history = ScreenShots.history(holding: path), let shot = history.shot(atPath: path) {
             let side = history.size(of: shot).map { min(maxEdge, max($0.width, $0.height)) } ?? maxEdge
-            if let got = history.picture(of: shot, maxDimension: side) { return got.image }
+            if let got = history.picture(of: shot, maxDimension: side, fit: tile ? .display : .exact) { return got.image }
         }
         let url = URL(fileURLWithPath: path)
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -1333,11 +1374,16 @@ enum MCPAdapter {
     /// PDFKit/NSImage - CG is thread-safe off the main actor (this runs on the serving queue), and
     /// CGPDFDocument is mmap-backed so it doesn't eagerly parse the whole file.
     private static func pdfPageThumbnail(path: String, pageIndex: Int) -> String? {
+        pdfPage(path: path, pageIndex: pageIndex, maxEdge: inlineImageMaxEdge).flatMap { jpegBase64($0) }
+    }
+
+    /// A PDF's page as a picture, its longest edge `maxEdge`.
+    private static func pdfPage(path: String, pageIndex: Int, maxEdge: Int) -> CGImage? {
         guard let doc = CGPDFDocument(URL(fileURLWithPath: path) as CFURL), doc.numberOfPages > 0,
               let page = doc.page(at: max(1, min(pageIndex + 1, doc.numberOfPages))) else { return nil }  // CGPDF pages are 1-based
         let box = page.getBoxRect(.mediaBox)
         guard box.width > 0, box.height > 0 else { return nil }
-        let scale = CGFloat(inlineImageMaxEdge) / max(box.width, box.height)
+        let scale = CGFloat(maxEdge) / max(box.width, box.height)
         let w = max(1, Int((box.width * scale).rounded())), h = max(1, Int((box.height * scale).rounded()))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(),
@@ -1347,8 +1393,7 @@ enum MCPAdapter {
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: -box.minX, y: -box.minY)
         ctx.drawPDFPage(page)
-        guard let cg = ctx.makeImage() else { return nil }
-        return jpegBase64(cg)
+        return ctx.makeImage()
     }
 
     private static func jpegBase64(_ cg: CGImage, quality: CGFloat = 0.7) -> String? {

@@ -891,7 +891,8 @@ picture, the reader's, an exported HEIC) and everything served stays CoreGraphic
 
 SERVED. An answer's pictures (`include_images`) were made one after another as their rows were
 written; the first ten media results are made four at a time now (`MCPAdapter.fourAtATime`: as
-many as the window decodes at once and as many readers as the history keeps). And a served date
+many as the window decodes at once and as many readers as the history keeps; from 0.20.8 they
+are the tiles of one sheet: notes/index.md, "A sheet of the pictures"). And a served date
 was spelled by a formatter made for the call, an ISO8601DateFormatter 185 µs and a DateFormatter
 39 µs, five dates a screenshot row and four a stretch: `ServedClock` spells them from the clock's
 fields in 4 µs and 2 µs, the same text to the formatters' own rounding (ServedClockTests; 1.6
