@@ -132,7 +132,9 @@ struct OCRView: View {
             // Say which of the two waits this is. "Queued" was shown for both, and for the first
             // run of a session it was simply wrong: nothing is queued behind anything, the app is
             // reading four and a half gigabytes of weights off disk.
-            CenteredHint(symbol: session.phase == .loading ? "gearshape.arrow.trianglehead.2.clockwise.rotate.90" : "text.viewfinder",
+            // The symbol by the name macOS 14 knows: its 2024 name draws nothing there, and macOS 15
+            // and later alias this one to it.
+            CenteredHint(symbol: session.phase == .loading ? "gearshape.arrow.triangle.2.circlepath" : "text.viewfinder",
                          title: waitingTitle,
                          detail: !session.isBusy && session.isVisibleDocumentStopped ? "Click a page to transcribe it." : "",
                          spinner: session.isBusy,
@@ -1615,8 +1617,23 @@ private struct FindBar: View {
         }
         .chipShadow()
         .padding(.top, 12)
+        .modifier(BarWidthBeforeTahoe())
         .transition(.move(edge: .top).combined(with: .opacity))
         .accessibilityIdentifier("ocr.findbar")
+    }
+}
+
+/// Before Tahoe a top bar is stacked above the content with the bar material and a rule under it
+/// (TopBar), sized by what is in it: the find chip alone left a chip-wide patch of material with the
+/// rule against its edge. There the chip takes the pane's width and a margin below. On Tahoe the
+/// bar has no fill and this changes nothing.
+private struct BarWidthBeforeTahoe: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+        } else {
+            content.padding(.bottom, 8).frame(maxWidth: .infinity)
+        }
     }
 }
 
@@ -1650,7 +1667,8 @@ private struct Failure: View {
             // Matches CenteredStatus, except that a real failure keeps its orange: this is the
             // one empty state that reports something going wrong, and colour is the fastest way
             // to say so. The nothing-to-do case is not a failure and stays tertiary.
-            Image(systemName: isNothingToDo ? "text.document" : "exclamationmark.triangle")
+            // `doc.text`: `text.document` is its macOS 15 name and draws nothing on 14.
+            Image(systemName: isNothingToDo ? "doc.text" : "exclamationmark.triangle")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(isNothingToDo ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.orange))
             Text(isNothingToDo ? "Nothing to transcribe" : "Could not transcribe that document")
@@ -1714,7 +1732,7 @@ struct OCRDownloadAction: View {
                     HStack {
                         Image(systemName: "arrow.down.circle")
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Download OCR model").fontWeight(.medium)
+                            Text("Download OCR Model").fontWeight(.medium)
                             Text("~4.5 GB").font(.caption).foregroundStyle(.secondary)
                         }
                     }

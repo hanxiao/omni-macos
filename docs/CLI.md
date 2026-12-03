@@ -18,8 +18,10 @@ The MCP tools in `App/Serving/MCPAdapter.swift` are the interface. Everything el
   Settings > Serving > SKILL.md print the same bytes.
 - REST `/v1/search` reads its filters with the same code as the MCP tool
   (`App/Serving/SearchArgs.swift`), flat as the tool takes them or in a `filters` object, and
-  refuses a field it does not take. It pages from the same pool (at least 30 deep), so a page is a
-  slice of the tool's ranking; only the output format differs.
+  refuses a field it does not take. Its own fields are checked by the tool's schema and the tool's
+  check (`SearchAdapter.ownSchema`), so a value of the wrong type or out of range is a 400 with
+  the tool's message, not a default; `top_k` goes to 200 here. It pages from the same pool (at
+  least 30 deep), so a page is a slice of the tool's ranking; only the output format differs.
 
 ## History
 
@@ -88,9 +90,16 @@ From "CLI is All Agents Need", reviewed 2026-10-07:
   CLI's terms (`'modified_after'` becomes `--modified-after`, `'query'` becomes `<query>`).
 - Consistent output. Plain text is the same "N. path  (meta)" lines MCP clients read; `--json` is
   structuredContent, built by the same row builders as REST, so `omni search --json` and
-  `/v1/search` have the same fields.
+  `/v1/search` have the same fields. Paging is one of them: `more` says whether a next page exists
+  (`ranked` is how deep the ranking was cut, not how many files match), and the text names the next
+  `--offset`. A `read_file` answer that stops inside a page or a line says so, with `cut` (`shown`,
+  `length`, `resume_offset`) in `--json`.
 - Exit codes: 0 done, 1 the command needs fixing (bad option, or the tool rejected an input),
   2 Omni unavailable or failed, 130 interrupted (default SIGINT, measured as a kill by signal 2).
+  An answer that is not a tool result (the server's own HTTP 400, an envelope with no result) is 2
+  with what the server said; it printed nothing and exited 0.
+- `--` ends the options: `omni search -- --force flag` searches for "--force flag". `--help` after
+  it is part of the query.
 - Raw at the pipe: blocks are joined by single newlines; `--json` carries full snippets, the text
   output a preview set by `--max-snippet`.
 
@@ -106,6 +115,9 @@ x --json | jq -r '.results[].path'`) rather than cutting lines.
     omni search --modified-after 2026-11-10T14:00:00-08:00 --modified-before 2026-11-10T15:00:00-08:00 --macs Studio
                           # the same hour on a linked Mac, which is asked only when named
     omni get_linked_file /Users/me/tax-2025.pdf --mac Studio   # a linked Mac's file, copied here
+    omni search "quarterly revenue" --offset 10     # the next page, as the first one names it
+    omni search -- --no-verify                      # a query that starts with dashes
+    omni read_file ~/Papers/book.pdf --page 12      # one whole page; --max-chars keeps to a size and says the cut
     omni file_status /path/a.pdf /path/b.png
     omni tools            # the tool list
     omni <tool> --help    # a tool's flags, from its schema

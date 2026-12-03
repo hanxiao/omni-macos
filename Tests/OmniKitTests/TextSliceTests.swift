@@ -1,4 +1,5 @@
 import CoreText
+import PDFKit
 import XCTest
 @testable import OmniKit
 
@@ -85,6 +86,20 @@ final class TextSliceTests: XCTestCase {
         XCTAssertEqual(s.unit, "page"); XCTAssertEqual(s.start, 3); XCTAssertEqual(s.end, 3); XCTAssertEqual(s.total, 4)
         XCTAssertTrue(s.text.contains("page 3"))
         XCTAssertEqual(s.next, 4)
+        XCTAssertNil(s.cut, "a page that fits is not cut")
+        let cut = try slice(TextSlice.read(path: url.path, page: 3, maxChars: 20))
+        XCTAssertEqual(cut.text.count, 20)
+        XCTAssertEqual(cut.cut?.length, s.text.count, "a page cut at the cap says how long it is")
+        guard case .unreadable(let why) = TextSlice.read(path: url.path, page: 5, maxChars: 80) else { return XCTFail("page 5 of 4 was read") }
+        XCTAssertTrue(why.contains("past the end"), why)
+        // Each page starts where the running count says: the same number `text.count` gave.
+        guard case .pagedText(let text, let starts)? = try? FileExtractor.extract(url) else { return XCTFail("not paged text") }
+        XCTAssertEqual(starts.count, 4)
+        let doc = try XCTUnwrap(PDFDocument(url: url))
+        for (i, start) in starts.enumerated() {
+            let page = doc.page(at: i)?.string ?? ""
+            XCTAssertTrue(String(text.dropFirst(start)).hasPrefix(page), "page \(i + 1) starts at \(start)")
+        }
 
         let scan = dir.appendingPathComponent("scan.pdf")
         let c2 = CGContext(scan as CFURL, mediaBox: &box, nil)!
@@ -176,6 +191,89 @@ final class TextSliceTests: XCTestCase {
         c.closePDF()
         guard case .scanned = TextSlice.find("anything", path: scan.path, keep: 5) else { return XCTFail("a scan was searched") }
         guard case .media = TextSlice.find("anything", path: dir.appendingPathComponent("x.mp3").path, keep: 5) else { return XCTFail("audio was searched") }
+    }
+
+    /// A line longer than the cap is said cut, with the offset that reads on; never a silent
+    /// 200 characters of an 6,000-character line with `next` on the line after it.
+    func testALineLongerThanTheCapIsSaidCut() throws {
+        let url = dir.appendingPathComponent("min.js")
+        let long = (0 ..< 1000).map { "token\($0)" }.joined(separator: ";")
+        try ["first line", long, "third line"].joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        let s = try slice(TextSlice.read(path: url.path, line: 2, maxChars: 200))
+        XCTAssertEqual(s.text, String(long.prefix(200)))
+        XCTAssertEqual(s.next, 3)
+        XCTAssertEqual(s.cut?.length, long.count)
+        let resume = try XCTUnwrap(s.cut?.resume)
+        XCTAssertEqual(resume, "first line".count + 1 + 200)
+        let rest = try slice(TextSlice.read(path: url.path, offset: resume, maxChars: 300))
+        XCTAssertEqual(rest.text, String(long.dropFirst(200).prefix(300)), "the offset goes on from the cut")
+        // A slice of whole lines is not a cut.
+        XCTAssertNil(try slice(TextSlice.read(path: url.path, line: 1, maxChars: 10)).cut)
+        // The caller that did not choose a cap gets the line whole.
+        let whole = try slice(TextSlice.read(path: url.path, line: 2, maxChars: 200, wholeUnitUpTo: 20000))
+        XCTAssertEqual(whole.text, long)
+        XCTAssertNil(whole.cut)
+        XCTAssertEqual(whole.next, 3)
+    }
+
+    /// The same file is extracted once while it does not change, and again when it does.
+    func testAnUnchangedFileIsReadOnce() throws {
+        let url = dir.appendingPathComponent("memo.rtf")
+        func write(_ body: String) throws {
+            let attr = NSAttributedString(string: body)
+            try attr.data(from: NSRange(location: 0, length: attr.length),
+                          documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]).write(to: url)
+        }
+        try write("The first version of the memo.")
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertTrue(try slice(TextSlice.read(path: url.path, offset: 0, maxChars: 100)).text.contains("first version"))
+        let modified = (attrs[.modificationDate] as! Date).timeIntervalSince1970, size = attrs[.size] as! Int
+        guard case .text(let kept)? = TextSlice.recentReads.get(url.path, modified: modified, size: size) else { return XCTFail("not kept") }
+        XCTAssertTrue(kept.text.contains("first version"))
+        try write("A second and longer version of the memo, saved over the first.")
+        XCTAssertTrue(try slice(TextSlice.read(path: url.path, offset: 0, maxChars: 100)).text.contains("second and longer"), "a changed file is read again")
+    }
+
+    /// A PDF's pages and a text file's lines are worked out once while the file does not change:
+    /// the same answers on a second read, by page and by character both, and new ones after a save.
+    func testPagesAndLinesAreKeptBetweenReads() throws {
+        let pdf = dir.appendingPathComponent("kept.pdf")
+        func writePDF(_ word: String) {
+            var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+            let ctx = CGContext(pdf as CFURL, mediaBox: &box, nil)!
+            let font = CTFontCreateWithName("Helvetica" as CFString, 10, nil)
+            for p in 1 ... 3 {
+                ctx.beginPDFPage(nil)
+                let l = CTLineCreateWithAttributedString(NSAttributedString(string: "The \(word) edition, page \(p), with enough words to count as text.",
+                                                                            attributes: [.init(kCTFontAttributeName as String): font]))
+                ctx.textPosition = CGPoint(x: 20, y: 700); CTLineDraw(l, ctx)
+                ctx.endPDFPage()
+            }
+            ctx.closePDF()
+        }
+        writePDF("first")
+        let once = try slice(TextSlice.read(path: pdf.path, page: 2, maxChars: 80))
+        let again = try slice(TextSlice.read(path: pdf.path, page: 2, maxChars: 80))
+        XCTAssertEqual(once.text, again.text); XCTAssertEqual(again.total, 3); XCTAssertEqual(again.next, 3)
+        XCTAssertTrue(again.text.contains("first edition, page 2"))
+        // By character, the same file's whole text; then by page again.
+        XCTAssertTrue(try slice(TextSlice.read(path: pdf.path, offset: 0, maxChars: 400)).text.contains("first edition, page 1"))
+        XCTAssertTrue(try slice(TextSlice.read(path: pdf.path, page: 3, maxChars: 80)).text.contains("page 3"))
+        writePDF("second and longer")
+        XCTAssertTrue(try slice(TextSlice.read(path: pdf.path, page: 2, maxChars: 80)).text.contains("second and longer edition, page 2"),
+                      "a changed PDF is read again")
+
+        let log = dir.appendingPathComponent("kept.log")
+        try (1 ... 300).map { "entry \($0)" }.joined(separator: "\n").write(to: log, atomically: true, encoding: .utf8)
+        let a = try slice(TextSlice.read(path: log.path, line: 120, maxChars: 40))
+        let b = try slice(TextSlice.read(path: log.path, line: 120, maxChars: 40))
+        XCTAssertEqual(a.text, b.text); XCTAssertEqual(b.start, 120); XCTAssertEqual(b.total, 300)
+        XCTAssertTrue(b.text.hasPrefix("entry 120"))
+        XCTAssertEqual(try slice(TextSlice.read(path: log.path, line: 121, maxChars: 40)).text.components(separatedBy: "\n").first, "entry 121")
+        try (1 ... 450).map { "record \($0), rewritten" }.joined(separator: "\n").write(to: log, atomically: true, encoding: .utf8)
+        let c = try slice(TextSlice.read(path: log.path, line: 120, maxChars: 40))
+        XCTAssertEqual(c.total, 450, "a changed file is split again")
+        XCTAssertTrue(c.text.hasPrefix("record 120"))
     }
 
     func testMediaAndMissingFiles() throws {

@@ -3,41 +3,27 @@ import SwiftUI
 import AppKit
 import OmniKit
 
-/// The benchmark's upload: one-time consent, then a POST of the compact report (BenchUpload).
-/// Hardware and timings only - no file contents, paths, or identity are sent.
+/// The benchmark's upload: a POST of the compact report (BenchUpload), only with the Benchmark
+/// section's "Share results" on. Hardware and timings only - no file contents, paths, or identity
+/// are sent.
 @MainActor
 enum ProfilingService {
     static let uploadURL = "https://hanxiao.io/omni/profiling"
 
-    private static let consentKey = "omni.profiling.consentGiven"
-    private static let uploadEnabledKey = "omni.profiling.uploadEnabled"
+    /// OPT-IN (Han, 2026-12-02): false until the switch is turned on, and no dialog asks. A key of
+    /// its own: the pair it replaces was written by a one-time alert whose default button shared,
+    /// so an answer given there is not carried over, and `retireOldConsent` removes it.
+    private static let shareKey = "omni.benchmark.shareResults"
 
-    // MARK: - Consent + upload
+    /// Whether a finished run's results are sent: the saved switch.
+    static var uploadsEnabled: Bool { UserDefaults.standard.bool(forKey: shareKey) }
 
-    /// Whether uploads are currently allowed (consent given and not turned off in Settings).
-    static var uploadsEnabled: Bool {
-        UserDefaults.standard.bool(forKey: consentKey) && UserDefaults.standard.bool(forKey: uploadEnabledKey)
-    }
+    static func setShareEnabled(_ on: Bool) { OmniPrefs.set(on, forKey: shareKey) }
 
-    /// Explicit user choice from Settings: records consent (so the dialog won't appear) and sets
-    /// whether results upload.
-    static func setShareEnabled(_ on: Bool) {
-        OmniPrefs.set(true, forKey: consentKey)
-        OmniPrefs.set(on, forKey: uploadEnabledKey)
-    }
-
-    /// Show the one-time consent dialog if needed. Returns whether uploads are allowed for this run.
-    static func ensureConsent() -> Bool {
-        if UserDefaults.standard.bool(forKey: consentKey) { return uploadsEnabled }
-        let a = NSAlert()
-        a.messageText = "Share your benchmark results?"
-        a.informativeText = "Sends chip, memory, macOS version and timings to hanxiao.io/omni. Never files or paths."
-        a.addButton(withTitle: "Share Results")
-        a.addButton(withTitle: "Keep Local")
-        let share = a.runModal() == .alertFirstButtonReturn
-        OmniPrefs.set(true, forKey: consentKey)       // decision recorded; don't ask again
-        OmniPrefs.set(share, forKey: uploadEnabledKey)
-        return share
+    /// The consent alert's two keys, from before sharing was a plain switch that starts off.
+    static func retireOldConsent() {
+        OmniPrefs.remove("omni.profiling.consentGiven")
+        OmniPrefs.remove("omni.profiling.uploadEnabled")
     }
 
     /// POST the report. Fire-and-forget: a failed upload never fails the profiling run.

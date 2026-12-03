@@ -137,13 +137,13 @@ struct ServingTab: View {
                     OmniPasteboard.copy(model.serving.bearerToken, concealed: true)
                 } label: { Image(systemName: "doc.on.doc") }
                 .buttonStyle(.borderless).foregroundStyle(.secondary)
-                .help("Copy").disabled(model.serving.bearerToken.isEmpty)
+                .help("Copy").accessibilityLabel("Copy Token").disabled(model.serving.bearerToken.isEmpty)
                 Button {
                     tokenDraft = nil
                     model.serving.bearerToken = ServingController.generateToken()
                 } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.borderless).foregroundStyle(.secondary)
-                .help("New token")
+                .help("New token").accessibilityLabel("New Token")
               }
             }
 
@@ -193,7 +193,7 @@ struct ServingTab: View {
             }
             .buttonStyle(.bordered).controlSize(.small)
         } header: {
-            Text("Command Line")
+            Text("Command line")
         } footer: {
             Group {
                 if !cliError.isEmpty {
@@ -256,7 +256,7 @@ struct ServingTab: View {
                     Image(systemName: "doc.on.doc")
                 }
                 .buttonStyle(.borderless).foregroundStyle(.secondary)
-                .help("Copy")
+                .help("Copy").accessibilityLabel("Copy Example")
             }
         } header: {
             Text("Example")

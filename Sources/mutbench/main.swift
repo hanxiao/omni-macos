@@ -158,6 +158,12 @@ if args[2] == "--crud" {
     //   delext ext       deleteExtensions([ext])
     //   delkind kind     deleteKinds([kind])
     //   known n          knownFiles(), n times (the indexer's pass start)
+    //   longfile n       one file of n chunks: written if the index does not hold it (then clone
+    //                    the index again, so its vectors are on no page the cache has), else its
+    //                    stored vectors read back as an edit of it reads them (chunkVectors)
+    //   reuseread n batch the indexer's reuse reads: n calls of vectorsForContentKeys, batch stored
+    //                    keys each, drawn from all over the vector file; then chunkVectors(path:)
+    //                    for 2,000 files (index.md, "The gather on cold pages": the reuse reads)
     //   diskuse n batch  the Storage pane's breakdown (the stats tick calls it every 1.5 s while
     //                    indexing), 40 calls 50 ms apart; n new files of 4 chunks added first so
     //                    their contents sit uncovered, as they do mid-pass (0 = the index at rest)
@@ -365,7 +371,16 @@ if args[2] == "--crud" {
         leaves = Array(dirs.subtracting(inner).sorted().prefix(Swift.max(1, n)))
     }
     let sp = Probe(), bp = Probe()
-    let st = prober(sp, every: 50_000) { k in _ = store.search(queries[k % queries.count], filter: SearchFilter(), topK: 10) }
+    // MUT_TOPK: the hits a probe asks for (the app's list asks for VectorStore.shippedTopK, 120:
+    // twelve times the snippets and nearly four times the candidates of the default 10).
+    let probeTopK = Int(ProcessInfo.processInfo.environment["MUT_TOPK"] ?? "") ?? 10
+    // MUT_NOPROBE: the op with nothing else on the queue, for what a call costs by itself.
+    if ProcessInfo.processInfo.environment["MUT_NOPROBE"] != nil { _ = sp.stop(); _ = bp.stop() }
+    // MUT_FOLDER: the probe scoped to a folder, as a search from a sidebar folder or `in:` is (the
+    // host reducer's path: a filter the GPU's mask cannot express).
+    var probeFilter = SearchFilter()
+    if let f = ProcessInfo.processInfo.environment["MUT_FOLDER"], !f.isEmpty { probeFilter.folderPrefix = f }
+    let st = prober(sp, every: 50_000) { k in _ = store.search(queries[k % queries.count], filter: probeFilter, topK: probeTopK) }
     let bt = prober(bp, every: 250_000) { _ in _ = store.indexedChildrenDetailed(ofFolder: browseFolder) }
     usleep(1_000_000)   // a second of the steady state before the op
     let tOp = Date()
@@ -426,6 +441,69 @@ if args[2] == "--crud" {
     case "delkind": store.deleteKinds([args.count > 4 ? args[4] : "image"])
     case "known": for _ in 0 ..< Swift.max(1, n) { _ = store.knownFiles() }
     case "idle": usleep(4_000_000)   // the probes alone: the control for diskuse
+    case "longfile":
+        let long = "/bench/long/long file.md"
+        if store.chunkCount(path: long) == 0 {
+            try store.replaceMany([(long, (0 ..< Swift.max(1, n)).map { j in
+                IndexedChunk(path: long, modified: 3, size: 1, kind: "text", chunkIndex: j, snippet: "long \(j)",
+                             embedding: vec(), chunkKey: String(format: "%032x", 0x10_0000 + j)) })])
+            detail = "written: \(store.chunkCount(path: long)) chunks"
+        } else {
+            var ms: [Double] = [], got = 0
+            for _ in 0 ..< 5 { let t = Date(); got = store.chunkVectors(path: long, dim: dim).count; ms.append(-t.timeIntervalSinceNow * 1000) }
+            detail = String(format: "chunkVectors: %d vectors, first %.2f ms, then %@ ms", got, ms[0],
+                            ms.dropFirst().map { String(format: "%.2f", $0) }.joined(separator: " "))
+        }
+    case "reuseread":
+        // Keys by a stride over the contents' ids, shuffled: a batch's keys are a flush's
+        // unique chunks, which sit wherever their first file was indexed.
+        var keys: [String] = []
+        var kdb: OpaquePointer?
+        if sqlite3_open_v2(url.path, &kdb, SQLITE_OPEN_READONLY, nil) == SQLITE_OK {
+            var kst: OpaquePointer?
+            let want = Swift.max(1, n) * Swift.max(1, batch)
+            let stride = Swift.max(1, store.count / want)
+            if sqlite3_prepare_v2(kdb, "SELECT lower(hex(key)) FROM chunk WHERE id % ?1 = 0 AND length(key) > 0 LIMIT ?2;", -1, &kst, nil) == SQLITE_OK {
+                sqlite3_bind_int64(kst, 1, Int64(stride)); sqlite3_bind_int64(kst, 2, Int64(want))
+                while sqlite3_step(kst) == SQLITE_ROW { if let c = sqlite3_column_text(kst, 0) { keys.append(String(cString: c)) } }
+            }
+            sqlite3_finalize(kst)
+        }
+        sqlite3_close(kdb)
+        var rs: UInt64 = 0x2545F4914F6CDD1D
+        for i in stride(from: keys.count - 1, to: 0, by: -1) {
+            rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17
+            keys.swapAt(i, Int(rs % UInt64(i + 1)))
+        }
+        var ms: [Double] = [], found = 0
+        var at = 0
+        while at < keys.count {
+            let slice = Array(keys[at ..< Swift.min(keys.count, at + Swift.max(1, batch))])
+            let t = Date(); found += store.vectorsForContentKeys(slice, dim: dim).count
+            ms.append(-t.timeIntervalSinceNow * 1000)
+            at += slice.count
+            usleep(20_000)   // a forward pass between two flushes
+        }
+        ms.sort()
+        // The same batches again, their pages now resident: what the calls cost at rest.
+        var again: [Double] = []
+        at = 0
+        while at < keys.count {
+            let slice = Array(keys[at ..< Swift.min(keys.count, at + Swift.max(1, batch))])
+            let t = Date(); _ = store.vectorsForContentKeys(slice, dim: dim)
+            again.append(-t.timeIntervalSinceNow * 1000)
+            at += slice.count
+        }
+        again.sort()
+        var fms: [Double] = [], vecs = 0
+        for path in pick.prefix(2000) {
+            let t = Date(); vecs += store.chunkVectors(path: path, dim: dim).count
+            fms.append(-t.timeIntervalSinceNow * 1000)
+        }
+        fms.sort()
+        detail = ms.isEmpty ? "no keys" : String(format: "keys: %d calls of %d, found %d, a call p50 %.2f p90 %.2f max %.2f ms, sum %.0f ms, again p50 \(String(format: "%.2f", again[again.count / 2])) ms;  files: %d calls, %d vectors, a call p50 %.3f p90 %.3f max %.2f ms, sum %.0f ms",
+                        ms.count, batch, found, ms[ms.count / 2], ms[ms.count * 9 / 10], ms.last ?? 0, ms.reduce(0, +),
+                        fms.count, vecs, fms.isEmpty ? 0 : fms[fms.count / 2], fms.isEmpty ? 0 : fms[fms.count * 9 / 10], fms.last ?? 0, fms.reduce(0, +))
     case "stats":
         var ms: [Double] = []
         for _ in 0 ..< 40 {

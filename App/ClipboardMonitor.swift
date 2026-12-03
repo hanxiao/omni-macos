@@ -12,6 +12,11 @@ import OmniKit
 /// person meant to copy; a bare URL beside an image loses to the image, which is what copying a
 /// picture in a browser produces.
 ///
+/// THE MAIN THREAD READS BYTES AND ENCODES NOTHING (`Reading`). A picture that text wins over is
+/// not read at all, and a TIFF is made a PNG on the monitor's queue: on the main thread that
+/// encode held it for every picture any app copied, and for every spreadsheet cell copied with
+/// its preview, whose PNG was then thrown away.
+///
 /// Never recorded: items marked concealed or transient (see `ClipboardHistory.skippedTypes`),
 /// copied Finder files, which are already files, and the copies Omni makes itself (Copy Path, a
 /// transcript, a serving token), which carry `OmniPasteboard.ownType`. What the user copies is
@@ -43,10 +48,16 @@ final class ClipboardMonitor {
         // Whatever was on the pasteboard before capture started is not recorded, but if an earlier
         // session recorded it, that clip is the current one: pasting it must not find itself.
         lastChange = Self.pasteboard.changeCount
-        if let clip = Self.clip(from: Self.pasteboard), let url = history.existingFile(for: clip) {
-            var text: String? = nil
-            if case .text(let s) = clip { text = s }
-            current = (url, text)
+        if let reading = Self.read(Self.pasteboard) {
+            let change = lastChange, history = history
+            queue.async {
+                guard let clip = reading.resolved(), let url = history.existingFile(for: clip) else { return }
+                let text = clip.text
+                Task { @MainActor [weak self] in
+                    guard let self, self.timer != nil, self.lastChange == change else { return }   // stopped, or copied over meanwhile
+                    self.current = (url, text)
+                }
+            }
         }
         let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
@@ -70,11 +81,11 @@ final class ClipboardMonitor {
         current = nil
         // Denied in System Settings > Privacy > Paste from Other Apps: reading would get nothing.
         if Self.accessDenied { return }
-        guard let clip = Self.clip(from: pb) else { return }
+        guard let reading = Self.read(pb) else { return }
         let history = history
-        let text: String? = { if case .text(let s) = clip { return s }; return nil }()
         queue.async {
-            guard let url = try? history.save(clip) else { return }
+            guard let clip = reading.resolved(), let url = try? history.save(clip) else { return }
+            let text = clip.text
             Task { @MainActor [weak self] in
                 guard let self, self.lastChange == change else { return }   // superseded meanwhile
                 self.current = (url, text)
@@ -89,20 +100,43 @@ final class ClipboardMonitor {
         return false
     }
 
-    static func clip(from pb: NSPasteboard) -> ClipboardClip? {
+    /// What a pasteboard holds, as the main thread reads it: bytes, nothing decoded. `resolved()`
+    /// makes the clip, and is where a TIFF is encoded, so it runs on the monitor's queue.
+    enum Reading: Sendable {
+        case text(String)
+        case png(Data)
+        /// A TIFF still to be made a PNG. `text` is the bare URL copied beside it, which is the
+        /// clip when the TIFF does not decode.
+        case tiff(Data, text: String?)
+
+        func resolved() -> ClipboardClip? {
+            switch self {
+            case .text(let s): return .text(s)
+            case .png(let png): return .image(png)
+            case .tiff(let tiff, let text):
+                if let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) { return .image(png) }
+                return text.map { .text($0) }
+            }
+        }
+    }
+
+    static func read(_ pb: NSPasteboard) -> Reading? {
         let types = (pb.types ?? []).map(\.rawValue)
         guard !types.isEmpty, !ClipboardHistory.shouldSkip(types: types) else { return nil }
         if types.contains(NSPasteboard.PasteboardType.fileURL.rawValue) { return nil }
 
-        let text = pb.string(forType: .string) ?? richText(pb)
-        let image = imageData(pb)
-        if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if let image, isBareURL(text) { return .image(image) }
-            return .text(text)
-        }
-        if let image { return .image(image) }
-        return nil
+        let text = (pb.string(forType: .string) ?? richText(pb))
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        // Text wins over a picture unless it is a bare URL, so only then is the picture read.
+        if let text, !isBareURL(text) { return .text(text) }
+        if let png = pb.data(forType: .png) { return .png(png) }
+        if let tiff = pb.data(forType: .tiff) { return .tiff(tiff, text: text) }
+        return text.map { .text($0) }
     }
+
+    /// The clip a pasteboard holds, decided and encoded here: for a caller already off the main
+    /// thread, or one that only asks whether there is a clip.
+    static func clip(from pb: NSPasteboard) -> ClipboardClip? { read(pb)?.resolved() }
 
     private static func richText(_ pb: NSPasteboard) -> String? {
         if let rtf = pb.data(forType: .rtf),
@@ -112,17 +146,16 @@ final class ClipboardMonitor {
         return nil
     }
 
-    private static func imageData(_ pb: NSPasteboard) -> Data? {
-        if let png = pb.data(forType: .png) { return png }
-        guard let tiff = pb.data(forType: .tiff), let rep = NSBitmapImageRep(data: tiff) else { return nil }
-        return rep.representation(using: .png, properties: [:])
-    }
-
     private static func isBareURL(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.contains(where: \.isWhitespace), let u = URL(string: t) else { return false }
         return u.scheme != nil && u.host != nil
     }
+}
+
+private extension ClipboardClip {
+    /// The words of a text clip.
+    var text: String? { if case .text(let s) = self { return s }; return nil }
 }
 
 /// Every copy Omni makes on the user's behalf goes through here, marked so the clipboard history

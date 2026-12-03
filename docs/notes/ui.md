@@ -2087,3 +2087,140 @@ thumbnail cache), 917,000 heap blocks at the end against 1,120,000.
 - A MEASUREMENT ON A SCRIPT-DRIVEN INSTANCE THAT COUNTS MEMORY NEEDS EVENTS, or it measures the pool:
   perf-script `pump` posts one. Footprints taken before this note on such instances include
   whatever the window had replaced since launch.
+
+## Developer mode, and the benchmark behind it (Han, 2026-12-02)
+
+"hide benchmark related stuff in the settings pannel, and only show them when click on about omni
+logo for 5 times in a row (showing into developer mode hint under the icon, also even when benchmark
+is on, submit result to remote is off by default, so opt-in not opt-out)".
+
+- ABOUT OMNI IS A WINDOW OF OMNI'S (`App/AboutWindow.swift`): the standard panel's content (the
+  mole, name, version, link, copyright) with the logo as a button, since the system's panel takes no
+  control. Kept once made, as the Shortcuts window is; close alone in its title bar; excluded from
+  the Windows menu.
+- FIVE CLICKS IN A ROW on the logo switch `AppModel.developerMode` (`omni.developerMode`), five
+  more switch it back. A row is clicks at most 1.5 s apart (`developerModeClickGap`); a pause
+  starts the count again. The fifth gives the level-change haptic.
+- THE HINT is one caption under the icon, "Developer mode on", always laid out so the window does
+  not change size on the fifth click, drawn and spoken only in the mode.
+- WHAT THE MODE SHOWS: the Benchmark section of Settings > Performance (Benchmark this Mac, Run
+  Benchmark, Show Results, Share results). Nothing else reads the flag. A run under way when the
+  mode is switched off goes on; its sheet is the main window's.
+- SHARE RESULTS IS OFF UNTIL TURNED ON (`omni.benchmark.shareResults`, read by
+  `ProfilingService.uploadsEnabled`). The consent alert that asked at the first run is gone: the
+  switch says what is sent and where, and nothing asks. An answer given to the old alert
+  (`omni.profiling.uploadEnabled`) is not carried over, so every install starts off.
+- Scripts and tests that need the section: `-omni.developerMode YES` on the command line (argument
+  domain), or perf-script `set:developerMode=on`. The steps added for this: `about`,
+  `logoclick:<n>[:<ms apart>]` (real clicks on the button's frame), `shotwin:<main|settings|about>|
+  <path>[|noshadow]` (a window as the window server draws it, glass and shadow included),
+  `set:shareResults=on|off`, `appearance:light|dark`. `front` now makes the main window key, so a
+  picture of it shows it as its user has it.
+
+Checked through the app: four clicks leave the mode off, a fifth turns it on and the caption
+appears, clicks 2 s apart never count to five, five more turn it off; Settings > Performance shows
+the Benchmark section only in the mode, in light and dark.
+
+## The design pass of 2026-12-02
+
+A review of what was added since the macOS 27 pass, against Liquid Glass and the rule that text is
+the last resort. Changed:
+
+- The linked Mac's download status is a glass chip (`glassChip(interactive:)`, `chipShadow`), as the
+  other floating status is; it was a flat material. The Link window's list takes the soft scroll
+  edge under its header (`SoftTopScrollEdge(underHeader:)`).
+- The screenshot timeline: zoom keys read the character and not the key code (`=`/`+`, `-`, `0`
+  on any layout); the day buttons are `chevron.backward`/`chevron.forward` (they mirror in
+  right-to-left); the track's menu items carry their symbols; the shot pane and the track speak the
+  shown shot (`ShotCaption.spoken`).
+- Menus with symbols where their neighbours have them: the folder row's menu in Settings > Files,
+  the excluded-app row's Remove (`trash`, with its help tag).
+- The file-query chip before Tahoe: `sparkle.magnifyingglass` for Find Similar, `folder` for Search
+  by File, the two commands' symbols (`photo.badge.magnifyingglass` is a macOS 15.1 symbol and drew
+  nothing before it). Tahoe draws what it drew.
+- Title Case for buttons that name a thing (Download Embedding Model, Download OCR Model, Copy
+  Token, New Token, Copy Example, Full Report), per the HIG.
+- Labels for controls that had only a symbol: Clear file query, Search Everywhere, Allow Screen
+  Recording.
+- The About window takes keyboard focus on its logo (Full Keyboard Access reaches it).
+- The OCR rail's thumbnail of an image is decoded at the size shown (`FileExtractor.loadImage`,
+  520 px), not decoded whole and drawn down.
+
+Left as it is: the compute cards' focus ring (the choice is the card, as designed on 2026-10-23).
+Every symbol and modifier used exists on macOS 14, and the glass helpers already fall back to
+materials below macOS 26 (Design.swift).
+
+## A second reader, and macOS 14, 15 and 27 in virtual machines (2026-12-02)
+
+The same day's work read again by a reviewer who had not written it (the working tree and the last
+40 commits under App/, against this file), and the app run on macOS 14.8.7, 15.7.7 and 27.2 in
+virtual machines (testing.md, "An older macOS in a virtual machine"). Each finding was checked in
+the source, and in a picture where one could be taken, before anything changed.
+
+Changed:
+
+- ABOUT OMNI IS A PANEL. It replaced the system's About panel as an `NSWindow`, which becomes the
+  main window: the update offer hangs its sheet on `NSApp.mainWindow` (Updater.present), so with
+  About in front the release notes would have hung from a window 284 points wide. An `NSPanel`
+  takes the keyboard and never becomes main (`about key=true main=false canBecomeMain=false` in
+  the perf log, macOS 15 and 26). The Shortcuts window is made the same way and was left: it is
+  in the Window menu, which a panel is not.
+- THE OCR FIND BAR BEFORE TAHOE. `TopBar` stacks a bar above the content with the bar material and
+  a rule, sized by what is in it, and the find chip is a capsule: macOS 15 drew a chip-wide patch
+  of material under the toolbar with the rule against the chip's edge. There the chip now takes the
+  pane's width and a margin below (`BarWidthBeforeTahoe`); Tahoe, where the bar has no fill, draws
+  the same pixels. Not `frame(maxWidth:)` in `TopBar` itself: an EMPTY bar would then draw the
+  rule.
+- BACK AND FORWARD BEFORE TAHOE had the capsule's hairline between them and no capsule (the glass
+  is 26's). The rule is drawn with the capsule.
+- The file-query chip's symbols are the fallback's before Tahoe only (above): the change had
+  reached Tahoe ungated.
+- Settings by the pane's own rules: "Space used" is the value form of `LabeledContent` (the closure
+  form draws its text darker than every other value); the Neural Engine build's line is `.caption`
+  as every detail line is, and says its time left in `TimeLeft`'s words ("about 5 min left").
+- The timeline's day chevrons answer the pointer 6 points around the glyph (`GlyphHitArea`: padding,
+  content shape, the padding taken back), nothing moved.
+- The Shortcuts window lists the screenshot timeline's keys, read off `TimelineKeys`, in three
+  columns: a third group under either of two made the window 830 points tall.
+- THE LIST OF MACS NEARBY, ON TAHOE. The Link sheet's list was the system's bordered list: on
+  Tahoe a square box with a hard rule inside a sheet whose corners, fields and buttons are all
+  round. There it is an inset list in a rounded frame at the code boxes' radius, striped only once
+  it has rows (the inset list's stripes are rounded bars, and two of them sat under "Open Link a
+  Mac on the other Mac"). Before Tahoe it is the bordered, striped list as it was
+  (`NearbyListFrame`). It had not been seen: every picture "of the Link sheet" until this pass was
+  its window dimmed, without the sheet (testing.md, "A sheet is not in its window's picture").
+- THE BENCHMARK'S RESULT TABLE had half its rows on two lines ("Text indexing, / files") beside
+  an empty table: the value cells take all the width a grid offers, and a label that can wrap is
+  left its least. The label column has a floor of 240 points, one line for all but the longest.
+  Seen only once a whole run's sheet was pictured (10 min 36 s, 16 of 16 cases, `bench-done
+  status=complete share=false sent=false` in the perf log: nothing is sent with the switch as a
+  new install has it).
+
+Read, and left for Han:
+
+- The timeline's zoom and the folder map's have no View menu items (the chords work from a key
+  monitor and are named in the track's menu). Zoom In, Zoom Out and Show Whole Day there would
+  need the timeline's state in the menu bar's own `Commands` (renders per step).
+- The Link sheet's six code boxes are glass without a `GlassEffectContainer` or a Reduce
+  Transparency fallback, and its Linked state uses `.glass` / `.glassProminent` buttons where
+  the rest of the app has none. Recorded as intended above, and pictured since through a real
+  pairing of two isolated instances (the code shown, the code asked for, linked on both sides):
+  on a light sheet the empty boxes are faint, a shade off the sheet's white.
+- The sidebar's selection is drawn by hand at 4.5% (10% dark) and does not read
+  `colorSchemeContrast`: with Increase Contrast it stays that faint.
+- The site's Features section has nine cards where CLAUDE.md says four.
+
+On macOS 14.8.7 and 15.7.7 the windows are the earlier system's own: the unified toolbar with
+plain items, the square-cornered sidebar, grouped forms in Settings, materials where Tahoe has
+glass. On 27.2 they are Tahoe's: the floating sidebar, glass capsules in the toolbar, the find
+chip as glass. Launch, the five clicks, Settings in and out of developer mode, a search, Back, a
+file as the query, the Link sheet and the OCR workspace's opening were driven on all three; on
+macOS 14 the Neural Engine switch reads "Not available on this Mac", as it should there.
+
+On Tahoe itself (26.7.3, this Mac) every surface added or changed since the last release was
+pictured from one build, light and dark, 50 pictures: the welcome screen, the choice of where Omni
+runs, the seven Settings panes, About before and after the five clicks, the Benchmark section,
+the Shortcuts window, a search, Back, a file as the query, the Link sheet through a pairing, the
+benchmark's progress sheet and its result after a whole run. The README's sixteen (search,
+passages, decks and workbooks, similar pictures, the map, OCR, the timeline, Performance) are of
+the same build. What that found is the list above; the rest drew as the system draws it.

@@ -49,6 +49,39 @@ final class IndexingOrderTests: XCTestCase {
         XCTAssertEqual(texts, files.map { ($0.path as NSString).lastPathComponent }, "non-images were reordered")
     }
 
+    /// A file the pass passes over is not asked for its marker (one getxattr a file, 12 us), and
+    /// the files with work come in the order they had when every file was asked: for each choice
+    /// of the files passed over, the work files of the new order are those of the old, in order.
+    func testAFilePassedOverIsNotAskedAndTheWorkKeepsItsOrder() throws {
+        let dir = try tempDir()
+        var files: [CrawledFile] = []
+        for i in 0 ..< 12 {
+            let u = dir.appendingPathComponent("p\(i).png")
+            try Data([0]).write(to: u)
+            if i % 3 == 1 {
+                let v: [UInt8] = Array("1".utf8)
+                XCTAssertEqual(setxattr(u.path, "com.apple.metadata:kMDItemIsScreenCapture", v, v.count, 0, 0), 0)
+            }
+            files.append(CrawledFile(path: u.path, modified: 0, size: 1))
+        }
+        let all = Indexer.indexingOrder(files, kind: .image)
+        var rng = SystemRandomNumberGenerator()
+        for trial in 0 ..< 200 {
+            let over = Set(files.filter { _ in trial > 0 && Bool.random(using: &rng) }.map(\.path))
+            var asked: [String] = []
+            let order = Indexer.indexingOrder(files, kind: .image) { asked.append($0.path); return over.contains($0.path) }
+            XCTAssertEqual(asked, files.map(\.path), "each file's verdict is asked once, in the wave's order")
+            XCTAssertEqual(Set(order.map(\.path)), Set(files.map(\.path)))
+            XCTAssertEqual(order.count, files.count)
+            XCTAssertEqual(order.filter { !over.contains($0.path) }.map(\.path),
+                           all.filter { !over.contains($0.path) }.map(\.path), "the work changed its order")
+        }
+        // The marker is not read for a file passed over: one that is gone reads as no screenshot
+        // either way, so the proof is a file whose marker is there and which stays where it was.
+        let passed = Indexer.indexingOrder(files, kind: .image) { _ in true }
+        XCTAssertEqual(passed.map(\.path), files.map(\.path), "nothing has work: the wave's order")
+    }
+
     /// Within a folder, newest file first.
     func testNewestFileFirstWithinAFolder() throws {
         setenv("OMNI_CRAWL_WORKERS", "1", 1)

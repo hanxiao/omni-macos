@@ -30,7 +30,7 @@ cp -c -R "$INDEX" "$SCRATCH/index"
   -omni.link.bonjour NO -omni.link.port 51499 -omni.link.name agenteval \
   -omni.clipboard.enabled NO \
   -omni.ocr.cache.dir "$SCRATCH/ocr" \
-  -omni.profiling.uploadEnabled NO \
+  -omni.benchmark.shareResults NO \
   -NSAppSleepDisabled YES ${=EXTRA_ARGS:-} \
   > "$SCRATCH/omni.log" 2>&1 &
 PID=$!

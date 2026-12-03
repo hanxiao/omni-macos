@@ -24,7 +24,7 @@ public enum ChunkKey {
         var h = SHA256()
         h.update(data: Data(prefix.utf8))
         h.update(data: payload)
-        return h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+        return StoreSchema.hex(h.finalize().prefix(16))
     }
 
     // MARK: - Generation 1: the fixed grid
@@ -89,7 +89,7 @@ public enum ChunkKey {
         row.withUnsafeBufferPointer { p in
             h.update(data: Data(bytes: p.baseAddress!, count: p.count * MemoryLayout<UInt16>.size))
         }
-        return h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+        return StoreSchema.hex(h.finalize().prefix(16))
     }
 
     /// Hash of a large payload the caller already has in slices, so a 240 s mel or a page of pixels
@@ -98,6 +98,6 @@ public enum ChunkKey {
         var h = SHA256()
         h.update(data: Data("2|\(kind.rawValue)|\(preprocess)|m\(dim)|".utf8))
         for s in slices { h.update(data: s) }
-        return h.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+        return StoreSchema.hex(h.finalize().prefix(16))
     }
 }

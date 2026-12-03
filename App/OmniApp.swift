@@ -180,7 +180,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { AppModel.shared?.sweepTemporaryFilesOnce() }
+        MainActor.assumeIsolated {
+            AppModel.shared?.sweepTemporaryFilesOnce()
+            ProfilingService.retireOldConsent()
+        }
         // Services > Search in Omni, for text selected in any app (Info.plist NSServices).
         NSApp.servicesProvider = self
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleQuitEvent(_:withReplyEvent:)),
@@ -401,7 +404,7 @@ private struct OmniCommands: Commands {
         // About, then the update check, in Apple's order and with its separator. NO
         // BENCHMARK HERE. The app menu holds what the APP is - identity, updates, settings,
         // quitting - not a job that pins this Mac for minutes; it sat one slip below About,
-        // and its real home is Settings > Performance, where it still is.
+        // and its real home is Settings > Performance, where it still is (in developer mode).
         CommandGroup(replacing: .appInfo) {
             Button("About Omni") { showAbout() }
             Divider()
@@ -726,24 +729,9 @@ private struct OmniCommands: Commands {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func showAbout() {
-        // A native About panel: name, version, a link. The mole without its tile, which is lighter
-        // at this size than the full app icon.
-        let para = NSMutableParagraphStyle(); para.alignment = .center
-        let credits = NSAttributedString(string: "hanxiao.io/omni", attributes: [
-            .font: NSFont.systemFont(ofSize: 11),
-            .link: URL(string: "https://hanxiao.io/omni/")!,
-            .paragraphStyle: para,
-        ])
-        let marketingVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        NSApplication.shared.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Omni",
-            .applicationVersion: marketingVersion,   // "Version 0.1.16"
-            .version: "",                            // suppress the build-number "(1)" in parens
-            .credits: credits,
-            .applicationIcon: NSImage(named: "Mole") ?? NSApp.applicationIconImage as Any,
-        ])
-    }
+    /// Name, version, a link: what the system's About panel showed, in Omni's own window, whose
+    /// logo is the developer-mode switch (App/AboutWindow.swift).
+    private func showAbout() { AboutWindow.show(model) }
 
     /// Cmd-V routing. Two guards keep this from hijacking ordinary text editing:
     /// 1. A focused editable text field with text on the clipboard always gets a normal paste - so an
@@ -811,8 +799,9 @@ private struct OmniCommands: Commands {
 /// READ OFF THE HANDLERS, NOT REMEMBERED. The first version listed fifteen menu chords and none of
 /// the keys the results and the search field handle themselves (ContentKeys, the Escape handler,
 /// OCRView's exit command), so Esc, Home/End, type-select and every Go and transcript chord were
-/// working and undocumented. Grouped the way the menus are, in two columns so the window stays
-/// shorter than a laptop screen.
+/// working and undocumented. Grouped the way the menus are, in columns so the window stays
+/// shorter than a laptop screen (three since the screenshot timeline's keys joined: a third group
+/// under either of two made it 830 points tall).
 private struct ShortcutsView: View {
     private typealias Row = (action: String, keys: [String])
     private typealias Group = (title: String, rows: [Row])
@@ -851,6 +840,17 @@ private struct ShortcutsView: View {
                 ("Show Sidebar", ["\u{2303}\u{2318}S"]),
                 ("Update Index", ["\u{21E7}\u{2318}I"]),
             ]),
+            // The screenshot timeline's keys (TimelineKeys), which the window left out.
+            ("Screenshots", [
+                ("Previous / Next Shot", ["\u{2190}", "\u{2192}"]),
+                ("Previous / Next Indexed Shot", ["\u{2325}\u{2190}", "\u{2325}\u{2192}"]),
+                ("Start / End of Day", ["\u{2318}\u{2190}", "\u{2318}\u{2192}"]),
+                ("Zoom In / Out", ["\u{2318}+", "\u{2318}-"]),
+                ("Show Whole Day", ["\u{2318}0"]),
+                ("Delete Shot", ["\u{2318}\u{232B}"]),
+            ]),
+        ],
+        [
             ("Transcribe", [
                 ("Transcribe Selection", ["\u{2325}\u{2318}T"]),
                 ("Transcribe a Document", ["\u{2325}\u{2318}O"]),

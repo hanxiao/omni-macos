@@ -51,7 +51,7 @@ final class ComputeUnitUITests: XCTestCase {
             "-omni.ephemeralUIState", "YES", "-omni.computeChoicePending", choicePending ? "YES" : "NO",
             "-omni.computeUnit", unit, "-omni.ane.cache.dir", aneCache,
             "-omni.serving.enabled", "NO", "-omni.link.bonjour", "NO", "-omni.link.port", "51492",
-            "-omni.clipboard.enabled", "NO", "-omni.profiling.uploadEnabled", "NO",
+            "-omni.clipboard.enabled", "NO", "-omni.benchmark.shareResults", "NO",
             "-omni.update.lastCheckEpoch", String(Int(Date().timeIntervalSince1970)),
             "-omni.ocr.cache.dir", fresh("ocr"), "-NSAppSleepDisabled", "YES",
             "-omni.stderrFile", scratch + "/stderr-\(launches).log",

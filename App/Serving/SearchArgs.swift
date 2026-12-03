@@ -24,7 +24,11 @@ enum SearchArgs {
         // min_score 0 is the explicit way to ask for everything.
         // Refused outside 0...1 rather than clamped, here for REST as the schema check does for MCP:
         // 1.5 read as 1 returned nothing, and nothing said the floor was not the one asked for.
-        if let ms = number(a["min_score"]) {
+        // A VALUE OF THE WRONG TYPE IS REFUSED TOO, not read as absent: REST has no schema check in
+        // front of this, and {"min_score": "high"} or {"folder": 7} there searched with no floor
+        // and no scope, and nothing said so. A JSON null is absent, as it is for the tool.
+        if let raw = given(a["min_score"]) {
+            guard let ms = number(raw) else { return (filter, "'min_score' must be a number") }
             guard (0 ... 1).contains(ms) else { return (filter, "'min_score' must be between 0 and 1, got \(ms)") }
             filter.minScore = ms
         }
@@ -38,7 +42,15 @@ enum SearchArgs {
         // folders under one indexed root could not say so: the parent subsumes its children, so
         // adding them as roots does not help either. Both spellings are accepted and merged.
         var scoped: [String] = []
-        let named = [a["folder"] as? String].compactMap { $0 } + (a["folders"] as? [String] ?? [])
+        var named: [String] = []
+        if let raw = given(a["folder"]) {
+            guard let one = raw as? String else { return (filter, "'folder' must be a string") }
+            named.append(one)
+        }
+        if let raw = given(a["folders"]) {
+            guard let many = raw as? [String] else { return (filter, "'folders' must be a list of absolute folder paths") }
+            named += many
+        }
         for folder in named {
             let (value, err) = normalizedFolder(folder)
             if let err { return (filter, err) }
@@ -105,6 +117,9 @@ enum SearchArgs {
     static func cleanExtension(_ s: String) -> String {
         s.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
     }
+
+    /// An argument that was given: absent and a JSON null are both nil.
+    private static func given(_ v: Any?) -> Any? { v is NSNull ? nil : v }
 
     /// A JSON number as Double, whether it arrived as an integer or not. A Bool is not a number,
     /// though Foundation would bridge it to one.

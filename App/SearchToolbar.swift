@@ -270,7 +270,9 @@ private struct NavTitleItem: View {
             // conflict); these buttons are click targets that name the same chords.
             navButton("chevron.backward", enabled: model.canGoBack,
                       help: "Back  \u{2318}[", label: "Back") { model.goBack() }
-            Divider().frame(height: 15)
+            // The capsule's hairline. Before Tahoe there is no capsule (NavPill) and Finder's pair
+            // has no rule between its chevrons.
+            if #available(macOS 26.0, *) { Divider().frame(height: 15) }
             navButton("chevron.forward", enabled: model.canGoForward,
                       help: "Forward  \u{2318}]", label: "Forward") { model.goForward() }
         }

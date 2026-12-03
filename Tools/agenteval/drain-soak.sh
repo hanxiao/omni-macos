@@ -33,7 +33,7 @@ OMNI_PERF_LOG=1 "$APP/Contents/MacOS/Omni" -omni.dbDir $S/db -omni.addedFolders 
   -omni.modelDir "$HOME/Library/Application Support/Omni/nano" -omni.ephemeralUIState YES \
   -omni.serving.enabled YES -omni.serving.port $PORT -omni.socketPath $S/omni.sock \
   -omni.link.bonjour NO -omni.link.port $((PORT + 100)) -omni.link.name drainsoak -omni.clipboard.enabled NO \
-  -omni.ocr.cache.dir $S/ocr -omni.profiling.uploadEnabled NO -NSAppSleepDisabled YES > $S/omni.log 2>&1 &
+  -omni.ocr.cache.dir $S/ocr -omni.benchmark.shareResults NO -NSAppSleepDisabled YES > $S/omni.log 2>&1 &
 P=$!
 ( while kill -0 $P 2>/dev/null; do   # an isolated instance left running was once seen at 100 GB
     gb=$(footprint -p $P 2>/dev/null | sed -n 's/.*Footprint: \([0-9]*\)[0-9.]* GB.*/\1/p' | head -1)

@@ -949,4 +949,38 @@ final class VectorStoreFoldPersistTests: XCTestCase {
         verifySearch(9999, &rng)
         store.close()
     }
+
+    /// THE LAUNCH WARM OWED TO AN INDEX WITH TOO LITTLE IN IT IS MADE BEHIND ITS FIRST ROWS. The
+    /// warm is one search shaped as a typed query (`warmScan`), which needs two files to take the
+    /// keyed selection; asked to (`warmScanOnFirstRows`), the store makes it itself behind the
+    /// write that leaves them. The controls: an index nobody asked never warms by itself, and one
+    /// file is not enough.
+    func testTheWarmOwedToASmallIndexFollowsItsFirstRows() throws {
+        var rng = Rng(s: 77)
+        func warmed(_ store: VectorStore, within seconds: TimeInterval) -> Bool {
+            let until = Date().addingTimeInterval(seconds)
+            while !store.scanWarmedForTest, Date() < until { Thread.sleep(forTimeInterval: 0.02) }
+            return store.scanWarmedForTest
+        }
+        // Not asked: rows arrive and nothing warms.
+        let plain = try VectorStore(dbURL: tempDB()); defer { plain.close() }
+        try plain.replace(path: "/a.txt", chunks: [chunk("/a.txt", 0, randUnit(64, &rng))])
+        try plain.replace(path: "/b.txt", chunks: [chunk("/b.txt", 0, randUnit(64, &rng))])
+        XCTAssertFalse(warmed(plain, within: 0.5), "a store nobody asked warmed by itself (control)")
+        XCTAssertTrue(plain.warmScan(), "two files are enough")
+        XCTAssertTrue(plain.scanWarmedForTest)
+
+        // Asked while empty: nothing to warm on, one file is not enough, the second brings it.
+        let store = try VectorStore(dbURL: tempDB()); defer { store.close() }
+        XCTAssertFalse(store.warmScan(), "an empty index took the scan (control)")
+        store.warmScanOnFirstRows()
+        let wanted = randUnit(64, &rng)
+        try store.replace(path: "/c.txt", chunks: [chunk("/c.txt", 0, wanted)])
+        XCTAssertFalse(warmed(store, within: 0.5), "one file cannot take the keyed selection (control)")
+        try store.replace(path: "/d.jpg", chunks: [chunk("/d.jpg", 0, randUnit(64, &rng), kind: "image")])
+        XCTAssertTrue(warmed(store, within: 5), "no warm was made behind the first rows")
+        // The warm is a search like any other to what is stored: the answers are as they were.
+        XCTAssertEqual(store.search(wanted, topK: 3).first?.path, "/c.txt")
+        XCTAssertEqual(store.search(wanted, topK: 3, textQuery: "anything").first?.path, "/c.txt")
+    }
 }

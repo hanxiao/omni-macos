@@ -58,6 +58,9 @@ final class PhotoSourceIndexTests: XCTestCase {
     /// (access revoked, or - as here - never granted) must leave its rows alone. It reads as a
     /// blind root, exactly like a folder whose permission was withdrawn.
     func testUnreadablePhotoSourceDoesNotSweepItsRows() throws {
+        // Where the process running the tests has been granted Photos, the library is readable and
+        // the seeded row, which no asset stands behind, is rightly swept.
+        try XCTSkipIf(PhotoLibrary.isAuthorized, "this process can read Photos: the source is not unreadable")
         let store = try makeStore()
         let indexer = Indexer(store: store, embedder: UnitTextEmbedder())
         let root = try makeRoot(files: 3)

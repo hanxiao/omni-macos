@@ -27,7 +27,7 @@ OMNI_PERF_LOG=1 OMNI_PERF_SCRIPT="$SCRIPT" "$APP/Contents/MacOS/Omni" -omni.dbDi
   -omni.addedFolders "(\"$BED\", \"$W/drop\", \"$HD\")" -omni.modelDir "$MODEL" -omni.ephemeralUIState YES \
   -omni.serving.enabled YES -omni.serving.port 51399 -omni.socketPath "$SOCK" \
   -omni.link.bonjour NO -omni.link.port 51499 -omni.link.name stress -omni.clipboard.enabled NO \
-  -omni.ocr.cache.dir "$W/ocr" -omni.ane.cache.dir "$CACHE" -omni.profiling.uploadEnabled NO \
+  -omni.ocr.cache.dir "$W/ocr" -omni.ane.cache.dir "$CACHE" -omni.benchmark.shareResults NO \
   -NSAppSleepDisabled YES -omni.computeUnit neuralEngine -omni.computeChoicePending NO -omni.update.lastCheckEpoch $(date +%s) > $W/app.log 2>&1 &
 P=$!; echo $P > $W/pid
 $B/sampler.sh $P $W &

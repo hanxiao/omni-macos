@@ -232,11 +232,17 @@ public enum FileExtractor {
         var pageStarts: [Int] = []
         var text = ""
         var totalChars = 0
+        // Where each page starts, as a RUNNING count. `text.count` walks every character so far,
+        // so asking it once a page made a book quadratic in its pages. Each page is counted with
+        // its closing newline: the text so far always ends in a line feed, which no character
+        // spans, so the counts add up to exactly `text.count` (a page ending in CR included).
+        var chars = 0
         for i in 0 ..< pageCount {
-            pageStarts.append(text.count)
+            pageStarts.append(chars)
             let s = doc.page(at: i)?.string ?? ""
-            text += s
-            if !s.hasSuffix("\n") { text += "\n" }
+            let piece = s.hasSuffix("\n") ? s : s + "\n"
+            text += piece
+            chars += piece.count
             // Trimmed: a whitespace-only "text layer" must still classify as a scan.
             totalChars += s.trimmingCharacters(in: .whitespacesAndNewlines).count
         }
@@ -290,11 +296,15 @@ public enum FileExtractor {
         #endif
     }
 
+    /// The documents whose words come out of a drawing (below): reading one runs the helper and
+    /// Quick Look, most of a second, where every other text file is read in a millisecond or two.
+    static func wordsAreDrawn(_ ext: String) -> Bool { ext == "numbers" }
+
     /// A deck's slides or a workbook's sheets. A Numbers document's words are read from the pages
     /// Quick Look draws (its tables live in IWA tiles IWorkText does not read), so those pictures
     /// come back with them; a deck's and a workbook's are drawn by whoever wants them.
     private static func extractDocument(_ url: URL, maxImageDimension: Int) throws -> ExtractedContent {
-        if url.pathExtension.lowercased() == "numbers" {
+        if wordsAreDrawn(url.pathExtension.lowercased()) {
             guard let drawn = DocumentPictures.render(url, maxDimension: maxImageDimension) else { throw OmniError.extraction("cannot draw \(url.lastPathComponent)") }
             let pages = drawn.pages.filter { !$0.text.isEmpty }.map { DocumentPage(label: $0.label, text: $0.text) }
             return .document(pages, pictures: drawn)

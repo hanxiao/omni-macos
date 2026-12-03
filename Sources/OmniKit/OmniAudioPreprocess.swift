@@ -100,40 +100,9 @@ public enum OmniAudioPreprocess {
         // frames would otherwise reduce over an empty axis and abort the scan.
         if frames < minMelFrames { return nil }
 
-        let melFB = Self.melFB                           // [nMel, nBins] row-major, cached
-
-        // Mel projection + log10, parallelized across mel bins (rows are independent;
-        // the max reduction is deferred to a second pass). This is CPU-bound matmul work
-        // that runs off the GPU stage, in the indexer's concurrent decode phase.
-        var feat = [Float](repeating: 0, count: numMelBins * frames)
-        var rowMax = [Float](repeating: -Float.greatestFiniteMagnitude, count: numMelBins)
-        feat.withUnsafeMutableBufferPointer { featBuf in
-            rowMax.withUnsafeMutableBufferPointer { rowMaxBuf in
-                melFB.withUnsafeBufferPointer { fbBuf in
-                    power.withUnsafeBufferPointer { powBuf in
-                        let featP = featBuf.baseAddress!
-                        let rowMaxP = rowMaxBuf.baseAddress!
-                        let fbP = fbBuf.baseAddress!
-                        let powP = powBuf.baseAddress!
-                        DispatchQueue.concurrentPerform(iterations: numMelBins) { m in
-                            let fbRow = m * nBins
-                            let outRow = m * frames
-                            var localMax: Float = -Float.greatestFiniteMagnitude
-                            for t in 0 ..< frames {
-                                var acc: Float = 0
-                                for b in 0 ..< nBins {
-                                    acc += fbP[fbRow + b] * powP[b * frames + t]
-                                }
-                                let v = log10f(Swift.max(acc, 1e-10))
-                                featP[outRow + t] = v
-                                if v > localMax { localMax = v }
-                            }
-                            rowMaxP[m] = localMax
-                        }
-                    }
-                }
-            }
-        }
+        let projected = melProjection(power, frames: frames)
+        var feat = projected.feat
+        let rowMax = projected.rowMax
         var maxLog: Float = -Float.greatestFiniteMagnitude
         for m in 0 ..< numMelBins where rowMax[m] > maxLog { maxLog = rowMax[m] }
         let floorVal = maxLog - 8.0
@@ -141,6 +110,57 @@ public enum OmniAudioPreprocess {
             feat[i] = (Swift.max(feat[i], floorVal) + 4.0) / 4.0
         }
         return (feat, frames)
+    }
+
+    /// The power spectrum through the mel filterbank, log10: mel-major `[128 * frames]`, and each
+    /// row's maximum. Parallel across mel bins (rows are independent; the max over all of them is
+    /// the caller's). CPU-bound work off the GPU stage, in the indexer's concurrent decode phase.
+    ///
+    /// THE FILTERBANK IS MOSTLY ZEROS: a triangular filter covers a few of the 201 bins, and the
+    /// sum ran over all of them. Each row sums over its own span, in the same order, so every term
+    /// left out is the +0.0 a zero weight contributed and the result is the same bits. That holds
+    /// for finite power; a NaN or an infinity turns those zeros into NaN, so such a spectrum takes
+    /// every bin as before (`dense`, also what the test compares against).
+    static func melProjection(_ power: [Float], frames: Int, dense: Bool = false) -> (feat: [Float], rowMax: [Float]) {
+        let nBins = nFFT / 2 + 1
+        let melFB = Self.melFB                           // [nMel, nBins] row-major, cached
+        let everyBin = dense || !power.allSatisfy(\.isFinite)
+        let spans = Self.melSpans
+        var feat = [Float](repeating: 0, count: numMelBins * frames)
+        var rowMax = [Float](repeating: -Float.greatestFiniteMagnitude, count: numMelBins)
+        feat.withUnsafeMutableBufferPointer { featBuf in
+            rowMax.withUnsafeMutableBufferPointer { rowMaxBuf in
+                melFB.withUnsafeBufferPointer { fbBuf in
+                    power.withUnsafeBufferPointer { powBuf in
+                        spans.withUnsafeBufferPointer { spanBuf in
+                            let featP = featBuf.baseAddress!
+                            let rowMaxP = rowMaxBuf.baseAddress!
+                            let fbP = fbBuf.baseAddress!
+                            let powP = powBuf.baseAddress!
+                            DispatchQueue.concurrentPerform(iterations: numMelBins) { m in
+                                let fbRow = m * nBins
+                                let outRow = m * frames
+                                let lo = everyBin ? 0 : spanBuf[m].lo, hi = everyBin ? nBins : spanBuf[m].hi
+                                var localMax: Float = -Float.greatestFiniteMagnitude
+                                for t in 0 ..< frames {
+                                    var acc: Float = 0
+                                    var b = lo
+                                    while b < hi {
+                                        acc += fbP[fbRow + b] * powP[b * frames + t]
+                                        b += 1
+                                    }
+                                    let v = log10f(Swift.max(acc, 1e-10))
+                                    featP[outRow + t] = v
+                                    if v > localMax { localMax = v }
+                                }
+                                rowMaxP[m] = localMax
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return (feat, rowMax)
     }
 
     /// Decode `url` and compute log-mel features as an MLXArray (mel-major `[128, frames]`).
@@ -370,6 +390,15 @@ public enum OmniAudioPreprocess {
     /// match `transformers.audio_utils.mel_filter_bank(norm='slaney', mel_scale='slaney')`.
     /// Built once (constants-only); previously recomputed per audio file.
     private static let melFB: [Float] = melFilterbank()
+    /// Each mel row's span of bins with a weight, `lo ..< hi` (empty for a row with none).
+    private static let melSpans: [(lo: Int, hi: Int)] = {
+        let nBins = nFFT / 2 + 1
+        return (0 ..< numMelBins).map { m in
+            let row = melFB[(m * nBins) ..< ((m + 1) * nBins)]
+            guard let first = row.firstIndex(where: { $0 != 0 }), let last = row.lastIndex(where: { $0 != 0 }) else { return (0, 0) }
+            return (first - m * nBins, last - m * nBins + 1)
+        }
+    }()
 
     private static func melFilterbank() -> [Float] {
         let nBins = nFFT / 2 + 1

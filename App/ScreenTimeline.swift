@@ -296,11 +296,16 @@ final class ScreenTimelineState {
         }
     }
 
-    /// The shown shot as PNG, for Copy.
+    /// The shown shot as PNG, for Copy. Encoded off the main thread, as the results' copy of a
+    /// shot is: a full frame is 75 ms of encoding at 1920 x 1080 and more on a larger display.
     func copyShown() {
-        guard let pixels = shown?.pixels, let image = ScreenCodec.cgImage(pixels) else { return }
-        let rep = NSBitmapImageRep(cgImage: image)
-        if let png = rep.representation(using: .png, properties: [:]) { OmniPasteboard.copyImage(png: png) }
+        guard let pixels = shown?.pixels else { return }
+        let box = PixelBox(pixels: pixels)
+        Self.queue.async {
+            guard let pixels = box.pixels, let image = ScreenCodec.cgImage(pixels),
+                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { OmniPasteboard.copyImage(png: png) } }
+        }
     }
 
     /// Where the index holds the shown shot, when it does.
@@ -584,6 +589,17 @@ private struct ShotPane: View {
             .contextMenu { ShotMenu(state: state) }
             .accessibilityElement()
             .accessibilityLabel("Screenshot")
+            .modifier(SpokenShot(state: state))
+    }
+}
+
+/// The shown shot's time and window as an element's VoiceOver value, so a step along the timeline
+/// is announced. A modifier with a body of its own: read in the pane's or the track's body,
+/// `state.shot` would run that body again for every shot stepped to.
+private struct SpokenShot: ViewModifier {
+    let state: ScreenTimelineState
+    func body(content: Content) -> some View {
+        content.accessibilityValue(ShotCaption.spoken(state.shot))
     }
 }
 
@@ -670,7 +686,7 @@ private struct DayPicker: View {
         let _ = UIProbe.count("body.DayPicker")
         let today = model.calendarDay
         HStack(spacing: 2) {
-            Button { state.stepDay(-1) } label: { Image(systemName: "chevron.left") }
+            Button { state.stepDay(-1) } label: { Image(systemName: "chevron.backward").modifier(GlyphHitArea()) }
                 .disabled((index ?? 0) == 0)
                 .help("Previous day")
                 .accessibilityLabel("Previous day")
@@ -691,7 +707,7 @@ private struct DayPicker: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            Button { state.stepDay(1) } label: { Image(systemName: "chevron.right") }
+            Button { state.stepDay(1) } label: { Image(systemName: "chevron.forward").modifier(GlyphHitArea()) }
                 .disabled(index.map { $0 >= state.days.count - 1 } ?? true)
                 .help("Next day")
                 .accessibilityLabel("Next day")
@@ -761,12 +777,16 @@ private struct TimelineTrack: View {
         .frame(height: 38)
         .background(TrackZoom(state: state))
         .contextMenu {
-            Button("Zoom In") { state.zoomAboutSelection(by: 2) }.keyboardShortcut("=", modifiers: .command)
-            Button("Zoom Out") { state.zoomAboutSelection(by: 0.5) }.keyboardShortcut("-", modifiers: .command).disabled(!zoomed)
-            Button("Show Whole Day") { state.showWholeDay() }.keyboardShortcut("0", modifiers: .command).disabled(!zoomed)
+            Button { state.zoomAboutSelection(by: 2) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                .keyboardShortcut("=", modifiers: .command)
+            Button { state.zoomAboutSelection(by: 0.5) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                .keyboardShortcut("-", modifiers: .command).disabled(!zoomed)
+            Button { state.showWholeDay() } label: { Label("Show Whole Day", systemImage: "arrow.counterclockwise") }
+                .keyboardShortcut("0", modifiers: .command).disabled(!zoomed)
         }
         .accessibilityElement()
         .accessibilityLabel("Timeline")
+        .modifier(SpokenShot(state: state))
         .accessibilityAdjustableAction { direction in
             state.step(direction == .increment ? 1 : -1)
         }
@@ -919,6 +939,15 @@ private struct Playhead: View {
     }
 }
 
+/// A borderless button is hit only on its glyph, and a chevron is 8 points wide. The glyph keeps
+/// its place and its neighbours theirs; the area that answers the pointer is 6 points larger on
+/// each side.
+private struct GlyphHitArea: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(6).contentShape(.rect).padding(-6)
+    }
+}
+
 /// Left and right step a shot, with Option to the next one the index holds and with Command to
 /// either end of the day; Command with = - 0 zooms the track; Command-Delete deletes the shot:
 /// whichever part of the window has focus, except a text field.
@@ -941,18 +970,24 @@ private struct TimelineKeys: NSViewRepresentable {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak state] event in
                 // Local monitors run on the main thread, where this closure is isolated.
-                guard let state, [123, 124, 24, 27, 29, 51].contains(event.keyCode),
+                // THE ZOOM KEYS BY WHAT THEY TYPE, never by where they sit: key codes 24 and 27 are
+                // "=" and "-" on a US keyboard and the accent and sharp-s keys on a German one,
+                // where the key marked "-" did nothing while the track's menu named it. The arrows
+                // and Delete are the same keys on every layout.
+                let typed = event.charactersIgnoringModifiers ?? ""
+                let zoom: Double? = typed == "=" || typed == "+" ? 2 : typed == "-" ? 0.5 : typed == "0" ? 0 : nil
+                guard let state, [123, 124, 51].contains(event.keyCode) || zoom != nil,
                       let window = NSApp.keyWindow, window.identifier?.rawValue.hasPrefix("main") ?? false,
                       !(window.firstResponder is NSText) else { return event }
                 let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
                 if event.keyCode != 123, event.keyCode != 124 {
-                    // = (with or without Shift, as Zoom In is everywhere), -, 0 and Delete.
-                    guard flags == .command || (event.keyCode == 24 && flags == [.command, .shift]), state.shot != nil else { return event }
-                    switch event.keyCode {
-                    case 24: state.zoomAboutSelection(by: 2)
-                    case 27: state.zoomAboutSelection(by: 0.5)
-                    case 29: state.showWholeDay()
-                    default: delete()
+                    // Zoom with or without Shift (where "=" or "0" is a shifted key, and as Zoom In
+                    // is everywhere); Delete with Command alone.
+                    guard flags == .command || (zoom != nil && flags == [.command, .shift]), state.shot != nil else { return event }
+                    switch zoom {
+                    case 0?: state.showWholeDay()
+                    case let factor?: state.zoomAboutSelection(by: factor)
+                    case nil: delete()
                     }
                     return nil
                 }

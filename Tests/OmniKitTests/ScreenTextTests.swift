@@ -108,10 +108,21 @@ final class ScreenTextTests: XCTestCase {
         // The reader may take a letter for another; the pieces put back together may not lose a
         // word, read one twice, or change their order.
         let drawn = lines.dropLast().flatMap { $0.split(separator: " ").map(String.init) }
-        let got = out.dropLast().flatMap { $0.split(separator: " ").map(String.init) }
+        let read = out.dropLast().flatMap { $0.split(separator: " ").map(String.init) }
+        // The reader may also give one drawn word as two, far from any seam (macOS 26.7 reads
+        // "invoice207" as "invoice 207" for a few words of a line). Two neighbours that spell the
+        // word drawn at their place are that word, counted below as a misreading: a gap put in
+        // at every seam is 60 words and still fails.
+        var got: [String] = [], joined = 0, at = 0
+        while at < read.count {
+            if got.count < drawn.count, at + 1 < read.count, read[at] != drawn[got.count],
+               read[at] + read[at + 1] == drawn[got.count] {
+                got.append(read[at] + read[at + 1]); joined += 1; at += 2
+            } else { got.append(read[at]); at += 1 }
+        }
         XCTAssertEqual(got.count, drawn.count, "as many words as were drawn")
         XCTAssertEqual(Set(got).count, got.count, "none twice")
-        let same = zip(drawn, got).filter { $0 == $1 }.count
+        let same = zip(drawn, got).filter { $0 == $1 }.count - joined
         XCTAssertGreaterThanOrEqual(Double(same) / Double(drawn.count), 0.97, "word for word, in order")
         let last = out.last ?? ""
         XCTAssertEqual(Set(last).count, last.count, "no character twice")

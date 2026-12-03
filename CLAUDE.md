@@ -99,14 +99,21 @@ codebase were already measured there, and many were rejected.
   `./Scripts/sync-metallib.sh`: SwiftPM does not compile Metal, so omni-verify, ocr-verify and the
   test bundle load a COPY of the app's kernels, which goes stale whenever MLX moves.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
-  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (906 tests). A
+  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,171 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
-  delkind|delext|readers|diskuse|stats|idle|settle> [n] [batch]` - one op on a fresh clone of the settled 9.7M-row
+  delkind|delext|readers|diskuse|stats|idle|settle|reuseread|longfile> [n] [batch]` - one op on a fresh clone of the settled 9.7M-row
   bench index, a search every 50 ms and a browse every 250 ms throughout (index.md, "Heavy CRUD
-  review"). Fresh clones are a COLD page cache; that is the case that matters.
-- The benchmark (Settings > Benchmark this Mac; testing.md, "The benchmark"): `omni-verify bench
+  review"). Fresh clones are a COLD page cache; that is the case that matters. Where that index is
+  not at hand: `omni-verify benchstore <new dir> [scale]` writes the benchmark's store at any scale
+  (10: 9.5M rows, 19 GB, 6 min) through the store's own writes; `delfolder` then takes the folder
+  by name (`/bench/t3`). An idle search's phases: `OMNI_SEARCH_TIMING=1 ... --crud idle` (a new
+  query's cold gather, then `MUT_TAIL=22` for the repeats; `MUT_TOPK=120` asks what the list asks;
+  `MUT_FOLDER=<folder>` scopes the probe; `MUT_NOPROBE=1` runs the op with nothing else on the queue;
+  index.md, "The gather on cold pages").
+- The benchmark (Settings > Performance > Benchmark, shown in developer mode only: five clicks on the
+  logo in About Omni; its upload is opt-in; testing.md, "The benchmark"): `omni-verify bench
   <nano model> [--scale 0.05]` runs the same suite headless on generated data. Run the scaled smoke
   first; a full run is minutes on a wide Mac and longer on a small one.
 - Search QUALITY: `omni-verify evalbed /Volumes/han2tb/omni-eval-2` once, then `omni-verify eval <model>
@@ -139,6 +146,17 @@ codebase were already measured there, and many were rejected.
   `ocr-first-page-done`, `ocr-page-done` and `ocr-run-done`; `-omni.hangwatch YES` adds the stalls.
   Current: 44.2 s, 540 tok/s, first page 12.2 s, limit = physical RAM; main thread blocked 0.3 s
   (Raw), 0.7 s (Markdown), 1.0 s (Dual), no stall over ~170 ms.
+- A new instance's first searches, one query at a time: `Tools/agenteval/cold-probe.sh <bed> <new
+  scratch> <renamed app> [keepcache]` (the copy's Metal cache moved aside; every search over 120 ms
+  listed). Current: 195 searches, p50 9 ms, none over 120 ms (three of ~640 ms before 2026-12-02).
+- A launch, exec to the first answered search: `Tools/agenteval/launch-probe.sh <bed> <new scratch>
+  <renamed app>` (the engine's own lines for it in <scratch>/stderr.log). Current: 660 ms on an
+  M4 Pro (867 before 2026-12-02); a copy's first launch is left out. `MODEL=<dir> VARIANT=small`
+  for Small (1,060 ms; 1,305 before), and `omni-verify firstforward <model> [text|media]` for what a
+  cold process's first query, picture and sound each cost (the self-test is three of the last two).
+- The app on macOS 14, 15 or 27 (testing.md, "An older macOS in a virtual machine"): `Tools/oldmac/
+  review.sh <tart machine> <renamed app> <new out dir> [documents]`, its windows as that system draws
+  them. The guest's GPU does not survive an indexing pass: the folder is added paused.
 - Watcher queue under churn and agent load: `Tools/agenteval/drain-soak.sh <app> <new scratch> [min]
   [port]` - generated corpus, churn, four searching clients, a sentinel every 20 s; a sentinel unindexed
   after 240 s is a STALL. With `OMNI_PERF_SCRIPT="repeat:2000;block:cpu:450"` 0.18.0 parks itself.
@@ -170,6 +188,8 @@ codebase were already measured there, and many were rejected.
 - Search on the CPU (Neural Engine mode): `OMNI_COMPUTE=neuralEngine omni-verify bench <nano> --only
   store_build,queries` with `OMNI_SEARCH_TIMING=1` for the phases (index.md, "Search on the CPU").
 - Image indexing end to end on a scratch store: `omni-verify imgindex <model> <imageDir>`.
+- A pass with nothing to do (every launch, every restart of a pass): `omni-verify passbench <model>
+  [files] [images|text] [passes]`. Current: 2.2 us a file (text), 2.5 (pictures; 14.5 before 2026-12-02).
 - Model-free probes for MLX regressions: `ocr-verify x --probe-qmm | --probe-gather |
   --probe-rowexact [--causal-sweep]`. Re-run them on any MLX or toolchain change.
 
@@ -355,7 +375,17 @@ codebase were already measured there, and many were rejected.
   keys read as hex, dense hits' sizes, REST pages from the tool's pool, flat filters refused or read),
   and a removal cut short by a quit (owed in the index, finished at the next open), and a full
   test's findings (`in:` by a folder's name, binaries named .txt, locked PDFs, a PDF passage's own
-  page, the CLI's relative paths).
+  page, the CLI's relative paths), and the served surfaces reviewed for an agent's use (paging by
+  `more`, weaker matches over the pool, linked Macs asked beside, what `read_file` cut, the CLI's
+  exit codes; two builds compared only from the same start; REST's types by the tool's schema; a
+  page's words for a document found by its picture), and the performance pass of 2026-12-02
+  (the environment read per position handed out, `read_file`'s held documents, what did not move, the
+  benchmark's store packed before its cases, the stamp's sync flushed ahead of its hold, the first
+  search of a new install and Metal's compiler, the served search that drew a Numbers document,
+  the screenshot marker asked of every unchanged picture, the load begun ahead of AppKit's launch,
+  the eval on a generated bed and without its helper, Small on this Mac, a store of the bench
+  index's size written here, the gather on cold pages, the vectors a delete keeps, the reuse
+  lookup's keys warmed off the queue, a list's snippets on four connections).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,
@@ -373,10 +403,19 @@ codebase were already measured there, and many were rejected.
   and the third (the Settings window kept on screen when a taller pane grows it), and the fixes
   reviewed before release (the word at the caret, plain-query spaces, word breaks, a row marked on Back),
   and a full test of the candidate (quit with a sheet open, the header's scroll edge, history scopes,
-  the paused mark, the OCR rail and find, the search text in dark mode).
+  the paused mark, the OCR rail and find, the search text in dark mode), and developer mode with the
+  benchmark behind it (five clicks on the About logo; the upload opt-in), and the design pass of
+  2026-12-02, and a second reader with macOS 14, 15 and 27 in virtual machines (About as a panel,
+  the find bar and Back/Forward before Tahoe, the Shortcuts window in three columns, the Link
+  sheet's list on Tahoe; what was left for Han).
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
-  outside `CFFIXED_USER_HOME`, a driver that waits on the main queue).
+  outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's
+  pictures (`Tools/readme/demo-home.sh`, `shots.sh`: a home of public material, each window as the
+  window server draws it, light and dark), and the suite on a Mac that is not the bench Mac (two
+  tests that failed for the Mac, not the tree), and an older macOS in a virtual machine
+  (`Tools/oldmac/review.sh`; the guest's GPU and an indexing pass; a sheet is not in its window's
+  picture: `shotwin:sheet`).
 - `link.md` - Linked Macs: pairing, the TLS link, search across Macs, the measurements and the
   security checks against a real app.
 - Also: `docs/OCR.md` (the OCR port's design and numbers), `docs/schema-v5.md`, `docs/clipboard.md`,

@@ -67,7 +67,14 @@ enum MCPAdapter {
     /// Every tool, as `tools/list` returns them - and as the `omni` command line and SKILL.md
     /// present them. The source tools are only advertised once the app has wired the control:
     /// a tool a client can see but not call is worse than one that is absent.
-    static func tools(withSources: Bool) -> [[String: Any]] {
+    static func tools(withSources: Bool) -> [[String: Any]] { withSources ? allTools : loadingTools }
+
+    /// BUILT ONCE. The descriptors are constants, and every `tools/call` reads its tool's schema to
+    /// check the arguments: built per call, each search made eleven descriptors to read one.
+    nonisolated(unsafe) private static let loadingTools = makeTools(withSources: false)   // immutable
+    nonisolated(unsafe) private static let allTools = makeTools(withSources: true)        // immutable
+
+    private static func makeTools(withSources: Bool) -> [[String: Any]] {
         var tools = [searchToolDescriptor(), searchInlineToolDescriptor(), readFileToolDescriptor(),
                      fileStatusToolDescriptor(), tagImageToolDescriptor(), ocrToolDescriptor()]
         if withSources {
@@ -103,7 +110,7 @@ enum MCPAdapter {
             ["query": "invoice from anthropic in february"],
             ["query": "photos of a red sports car", "kinds": ["image"], "top_k": 5],
             ["query": "meeting notes about the launch", "modified_after": "2026-09-01", "ext": "md"],
-            ["query": "tax return 2025", "macs": []],
+            ["query": "tax return 2025", "macs": ["none"]],
             ["modified_after": "2026-11-10T13:00:00+01:00", "modified_before": "2026-11-10T14:00:00+01:00"],
         ],
         "search_inline": [["query": "termination clause", "paths": ["/Users/me/Documents/contract.pdf"]]],
@@ -121,17 +128,35 @@ enum MCPAdapter {
 
     /// How deep the pool a page is cut from goes, at least: deep enough to say where the matches sit.
     static let summaryPool = 30
+    /// The furthest `offset` the search tool takes (its schema's maximum).
+    static let maxOffset = 140
+
+    /// How deep the ranking a page is cut from goes: the page's end, and never under `summaryPool`.
+    ///
+    /// `sort: date` ORDERS A FIXED SET, the top matches whatever the page. Cut at top_k + offset the
+    /// set grew with the offset, so each page was sorted out of different results: offset 20 put
+    /// the newest of 30 first, offset 30 the newest of 40, and rows repeated and went missing
+    /// between them. One for the tool and for /v1/search.
+    static func poolDepth(topK: Int, offset: Int, byDate: Bool, cap: Int) -> Int {
+        byDate ? max(topK, summaryPool) : min(max(topK + offset, summaryPool), cap)
+    }
 
     /// WHAT ELSE THERE IS, in one line under the results: how many more ranked results a next page
     /// holds, and where the top matches sit - the folders under each source and the kinds. A list of
     /// ten says nothing about the eleventh; measured on agents over a large corpus, exact counts beat
     /// "there are more" (IndexAct, arXiv 2610.07960: 74.0 vs 62.0), and the folders are the corpus's
     /// own structure, which the agent can pass back as `folder` to narrow the next search.
-    static func poolSummary(_ pool: [ResultGroup], offset: Int, shown: Int, pageSize: Int, roots: [String]) -> String? {
-        guard pool.count > shown else { return nil }
+    ///
+    /// `deeper`: the ranking goes on past the pool, which was cut at its depth. The count is then a
+    /// floor ("20+ more"), and a page that ends where the pool does still names the next offset:
+    /// it read "20 more" and then nothing at all, where a search by meaning ranks every file there is.
+    static func poolSummary(_ pool: [ResultGroup], offset: Int, shown: Int, pageSize: Int, roots: [String],
+                            deeper: Bool = false) -> String? {
         let end = offset + shown
         var parts: [String] = []
-        if end < pool.count { parts.append("More: offset=\(end) (\(pool.count - end) more).") }
+        if end < pool.count { parts.append("More: offset=\(end) (\(pool.count - end)\(deeper ? "+" : "") more).") }
+        else if deeper, shown > 0, end <= maxOffset { parts.append("More: offset=\(end).") }
+        guard pool.count > shown else { return parts.first }
         // A source's own top-level folders, named from the source's folder name ("Documents/Work"):
         // specific enough to scope by - the result paths above give the full spelling - and short
         // enough that the line costs a few tokens, not a few hundred.
@@ -165,8 +190,11 @@ enum MCPAdapter {
         s.split(whereSeparator: { $0.isNewline || $0 == "\t" }).joined(separator: " ")
     }
 
+    /// `onThisMac`: the caller can only be on this Mac (the local scope, or the command line's
+    /// socket). False when the server is open to the network, where a tool says nothing of the
+    /// disk outside the indexed folders (`callFileStatus`).
     static func handle(_ req: HTTPRequest, _ backend: any ServingBackend, appVersion: String,
-                       sources: SourcesControl? = nil, surface: ServedSurface = .mcp) async -> HTTPResponse {
+                       sources: SourcesControl? = nil, surface: ServedSurface = .mcp, onThisMac: Bool = true) async -> HTTPResponse {
         // GET is the SSE stream in the full spec; this server has no server-initiated
         // messages, and the spec allows refusing it.
         guard req.method == "POST" else {
@@ -189,7 +217,8 @@ enum MCPAdapter {
 
         if let version = (params["_meta"] as? [String: Any])?[versionMetaKey] as? String {
             return await handleModern(req, method: method, id: id, params: params, isNotification: msg["id"] == nil,
-                                      version: version, backend, appVersion: appVersion, sources: sources, surface: surface)
+                                      version: version, backend, appVersion: appVersion, sources: sources, surface: surface,
+                                      onThisMac: onThisMac)
         }
         // After initialize the client names its revision on every request; one this server does
         // not speak is a 400, as the spec says. (A modern request was checked above, against its
@@ -224,7 +253,7 @@ enum MCPAdapter {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "result": ["tools": tools(withSources: sources != nil)]], sortedKeys: true)
 
         case "tools/call":
-            return await callTool(id: id, params: params, backend, sources: sources, surface: surface)
+            return await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac)
 
         default:
             return HTTPResponse.json(jsonRPCError(id: id, code: -32601, message: "method not found: \(method)"))
@@ -262,7 +291,7 @@ enum MCPAdapter {
                     "kinds": [
                         "type": "array",
                         "items": ["type": "string", "enum": ["text", "image", "audio", "video", "scan"]],
-                        "description": "Restrict to these file kinds. 'text' includes scanned PDFs; 'scan' is scanned PDFs only."
+                        "description": "Restrict to these file kinds. 'scan' is scanned PDFs."
                     ],
                     "folder": [
                         "type": "string",
@@ -317,7 +346,7 @@ enum MCPAdapter {
                     "offset": [
                         "type": "integer",
                         "description": "Skip this many results: the next page.",
-                        "minimum": 0, "maximum": 140
+                        "minimum": 0, "maximum": maxOffset
                     ],
                     "min_score": [
                         "type": "number",
@@ -327,7 +356,7 @@ enum MCPAdapter {
                     "macs": [
                         "type": "array",
                         "items": ["type": "string"],
-                        "description": "Linked Macs to search too, by name (default: all; [] for this Mac only). Their paths are on that Mac: get_linked_file copies one here. A listing with no query asks a linked Mac only when named here."
+                        "description": "Linked Macs to search too, by name (default: all; [\"none\"] or [] for this Mac only). Their paths are on that Mac: get_linked_file copies one here. A listing with no query asks a linked Mac only when named here."
                     ],
                     "group_duplicates": [
                         "type": "boolean", "default": true,
@@ -387,7 +416,24 @@ enum MCPAdapter {
         // else there is (where those matches sit, how many more) and `offset` can page through the
         // same ranking. A page is a slice of it - a second call with offset=10 runs the same search
         // and returns the next ten, and no ranking is held between calls.
-        let poolSize = min(max(k + offset, Self.summaryPool), 190)
+        let poolSize = Self.poolDepth(topK: k, offset: offset, byDate: byDate, cap: 190)
+        let asked = listing || !group ? poolSize : min(poolSize * 3, 300)
+
+        // LINKED MACS, ASKED BESIDE THIS MAC'S SEARCH, not after it: each answers from its own
+        // index over the network, and waited for in turn its round trip was added to every answer.
+        // Every linked Mac unless the caller names some, or none with [] or ["none"]. A listing is
+        // this Mac's unless the caller names one: the files changed in a stretch of work are asked
+        // of the Mac the work was on (a linked screenshot's line names it).
+        var named = args["macs"] as? [String]
+        if named?.count == 1, named?.first?.caseInsensitiveCompare("none") == .orderedSame { named = [] }
+        let macs = named
+        let linkedSearch = (!listing || macs?.isEmpty == false) && macs?.isEmpty != true ? sources?.linkedSearch : nil
+        // A page of a linked Mac's results is the same `offset` into its own ranking.
+        async let linkedAnswers: [LinkedSearchAnswer] = {
+            guard let linkedSearch else { return [] }
+            return await linkedSearch(query, filter, min(topK + offset, VectorStore.shippedTopK), macs ?? ["all"], macs != nil)
+        }()
+
         let (hits, pool, groups, passages, screen, shotsLeftOut, tQueued, tRan) = await ServedWork.run {
             () -> ([SearchHit], [ResultGroup], [ResultGroup], [Passage?], [String: ScreenHints.Moment], Int, Date, Date) in
             let tQueued = Date()
@@ -400,7 +446,7 @@ enum MCPAdapter {
                 let leftOut = backend.shotsLeftOut(filter: filter, cap: Self.shotsLeftOutCap)
                 return (hits, pool, groups, groups.map { _ in nil }, ScreenHints.moments(groups.map(\.representative)), leftOut, tQueued, Date())
             }
-            let (hits, vector) = backend.searchReturningVector(query, topK: group ? min(poolSize * 3, 300) : poolSize, filter: filter, surface: surface)
+            let (hits, vector) = backend.searchReturningVector(query, topK: asked, filter: filter, surface: surface)
             var pool = backend.groupedResults(hits, enabled: group, limit: poolSize)
             if byDate { pool.sort { $0.representative.modified > $1.representative.modified } }
             let groups = offset < pool.count ? Array(pool[offset ..< min(pool.count, offset + k)]) : []
@@ -414,6 +460,9 @@ enum MCPAdapter {
         }
         let reps = groups.map(\.representative)
         let dupesByPath = Dictionary(uniqueKeysWithValues: groups.map { ($0.representative.path, $0) })
+        // The ranking goes on past the pool: it is full, or the store gave as many as were asked
+        // for. A date sort's set is the top matches and ends where they do.
+        let deeper = !byDate && (pool.count >= poolSize || hits.count >= asked)
 
         // One text block per result, and nothing else.
         //
@@ -435,6 +484,10 @@ enum MCPAdapter {
                                -tRan.timeIntervalSinceNow * 1000))
         }
         let note = indexStateLine(snap)
+        // The app folds these under "Show N Weaker Matches"; an agent is told the same thing.
+        // Judged over the whole pool, so a later page is folded by the same measure as the first.
+        let poolWeak = listing ? [] : VectorStore.weakFold(pool.map(\.representative))
+        let weaker = reps.indices.map { offset + $0 < poolWeak.count ? poolWeak[offset + $0] : false }
 
         var content: [[String: Any]] = []
         if let note { content.append(diagnostic(note)) }
@@ -450,10 +503,6 @@ enum MCPAdapter {
             }
             content.append(diagnostic(text))
         } else {
-            // The app folds these under "Show N Weaker Matches"; an agent is told the same thing.
-            // Judged over the whole pool, so a later page is folded by the same measure as the first.
-            let poolWeak = listing ? [] : VectorStore.weakFold(pool.map(\.representative))
-            let weaker = reps.indices.map { offset + $0 < poolWeak.count ? poolWeak[offset + $0] : false }
             // THE PICTURES AS ONE SHEET (ContactSheet; notes/index.md, "A sheet of the pictures").
             // Asked for with include_images, and by itself when every result is a picture: an agent
             // that searches pictures mostly does not know what is there, and their names and tags do
@@ -499,8 +548,10 @@ enum MCPAdapter {
                 }
             }
             if onSheet, let made = sheet(of: media.map { (offset + $0 + 1, reps[$0], passages[$0]?.locator ?? reps[$0].locator) }, screen: screen) {
+                // read_file shows an image; a scanned PDF it refuses, and names ocr.
+                let scans = media.contains { reps[$0].fileKind == FileKind.scan.rawValue }
                 content.append(["type": "text", "text": "The \(media.count) pictures on one sheet, numbered as above, each cut to what it shows. "
-                    + (cli ? "omni read_file <path>" : "read_file") + " shows one whole."])
+                    + (cli ? "omni read_file <path>" : "read_file") + (scans ? " shows an image whole; ocr reads a scan's pages." : " shows one whole.")])
                 content.append(["type": "image", "data": made.jpeg, "mimeType": "image/jpeg", pictureMark: "sheet"])
             }
             let roots = snap?.sources.filter { $0.kind == "folder" }.map(\.key) ?? []
@@ -510,8 +561,9 @@ enum MCPAdapter {
             if reps.contains(where: { screen[$0.path]?.link != nil }) { content.append(["type": "text", "text": ScreenHints.notAFile(cli: cli)]) }
             if reps.isEmpty {
                 content.append(diagnostic(listing ? "No files past \(pool.count) in that range: offset \(offset) is beyond the end."
+                                                  : byDate ? "No results past \(pool.count) for \"\(query)\": sort=date orders the top \(poolSize) matches (top_k up to 50 takes more)."
                                                   : "No results past \(pool.count) for \"\(query)\": offset \(offset) is beyond the end."))
-            } else if let line = poolSummary(pool, offset: offset, shown: reps.count, pageSize: topK, roots: roots) {
+            } else if let line = poolSummary(pool, offset: offset, shown: reps.count, pageSize: topK, roots: roots, deeper: deeper) {
                 content.append(["type": "text", "text": line])
             }
             if shotsLeftOut > 0 { content.append(["type": "text", "text": Self.shotsLeftOutLine(shotsLeftOut)]) }
@@ -519,31 +571,32 @@ enum MCPAdapter {
 
         // Linked Macs, after this Mac's results: each under its name, its paths on that Mac.
         var linked: [[String: Any]] = []
-        // Every linked Mac unless the caller names some, or none with [].
-        var named = args["macs"] as? [String]
-        if named?.count == 1, named?.first?.caseInsensitiveCompare("none") == .orderedSame { named = [] }
-        // A listing is this Mac's unless the caller names a linked Mac: the files changed in a
-        // stretch of work are asked of the Mac the work was on (a linked screenshot's line names it).
-        if !listing || named?.isEmpty == false, named?.isEmpty != true, let search = sources?.linkedSearch {
+        let answers = await linkedAnswers
+        if linkedSearch != nil {
             let floor = listing ? 0 : filter.minScore ?? EngineServingBackend.minScore
             // Offline Macs and Macs with nothing to add, one line each, not one line a Mac under every
             // answer (an agent's review of 0.20.4).
-            var offline: [String] = [], empty: [String] = []
+            var offline: [String] = [], empty: [String] = [], ended: [String] = []
             defer {
                 if !offline.isEmpty { content.append(diagnostic("Offline: \(offline.joined(separator: ", ")).")) }
                 if !empty.isEmpty {
                     content.append(diagnostic((listing ? "No indexed file was last modified in that range on: " : "No results for \"\(query)\" on: ")
                                               + empty.joined(separator: ", ") + "."))
                 }
+                if !ended.isEmpty { content.append(diagnostic("No more results at offset \(offset) on: \(ended.joined(separator: ", ")).")) }
             }
-            for a in await search(query, filter, topK, named ?? ["all"], named != nil) {
-                let hits = Array(a.hits.filter { floor <= 0 || Double($0.score) / $0.lift >= VectorStore.relevanceFloor($0, base: floor) }.prefix(topK))
+            for a in answers {
+                // THE SAME PAGE OF THAT MAC'S RANKING. It answered every page with its top results,
+                // numbered from 1, so an agent paging through this Mac's read the linked ones again
+                // each time.
+                let kept = a.hits.filter { floor <= 0 || Double($0.score) / $0.lift >= VectorStore.relevanceFloor($0, base: floor) }
+                let hits = Array(kept.dropFirst(offset).prefix(topK))
                 if a.note == "offline" {
                     offline.append(a.mac)
                 } else if let note = a.note {
                     content.append(diagnostic("On \(a.mac): \(note.hasSuffix(".") ? note : note + ".")"))
                 } else if hits.isEmpty {
-                    empty.append(a.mac)
+                    if kept.isEmpty { empty.append(a.mac) } else { ended.append(a.mac) }
                 } else {
                     // THE WAY TO THE FILE GOES WITH THE PATHS. An agent given paths on another Mac and
                     // nothing else concluded it could only read the snippets: the tool's name was in
@@ -557,7 +610,7 @@ enum MCPAdapter {
                         let loc = h.locator.isEmpty ? "" : ", \(h.locator)"
                         // To the second where the time is the point, as for this Mac's results.
                         let when = listing || a.shots[h.path] != nil ? ScreenHints.stamp(h.modified) : Self.shortDate(h.modified)
-                        var text = "\(i + 1). \(a.shots[h.path]?.link ?? h.path)  (\(h.fileKind)\(listing ? "" : ", \(score)%")\(loc), \(when))"
+                        var text = "\(offset + i + 1). \(a.shots[h.path]?.link ?? h.path)  (\(h.fileKind)\(listing ? "" : ", \(score)%")\(loc), \(when))"
                         if maxSnippet > 0 {
                             let snippet = h.snippet.replacingOccurrences(of: "\n", with: " ")
                             if !snippet.isEmpty { text += "\n   \(String(snippet.prefix(maxSnippet)))" }
@@ -565,7 +618,7 @@ enum MCPAdapter {
                         content.append(["type": "text", "text": text])
                     }
                     // That Mac's screenshots: the stretch of work each was taken in, on that Mac.
-                    for line in ScreenHints.sessionLines(hits, a.shots, offset: 0, cli: cli, mac: a.mac) {
+                    for line in ScreenHints.sessionLines(hits, a.shots, offset: offset, cli: cli, mac: a.mac) {
                         content.append(["type": "text", "text": line])
                     }
                     if a.canOpen, hits.contains(where: { a.shots[$0.path]?.link != nil }) {
@@ -583,8 +636,9 @@ enum MCPAdapter {
         }
 
         return answer(id: id, content, cli: cli) {
-            var body: [String: Any] = ["results": SearchAdapter.rows(groups, backend: backend, passages: passages, scored: !listing, screen: screen),
-                                       "grouped": group && !listing, "offset": offset, "ranked": pool.count]
+            var body: [String: Any] = ["results": SearchAdapter.rows(groups, backend: backend, passages: passages, scored: !listing, screen: screen, weaker: weaker),
+                                       "grouped": group && !listing, "offset": offset, "ranked": pool.count,
+                                       "more": offset + groups.count < pool.count || deeper && !groups.isEmpty]
             if !listing { body["query"] = query }
             if !linked.isEmpty { body["linked"] = linked }
             return body
@@ -643,25 +697,36 @@ enum MCPAdapter {
                 "isError": true
             ])
         }
-        // A screenshot's link (or omni://screenshots) read back to what the index holds.
-        let paths = (args["paths"] as? [String])?.filter { !$0.isEmpty }.map { ScreenShots.isLink($0) ? normalizeStorePath($0) : $0 } ?? []
-        guard !paths.isEmpty else {
+        // Read as read_file and file_status read a path: `~` expanded, "." and ".." and doubled
+        // slashes folded, a screenshot's link (or omni://screenshots) back to what the index holds.
+        // Taken as typed, "~/Documents/a.pdf" and "/Users/me/Documents/../Documents/a.pdf" named
+        // no indexed file, and the answer was "no passages matched".
+        let given = (args["paths"] as? [String])?.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } ?? []
+        guard !given.isEmpty else {
             return result(id: id, [
                 "content": [["type": "text", "text": "search_inline failed: 'paths' must be a non-empty array of absolute file or folder paths"]],
                 "isError": true
             ])
         }
+        if let err = FileStatusAdapter.relativePath(given) { return toolError(id: id, "search_inline failed: " + err) }
+        let paths = given.map { normalizeStorePath(expandedPath($0)) }
         let topK = (args["top_k"] as? Int) ?? 10
         let maxSnippet = (args["max_snippet"] as? Int) ?? 400
         if args["exact"] as? Bool == true {
             return callPhrase(id: id, phrase: query, paths: paths, keep: topK, backend: backend, cli: cli)
         }
 
-        var hits = backend.searchInline(query, paths: paths, topK: topK, surface: surface)
+        let ranked = backend.searchInline(query, paths: paths, topK: topK, surface: surface)
+        if ranked.tooBroad {
+            // Refused, and said: it came back as "no passages matched", which is the one thing a
+            // scope too wide to rank is not.
+            return toolError(id: id, "search_inline failed: those paths hold more than \(VectorStore.inlineScopeLimit.formatted()) indexed passages, too many to rank in one call. Name narrower folders or the files themselves, or use search with 'folder' to find the files first.")
+        }
+        var hits = ranked.hits
         // Each passage is the chunk's own text now, not its stored 220-character opening: the
         // whole chunk when it fits `max_snippet`, else the window of it that matches the query.
         if maxSnippet > 0 {
-            let found = backend.passages(for: hits.map { ($0.path, $0.chunkIndex, $0.locator) }, query: query, vector: nil, width: maxSnippet)
+            let found = backend.passages(for: hits.map { ($0.path, $0.chunkIndex, $0.locator) }, query: query, vector: nil, width: maxSnippet, waits: true)
             for i in hits.indices {
                 guard let p = found[i] else { continue }
                 hits[i].snippet = p.text
@@ -747,7 +812,7 @@ enum MCPAdapter {
                     "max_edge": ["type": "integer", "minimum": 256, "maximum": pictureEdgeLimit, "description": "An image: the longest edge of the picture, in pixels (default \(pictureMaxEdge)). Ask for more to read small text; a screenshot goes up to the display's own size."],
                     "region": ["type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4,
                                "description": "An image: [left, top, right, bottom] of the part to see, in the picture's pixels or as fractions (0-1), cut at full resolution. For small text."],
-                    "max_chars": ["type": "integer", "minimum": 100, "maximum": 20000, "description": "Default 4000."]
+                    "max_chars": ["type": "integer", "minimum": 100, "maximum": 20000, "description": "Default 4000; one page or line longer than that still comes whole."]
                 ] as [String: Any],
                 "required": ["path"]
             ] as [String: Any],
@@ -780,8 +845,16 @@ enum MCPAdapter {
                                region: (args["region"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }, cli: cli)
         }
         let maxChars = (args["max_chars"] as? Int) ?? 4000
+        // `offset` reads by character from the start of the file, and was taken over `page` and
+        // `line` without a word when both were given.
+        if args["offset"] != nil, args["page"] != nil || args["line"] != nil {
+            return toolError(id: id, "read_file failed: give 'offset' (by character) or 'page'/'line', not both")
+        }
+        // One page or line longer than the DEFAULT comes whole (up to the most max_chars takes); a
+        // max_chars the caller chose is kept to, and the cut said.
         let outcome = TextSlice.read(path: path, page: args["page"] as? Int, line: args["line"] as? Int,
-                                     offset: args["offset"] as? Int, maxChars: maxChars)
+                                     offset: args["offset"] as? Int, maxChars: maxChars,
+                                     wholeUnitUpTo: args["max_chars"] == nil ? 20000 : nil)
         switch outcome {
         case .scanned(let n):
             return toolError(id: id, "read_file: \(path) is a scanned PDF (\(n) page\(n == 1 ? "" : "s")) with no text layer. Use ocr with this path and the pages you want, e.g. pages \"1-3\".")
@@ -796,6 +869,13 @@ enum MCPAdapter {
                 : "\(path): \(plural) \(s.start)-\(s.end) of \(s.total)"
             if s.unit == "character" { head = "\(path): characters \(s.start)-\(s.end) of \(s.total)" }
             if s.unit == "row", let sheet = s.page { head += " in sheet \(sheet)" }
+            if let cut = s.cut {
+                // NEVER A SILENT CUT: `next` names the unit after this one, so the rest of a page or
+                // a line longer than max_chars was skipped by an agent that read on.
+                head += "; \(s.unit) \(s.end) is cut at \(s.text.count.formatted())" + (cut.length.map { " of \($0.formatted())" } ?? "") + " characters"
+                if let resume = cut.resume { head += " (offset=\(resume) reads on from the cut)" }
+                else if s.text.count < 20000 { head += " (max_chars up to 20000 reads more of it)" }
+            }
             if let next = s.next {
                 head += "; next: " + (s.unit == "character" ? "offset=\(next)" : s.unit == "row" ? "page=\(s.page ?? 1), line=\(next)" : "\(s.unit)=\(next)")
             } else { head += s.unit == "row" ? "; end of sheet" : "; end of file" }
@@ -805,6 +885,12 @@ enum MCPAdapter {
                 var out: [String: Any] = ["path": path, "unit": s.unit, "start": s.start, "end": s.end, "total": s.total,
                                           "next": s.next.map { $0 as Any } ?? NSNull(), "text": s.text]
                 if let sheet = s.page { out["page"] = sheet }
+                if let cut = s.cut {
+                    var c: [String: Any] = ["shown": s.text.count]
+                    if let n = cut.length { c["length"] = n }
+                    if let r = cut.resume { c["resume_offset"] = r }
+                    out["cut"] = c
+                }
                 return out
             }
         }
@@ -908,7 +994,7 @@ enum MCPAdapter {
         [
             "name": "file_status",
             "title": "Check whether files are indexed",
-            "description": "For each given absolute file path, report whether Omni's index currently covers it: indexed or not, the file kind, the number of indexed chunks (pages/passages), the modified time and byte size of the indexed version, when it was last indexed (indexed_at, when known), and up_to_date - whether the file on disk still matches the indexed version. Use it to check coverage before search_inline, or to tell whether a file's latest edits are searchable yet. Read-only and fast: nothing is embedded or read from the file contents.",
+            "description": "For each given absolute file path, whether Omni's index covers it: its kind, how many chunks (pages/passages) are indexed, and whether the file on disk still matches the indexed version (up to date, stale, or missing); for a file that is not indexed, why. Use it to check coverage before search_inline, or to tell whether a file's latest edits are searchable yet. Nothing is embedded or read from the file's contents.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
@@ -926,7 +1012,7 @@ enum MCPAdapter {
     }
 
     private static func callFileStatus(id: Any, args: [String: Any], backend: any ServingBackend,
-                                       snap: SourcesSnapshot?, cli: Bool) -> HTTPResponse {
+                                       snap: SourcesSnapshot?, cli: Bool, onThisMac: Bool = true) -> HTTPResponse {
         let paths = (args["paths"] as? [String])?.filter { !$0.isEmpty } ?? []
         guard !paths.isEmpty else {
             return result(id: id, [
@@ -970,6 +1056,13 @@ enum MCPAdapter {
                 else if p == ScreenHistory.linkScheme { why = "the screenshots Omni took, not a file: search inside them with search's 'folder'" }
                 else if ScreenShots.isLink(p) { why = "no screenshot at that moment in Omni's screen history" }
                 else if !asked.hasPrefix("/") && !asked.hasPrefix("~") { why = "not an absolute file path" }
+                // A CALLER ON THE NETWORK IS TOLD NOTHING OF THE DISK OUTSIDE THE INDEXED FOLDERS, as
+                // /v1/files/status tells it nothing: "no such file", "a folder" and "outside the
+                // folders" between them answered whether any path on the Mac exists.
+                else if !onThisMac, !ScreenShots.isFolder(p),
+                        !(snap?.sources.contains { $0.kind == "folder" && RootScope.covers($0.key, p) } ?? false) {
+                    why = "NOT indexed: outside the folders Omni indexes (list_sources shows them)"
+                }
                 else if !ScreenShots.isFolder(p), !FileManager.default.fileExists(atPath: p, isDirectory: &isDir) { why = "no such file" }
                 else if isDir.boolValue || ScreenShots.isFolder(p) { why = "a folder, not a file: search inside it with search's 'folder', or list_sources for what is indexed" }
                 else { why = notIndexedWhy(p, snap) }
@@ -1211,7 +1304,8 @@ enum MCPAdapter {
             var body: [String: Any] = [
                 "path": name, "page_count": count,
                 "pages": pages.map { p -> [String: Any] in
-                    var row: [String: Any] = ["index": p.index, "markdown": p.markdown]
+                    // `page` as `pages` and `next_pages` count them, from 1; `index` from 0 as before.
+                    var row: [String: Any] = ["index": p.index, "page": p.index + 1, "markdown": p.markdown]
                     if p.failed { row["failed"] = true }
                     return row
                 },
@@ -1481,7 +1575,7 @@ enum MCPAdapter {
 
     /// `tools/call`, for either era: the arguments checked against the tool's schema, then the tool.
     static func callTool(id: Any, params: [String: Any], _ backend: any ServingBackend,
-                         sources: SourcesControl?, surface: ServedSurface) async -> HTTPResponse {
+                         sources: SourcesControl?, surface: ServedSurface, onThisMac: Bool = true) async -> HTTPResponse {
         guard let name = params["name"] as? String else {
             return HTTPResponse.json(jsonRPCError(id: id, code: -32602, message: "missing tool name"))
         }
@@ -1516,7 +1610,7 @@ enum MCPAdapter {
             return await ServedWork.run {
                 switch name {
                 case "search_inline": return callSearchInline(id: call.id, args: call.args, backend: backend, surface: surface, cli: cli)
-                case "file_status":   return callFileStatus(id: call.id, args: call.args, backend: backend, snap: snap, cli: cli)
+                case "file_status":   return callFileStatus(id: call.id, args: call.args, backend: backend, snap: snap, cli: cli, onThisMac: onThisMac)
                 case "read_file":     return callReadFile(id: call.id, args: call.args, backend: backend, cli: cli)
                 default:              return callTagImage(id: call.id, args: call.args, backend: backend, cli: cli)
                 }
@@ -1547,7 +1641,7 @@ enum MCPAdapter {
     /// header cannot be made to run something else), then the method.
     static func handleModern(_ req: HTTPRequest, method: String, id: Any, params: [String: Any], isNotification: Bool,
                              version: String, _ backend: any ServingBackend, appVersion: String,
-                             sources: SourcesControl?, surface: ServedSurface) async -> HTTPResponse {
+                             sources: SourcesControl?, surface: ServedSurface, onThisMac: Bool = true) async -> HTTPResponse {
         guard modernVersions.contains(version) else {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "error": [
                 "code": -32022, "message": "unsupported protocol version \(version)",
@@ -1591,7 +1685,7 @@ enum MCPAdapter {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "result": complete([
                 "tools": tools(withSources: sources != nil), "ttlMs": ttl, "cacheScope": "private"])], sortedKeys: true)
         case "tools/call":
-            let r = await callTool(id: id, params: params, backend, sources: sources, surface: surface)
+            let r = await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac)
             guard var obj = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any],
                   let value = obj["result"] as? [String: Any] else { return r }
             obj["result"] = complete(value)

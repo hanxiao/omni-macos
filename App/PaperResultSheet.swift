@@ -85,7 +85,10 @@ struct PaperResultSheet: View {
                         .padding(.top, 6)
                         ForEach(g) { r in
                             GridRow {
-                                Text(r.task).font(.callout)
+                                // The value cells take all the width they are offered, and the label,
+                                // which can wrap, was left its least: half the rows on two lines beside
+                                // an empty table. A floor one line of most labels fits in.
+                                Text(r.task).font(.callout).frame(minWidth: 240, alignment: .leading)
                                 if let v = r.cells["value"] {
                                     Text(Self.number(v) + " " + r.unit).font(.callout.monospacedDigit())
                                         .gridCellColumns(4).gridColumnAlignment(.trailing)
@@ -142,7 +145,7 @@ struct PaperResultSheet: View {
                     try? model.lastPaperReportText.write(to: url, atomically: true, encoding: .utf8)
                 }
             }
-            Toggle("Full report", isOn: $showReport).toggleStyle(.button)
+            Toggle("Full Report", isOn: $showReport).toggleStyle(.button)
             Spacer()
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
         }

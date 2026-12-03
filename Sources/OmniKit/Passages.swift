@@ -195,8 +195,10 @@ public final class PassageRecovery: @unchecked Sendable {
     /// window of it closest to `query`; nil where there is none (media, unrecoverable, past the
     /// budget, or `shed` and too many already in flight) and the caller keeps the stored snippet.
     /// `embed` returns nil to abandon the work (a newer search superseded it).
+    /// `drawnLater`: a document whose words must be drawn first (`recoverLater`) keeps its stored
+    /// snippet this time and has its passage for the next request.
     public func passages(_ items: [(path: String, chunk: Int, locator: String)], query: [Float], width: Int,
-                         budgetMs: Double, shed: Bool, embed: ([String]) -> [[Float]]?) -> [Passage?] {
+                         budgetMs: Double, shed: Bool, drawnLater: Bool = false, embed: ([String]) -> [[Float]]?) -> [Passage?] {
         guard !items.isEmpty, width > 0 else { return items.map { _ in nil } }
         lock.lock()
         if shed, inFlight >= Self.maxInFlight { lock.unlock(); return items.map { _ in nil } }
@@ -209,12 +211,15 @@ public final class PassageRecovery: @unchecked Sendable {
         let anchors = anchors(items)
         let budget = budgetMs * rate
         var chosen: [Int] = [], spent = 0.0
-        for i in items.indices {
+        for i in items.indices where anchors[i] != nil {
+            // Nothing later fits either: every item costs its two straddling windows at least.
+            if !chosen.isEmpty, spent + Double(2 * width) > budget { break }
             let cost = Double(unembedded(anchors[i]?.key, width: width) ?? chunkChars) + Double(2 * width)
             if !chosen.isEmpty, spent + cost > budget { continue }
             chosen.append(i); spent += cost
         }
-        let texts = self.texts(chosen.map { items[$0] }, anchors: chosen.map { anchors[$0] })
+        guard !chosen.isEmpty else { return items.map { _ in nil } }
+        let texts = self.texts(chosen.map { items[$0] }, anchors: chosen.map { anchors[$0] }, drawnLater: drawnLater)
         var out = [Passage?](repeating: nil, count: items.count)
         var long: [(i: Int, text: String)] = []
         for (j, t) in texts.enumerated() {
@@ -291,7 +296,11 @@ public final class PassageRecovery: @unchecked Sendable {
         var wanted: [String: Set<Int>] = [:]
         for it in items { wanted[it.path, default: []].insert(it.chunk) }
         let byPath = store.chunkAnchors(wanted: wanted)
-        return items.map { byPath[$0.path]?[$0.chunk] }
+        // A PICTURE HAS NO WORDS TO RECOVER, and asking cost the whole extraction to learn it: a
+        // Numbers sheet's picture among the results drew the document again (the helper, ~600 ms
+        // of a served search) for each such row once, found no piece under the picture's key, and
+        // took the first result's place in the budget from the text hit after it.
+        return items.map { byPath[$0.path]?[$0.chunk] }.map { $0?.isText == true ? $0 : nil }
     }
 
     /// Caller holds `lock`.
@@ -313,7 +322,8 @@ public final class PassageRecovery: @unchecked Sendable {
         texts(items, anchors: anchors(items))
     }
 
-    private func texts(_ items: [(path: String, chunk: Int, locator: String)], anchors: [ChunkAnchor?]) -> [String?] {
+    private func texts(_ items: [(path: String, chunk: Int, locator: String)], anchors: [ChunkAnchor?],
+                       drawnLater: Bool = false) -> [String?] {
         guard !items.isEmpty else { return [] }
         lock.lock(); let s = settings; lock.unlock()
         var out = [String?](repeating: nil, count: items.count)
@@ -329,6 +339,14 @@ public final class PassageRecovery: @unchecked Sendable {
         // recovering cuts make is kept, so the next query's hit nearby costs a lookup.
         var byPath: [String: [Int]] = [:]
         for i in missing { byPath[items[i].path, default: []].append(i) }
+        if drawnLater {
+            for (path, idxs) in byPath where FileExtractor.wordsAreDrawn((path as NSString).pathExtension.lowercased())
+                && !TextSlice.holds(URL(fileURLWithPath: path)) {
+                byPath[path] = nil
+                recoverLater(path, anchors: Array(Set(idxs.compactMap { anchors[$0] })), settings: s)
+            }
+            guard !byPath.isEmpty else { return out }
+        }
         let groups = Array(byPath.values)
         let found = UnsafeMutableBufferPointer<[String: String]>.allocate(capacity: groups.count)
         found.initialize(repeating: [:])
@@ -340,29 +358,56 @@ public final class PassageRecovery: @unchecked Sendable {
         }
         lock.lock()
         for (g, idxs) in groups.enumerated() {
-            let pieces = found[g]
-            for i in idxs {
-                let k = anchors[i]!.key
-                out[i] = pieces[k]
-                // A key is the text's digest: what cannot be recovered now never will be, and asking
-                // again re-reads the file for nothing (a 3.6 MB log, every query that hit it). Only
-                // once the file has answered, though: a volume not mounted or a file not downloaded
-                // says nothing about its text, and hid that passage until the next launch.
-                if out[i] == nil, unrecoverable.count < 65_536,
-                   FileManager.default.isReadableFile(atPath: items[i].path), !FileExtractor.isDataless(items[i].path) {
-                    unrecoverable.insert(k)
-                }
-            }
-            // Keep what the cuts made, a file's worth at most: what the next hit nearby will ask for.
-            guard pieces.values.reduce(0, { $0 + $1.utf8.count }) <= FileExtractor.maxTextBytes else {
-                for i in idxs { if let t = out[i] { remember(anchors[i]!.key, t) } }
-                continue
-            }
-            for (k, t) in pieces { remember(k, t) }
+            for i in idxs { out[i] = found[g][anchors[i]!.key] }
+            absorb(found[g], wanted: idxs.map { anchors[$0]!.key }, path: items[idxs[0]].path)
         }
         lock.unlock()
         return out
     }
+
+    /// What recovering a file's chunks found, kept. Caller holds `lock`.
+    private func absorb(_ pieces: [String: String], wanted: [String], path: String) {
+        for k in wanted where pieces[k] == nil {
+            // A key is the text's digest: what cannot be recovered now never will be, and asking
+            // again re-reads the file for nothing (a 3.6 MB log, every query that hit it). Only
+            // once the file has answered, though: a volume not mounted or a file not downloaded
+            // says nothing about its text, and hid that passage until the next launch.
+            if unrecoverable.count < 65_536,
+               FileManager.default.isReadableFile(atPath: path), !FileExtractor.isDataless(path) {
+                unrecoverable.insert(k)
+            }
+        }
+        // Keep what the cuts made, a file's worth at most: what the next hit nearby will ask for.
+        guard pieces.values.reduce(0, { $0 + $1.utf8.count }) <= FileExtractor.maxTextBytes else {
+            for k in wanted { if let t = pieces[k] { remember(k, t) } }
+            return
+        }
+        for (k, t) in pieces { remember(k, t) }
+    }
+
+    /// NO SERVED SEARCH WAITS FOR A DRAWING. A Numbers document's words are read from the pages
+    /// Quick Look draws, in the helper: ~600 ms of the first search that returned one, each
+    /// session, against the 30 ms a served search may spend on its passages. That search keeps the
+    /// chunk's stored opening; the document is read here, one at a time, and the next request
+    /// finds its text held. Not asked for a document `read_file` already holds.
+    private func recoverLater(_ path: String, anchors: [ChunkAnchor], settings: IndexSettings) {
+        guard lock.withLock({ drawing.insert(path).inserted }) else { return }
+        let indexer = self.indexer
+        laterQueue.async { [weak self] in
+            let pieces = indexer.recoverChunkTexts(path: path, anchors: anchors, settings: settings)
+            guard let self else { return }
+            self.lock.withLock {
+                self.drawing.remove(path)
+                self.absorb(pieces, wanted: anchors.map(\.key), path: path)
+                self.readLater += 1
+            }
+        }
+    }
+    private var drawing: Set<String> = []
+    private let laterQueue = DispatchQueue(label: "omni.passages.later", qos: .utility)
+    private var readLater = 0
+    /// Documents read behind a request so far, once every reading put off has finished (tests).
+    func laterReadsForTest() -> Int { laterQueue.sync {}; return lock.withLock { readLater } }
 }
 
 /// The text a result shows from its chunk, and whether it is the chunk's opening (a window from
@@ -385,7 +430,13 @@ public struct ChunkAnchor: Sendable, Hashable {
     public let key: String
     public let snippet: String
     public let locator: String
-    public init(key: String, snippet: String, locator: String) { self.key = key; self.snippet = snippet; self.locator = locator }
+    /// The chunk's own kind. Only a text chunk has words to recover: a slide's, a sheet's or a PDF
+    /// page's picture is a row of the same document, keyed by what the tower saw.
+    public let kind: String
+    public init(key: String, snippet: String, locator: String, kind: String = FileKind.text.rawValue) {
+        self.key = key; self.snippet = snippet; self.locator = locator; self.kind = kind
+    }
+    public var isText: Bool { kind == FileKind.text.rawValue }
 }
 
 /// A stretch of the text Omni reads from a file, for an agent to read past a search result: the
@@ -405,6 +456,22 @@ public enum TextSlice {
         public let text: String
         /// The sheet a slice of rows is in (its page), which the next call names too.
         public var page: Int? = nil
+        /// Set when the slice is ONE unit that is longer than the caller's cap, so `text` stops
+        /// inside it while `next` names the unit after it. A reader that is not told reads a page's
+        /// first 4,000 characters as the page and moves on.
+        public var cut: Cut? = nil
+    }
+    public struct Cut: Sendable, Equatable {
+        /// The whole unit's length in characters, where it is known without reading on.
+        public let length: Int?
+        /// The character `offset` a next call continues at, for a file read by character too.
+        public let resume: Int?
+    }
+    /// `text` cut to `cap`, and the cut said (`Cut`) when that drops any of it.
+    private static func capped(_ text: String, _ cap: Int, resume: Int? = nil) -> (text: String, cut: Cut?) {
+        let length = text.count
+        guard length > cap else { return (text, nil) }
+        return (String(text.prefix(cap)), Cut(length: length, resume: resume))
     }
     public enum Outcome: Sendable {
         case text(Slice)
@@ -415,27 +482,35 @@ public enum TextSlice {
         case unreadable(String)
     }
 
+    /// `wholeUnitUpTo`: how long ONE page, row or line may come back when it alone is longer than
+    /// `maxChars`. `maxChars` is how much to pack into a call, and a caller that did not choose it
+    /// (read_file's default 4,000) asked for a page, not for 4,000 characters of one: a two-column
+    /// page of a paper is 4,500, and every such page came back cut.
     public static func read(path: String, page: Int? = nil, line: Int? = nil, offset: Int? = nil,
-                            maxChars: Int) -> Outcome {
+                            maxChars: Int, wholeUnitUpTo: Int? = nil) -> Outcome {
         let url = URL(fileURLWithPath: path)
         let ext = url.pathExtension.lowercased()
         if let refused = refusal(path) { return refused }
         let cap = max(1, maxChars)
+        // Where a slice that is one unit is cut. Slices of several units never exceed `cap`.
+        let unitCap = max(cap, wholeUnitUpTo ?? cap)
         if FileExtractor.pdfExtensions.contains(ext), offset == nil {
-            guard let doc = PDFDocument(url: url), doc.pageCount > 0 else { return .unreadable("the PDF could not be opened") }
-            let n = doc.pageCount
-            guard !isScan(doc) else { return .scanned(pages: n) }
+            guard let pdf = heldPDF(url) else { return .unreadable("the PDF could not be opened") }
+            let n = pdf.pages
+            guard !pdf.scan else { return .scanned(pages: n) }
+            if let p = page, p > n { return .unreadable("page \(p) is past the end (\(n) page\(n == 1 ? "" : "s"))") }
             let first = min(max(1, page ?? 1), n)
             var text = "", last = first
             for p in first ... n {
-                let s = autoreleasepool { doc.page(at: p - 1)?.string ?? "" }
+                let s = pdf.text(page: p, of: url)
                 if p > first, text.count + s.count > cap { break }
                 text += (p > first ? "\n\n" : "") + s
                 last = p
                 if text.count >= cap { break }
             }
+            let shown = capped(text, unitCap)
             return .text(Slice(unit: "page", start: first, end: last, total: n, next: last < n ? last + 1 : nil,
-                               text: String(text.prefix(cap))))
+                               text: shown.text, cut: shown.cut))
         }
         // A text file past the extraction cap (2 MB) is read by line straight from the mapped file:
         // the index streams such files to the end (Indexer.streamTextTurn), so a search can name
@@ -443,18 +518,23 @@ public enum TextSlice {
         if FileExtractor.textExtensions.contains(ext), offset == nil,
            let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int,
            size > FileExtractor.maxTextBytes {
-            return largeTextLines(url, from: line ?? 1, cap: cap)
+            return largeTextLines(url, from: line ?? 1, cap: cap, unitCap: unitCap)
         }
         // A deck or a workbook by page, a slide or a sheet each, as the index reads it.
         if FileExtractor.documentExtensions.contains(ext), offset == nil {
-            guard case .document(let pages, _)? = try? FileExtractor.extract(url), !pages.isEmpty else {
+            guard case .document(let pages) = held(url), !pages.isEmpty else {
                 return .unreadable("Omni found no text in this file")
             }
             let n = pages.count
+            if let p = page, p > n { return .unreadable("page \(p) is past the end (\(n) page\(n == 1 ? "" : "s"))") }
             let first = min(max(1, page ?? 1), n)
+            let sheet = pages[first - 1]
+            // A SHEET LONGER THAN THE CAP IS READ BY ITS ROWS, from the top: as a page it came back
+            // cut at the cap with `next` on the following sheet, and a 701-row sheet read as its
+            // first 150 rows. By rows the next call continues at the row after the last one shown.
+            let fromRow = line ?? (!sheet.rows.isEmpty && pageText(sheet).count > cap ? sheet.rows[0].row : nil)
             // A sheet from a row on, under its name and header: where a hit's cells start ("Stock A508:D518").
-            if let from = line, let header = pages[first - 1].rows.first {
-                let sheet = pages[first - 1]
+            if let from = fromRow, let header = sheet.rows.first {
                 func cells(_ r: SheetRow) -> String { r.cells.map(\.value).joined(separator: " | ") }
                 guard let at = sheet.rows.firstIndex(where: { $0.row >= from }) else {
                     return .unreadable("row \(from) is past the end of \(sheet.label) (its last row is \(sheet.rows.last!.row))")
@@ -467,9 +547,10 @@ public enum TextSlice {
                     last = i
                     if text.count >= cap { break }
                 }
+                let shown = capped(text, unitCap)
                 return .text(Slice(unit: "row", start: sheet.rows[at].row, end: sheet.rows[last].row, total: sheet.rows.last!.row,
                                    next: last + 1 < sheet.rows.count ? sheet.rows[last + 1].row : nil,
-                                   text: String(text.prefix(cap)), page: first))
+                                   text: shown.text, page: first, cut: shown.cut))
             }
             var text = "", last = first
             for p in first ... n {
@@ -479,19 +560,20 @@ public enum TextSlice {
                 last = p
                 if text.count >= cap { break }
             }
+            let shown = capped(text, unitCap)
             return .text(Slice(unit: "page", start: first, end: last, total: n, next: last < n ? last + 1 : nil,
-                               text: String(text.prefix(cap))))
+                               text: shown.text, cut: shown.cut))
         }
-        let whole: String
-        switch try? FileExtractor.extract(url) {
-        case .text(let s)?: whole = s
-        case .pagedText(let s, _)?: whole = s
-        case .scannedPDF(let n)?: return .scanned(pages: n)
+        let body: HeldText
+        switch held(url) {
+        case .text(let s): body = s
+        case .scanned(let n): return .scanned(pages: n)
         default: return .unreadable("Omni found no text in this file")
         }
+        let whole = body.text
         if FileExtractor.textExtensions.contains(ext), offset == nil {
             // Lines as the index counts them (Character.isNewline): "\r\n" is one Character, never "\n".
-            let lines = whole.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            let lines = body.lines()
             if let l = line, l > lines.count { return .unreadable("line \(l) is past the end (\(lines.count) lines)") }
             let first = max(1, line ?? 1)
             var text = "", last = first - 1
@@ -502,8 +584,15 @@ public enum TextSlice {
                 last = i + 1
                 if text.count >= cap { break }
             }
+            // A cut line (minified code, a log's one long record) goes on by character: where the
+            // cut is in the whole text, counted over the lines before it and a break each.
+            var resume: Int?
+            if text.count > unitCap {
+                resume = lines[..<(first - 1)].reduce(first - 1 + unitCap) { $0 + $1.count }
+            }
+            let shown = capped(text, unitCap, resume: resume)
             return .text(Slice(unit: "line", start: first, end: last, total: lines.count,
-                               next: last < lines.count ? last + 1 : nil, text: String(text.prefix(cap))))
+                               next: last < lines.count ? last + 1 : nil, text: shown.text, cut: shown.cut))
         }
         let total = whole.count
         if let o = offset, o > total { return .unreadable("offset \(o) is past the end (\(total) characters)") }
@@ -513,6 +602,152 @@ public enum TextSlice {
         let to = from + whole.distance(from: lo, to: hi)
         return .text(Slice(unit: "character", start: from, end: to, total: total, next: to < total ? to : nil,
                            text: String(whole[lo ..< hi])))
+    }
+
+    // MARK: The last few files read
+
+    /// What `read` needs of an extraction: the words, never the pictures drawn beside them.
+    enum Held: Sendable {
+        case document([DocumentPage])
+        case text(HeldText)
+        case pdf(HeldPDF)
+        case scanned(Int)
+        case none
+    }
+
+    /// A file's text and, once a read by line has asked, its lines: splitting a 600 KB source file
+    /// into 11,000 lines was 15 ms of every read of forty of them.
+    final class HeldText: @unchecked Sendable {
+        let text: String
+        private let lock = NSLock()
+        private var split: [Substring]?
+        /// Lines are kept up to this many (32 bytes each); a file of more is split per read.
+        static let maxLines = 200_000
+        init(_ text: String) { self.text = text }
+
+        func lines() -> [Substring] {
+            if let kept = lock.withLock({ split }) { return kept }
+            let made = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            if made.count <= Self.maxLines { lock.withLock { split = made } }
+            return made
+        }
+    }
+
+    /// What reads of a PDF worked out: its page count, whether it is a scan, and the text of the
+    /// pages read. Each read opened the document, read its first page to tell a scan, then read the
+    /// page asked for: twice the work of the one page, and all of it again for the same page.
+    final class HeldPDF: @unchecked Sendable {
+        let pages: Int
+        let scan: Bool
+        private let lock = NSLock()
+        private var texts: [Int: String] = [:]
+        private var bytes = 0
+        /// Page texts kept, in UTF-8 bytes; past it the kept pages are let go and it starts again.
+        static let maxBytes = 2 << 20
+        init(pages: Int, scan: Bool) { self.pages = pages; self.scan = scan }
+
+        /// Page `p` (1-based) as PDFKit reads it; "" when the file can no longer be opened.
+        func text(page p: Int, of url: URL) -> String {
+            if let kept = lock.withLock({ texts[p] }) { return kept }
+            let s = autoreleasepool { PDFDocument(url: url)?.page(at: p - 1)?.string ?? "" }
+            lock.withLock {
+                if bytes + s.utf8.count > Self.maxBytes { texts.removeAll(); bytes = 0 }
+                if texts[p] == nil { texts[p] = s; bytes += s.utf8.count }
+            }
+            return s
+        }
+    }
+
+    /// READ ONCE, PAGED MANY TIMES. An agent reads a document a stretch at a time, and every call
+    /// extracted the whole file again for the one stretch it returned: a deck or a workbook
+    /// unzipped and parsed, a Word file laid out, a Numbers document drawn by the helper. The last
+    /// few extractions are kept by path, modified time and size (a file that changed is read
+    /// again), a few megabytes at most, and let go two minutes after the last read.
+    final class RecentReads: @unchecked Sendable {
+        private struct Entry { let path: String; let modified: Double; let size: Int; let held: Held; let cost: Int; var at: Date }
+        private let lock = NSLock()
+        private var entries: [Entry] = []   // least recently read first
+        static let maxEntries = 4, maxCost = 8 << 20, keep: TimeInterval = 120
+
+        func get(_ path: String, modified: Double, size: Int) -> Held? {
+            lock.withLock {
+                guard let i = entries.firstIndex(where: { $0.path == path }) else { return nil }
+                var e = entries.remove(at: i)
+                guard e.modified == modified, e.size == size else { return nil }
+                e.at = Date()
+                entries.append(e)
+                return e.held
+            }
+        }
+
+        func put(_ path: String, modified: Double, size: Int, _ held: Held) {
+            let cost: Int
+            switch held {
+            case .text(let s): cost = s.text.utf8.count
+            case .pdf: cost = 0   // bounded by HeldPDF itself
+            case .document(let pages):
+                cost = pages.reduce(0) { n, p in p.rows.reduce(n + p.label.utf8.count + p.text.utf8.count) { $0 + $1.cells.reduce(0) { $0 + $1.value.utf8.count } } }
+            case .scanned, .none: cost = 0
+            }
+            guard cost <= Self.maxCost else { return }
+            lock.withLock {
+                entries.removeAll { $0.path == path }
+                entries.append(Entry(path: path, modified: modified, size: size, held: held, cost: cost, at: Date()))
+                while entries.count > Self.maxEntries || entries.reduce(0, { $0 + $1.cost }) > Self.maxCost { entries.removeFirst() }
+            }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.keep + 1) { [weak self] in self?.expire() }
+        }
+
+        private func expire() {
+            let cutoff = Date().addingTimeInterval(-Self.keep)
+            lock.withLock { entries.removeAll { $0.at < cutoff } }
+        }
+
+        var count: Int { lock.withLock { entries.count } }
+        /// Lets one file go (tests).
+        func forget(_ path: String) { lock.withLock { entries.removeAll { $0.path == path } } }
+    }
+    static let recentReads = RecentReads()
+
+    /// Whether the last few reads hold this file as it is now. Reads nothing to find out.
+    static func holds(_ url: URL) -> Bool {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        guard let size = attrs?[.size] as? Int else { return false }
+        return recentReads.get(url.path, modified: (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1, size: size) != nil
+    }
+
+    /// The file's words as the index reads them, from the last few reads when it has not changed.
+    static func held(_ url: URL) -> Held {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let modified = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+        let size = (attrs?[.size] as? Int) ?? -1
+        if size >= 0, let hit = recentReads.get(url.path, modified: modified, size: size) { return hit }
+        let held: Held
+        switch try? FileExtractor.extract(url) {
+        case .document(let pages, _)?: held = .document(pages)
+        case .text(let s)?: held = .text(HeldText(s))
+        case .pagedText(let s, _)?: held = .text(HeldText(s))
+        case .scannedPDF(let n)?: held = .scanned(n)
+        default: held = .none
+        }
+        // A failure is not kept: it can be a save still under way.
+        if size >= 0, case .none = held {} else if size >= 0 { recentReads.put(url.path, modified: modified, size: size, held) }
+        return held
+    }
+
+    /// A PDF read by page: what the last reads of it worked out, or the document opened once now.
+    /// nil when it cannot be opened or has no page.
+    static func heldPDF(_ url: URL) -> HeldPDF? {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let modified = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+        let size = (attrs?[.size] as? Int) ?? -1
+        // Under a key of its own: a read by character holds the same file's whole text (`held`).
+        let key = url.path + "\u{0}pages"
+        if size >= 0, case .pdf(let kept)? = recentReads.get(key, modified: modified, size: size) { return kept }
+        guard let doc = PDFDocument(url: url), doc.pageCount > 0 else { return nil }
+        let pdf = HeldPDF(pages: doc.pageCount, scan: isScan(doc))
+        if size >= 0 { recentReads.put(key, modified: modified, size: size, .pdf(pdf)) }
+        return pdf
     }
 
     /// A slide or a sheet as read_file shows it: its name, then its words, or its rows a line each.
@@ -638,7 +873,7 @@ public enum TextSlice {
 
     /// Lines `from`... of a large text file, by newline offsets over the mapped bytes - no whole-file
     /// String. UTF-8, repaired where a line is not (the indexer reads the same bytes the same way).
-    static func largeTextLines(_ url: URL, from: Int, cap: Int) -> Outcome {
+    static func largeTextLines(_ url: URL, from: Int, cap: Int, unitCap: Int? = nil) -> Outcome {
         guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return .unreadable("the file could not be read") }
         return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Outcome in
             let p = raw.bindMemory(to: UInt8.self)
@@ -667,10 +902,14 @@ public enum TextSlice {
                 last += 1
                 if end - i >= cap { break }
             }
-            let text = String(decoding: UnsafeBufferPointer(rebasing: p[i ..< min(end, i + cap * 4)]), as: UTF8.self)
+            let most = Swift.max(cap, unitCap ?? cap)
+            let text = String(decoding: UnsafeBufferPointer(rebasing: p[i ..< min(end, i + most * 4)]), as: UTF8.self)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+            // One line past the cap: cut, its length not counted (that would decode all of it).
+            let over = text.count > most || end - i > most * 4
             return .text(Slice(unit: "line", start: from, end: last, total: total,
-                               next: last < total ? last + 1 : nil, text: String(text.prefix(cap))))
+                               next: last < total ? last + 1 : nil, text: String(text.prefix(most)),
+                               cut: over ? Cut(length: nil, resume: nil) : nil))
         }
     }
 }

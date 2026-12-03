@@ -124,7 +124,11 @@ public enum PaperCaseCatalog {
     /// path (modality lift, filename and identifier lookup), with an identifier row and a row for a
     /// query that leans toward images; new cases time when every file is searchable against the
     /// whole pass, and what Omni and another GPU app do to each other.
-    public static let suiteId = "bench-v10"
+    ///
+    /// v11 packs the million-row store before the cases on it run (BenchCases.buildBody). Under
+    /// v10 it was whatever the store's own repack timer left, which the write's speed decided:
+    /// 2,026 MB, or 2,762 MB once the write got faster, and bulk changes a third slower on that one.
+    public static let suiteId = "bench-v11"
     public static let schema = 5
 
     /// Global wall-clock cap, derived rather than fixed.

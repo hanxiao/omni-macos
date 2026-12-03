@@ -1999,14 +1999,11 @@ final class OCRSession {
             else { return nil }
             return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         case .image(let url):
-            guard let source = NSImage(contentsOf: url) else { return nil }
-            let scale = 260 / max(source.size.width, source.size.height, 1)
-            let size = NSSize(width: source.size.width * scale, height: source.size.height * scale)
-            let thumb = NSImage(size: size)
-            thumb.lockFocus()
-            source.draw(in: NSRect(origin: .zero, size: size))
-            thumb.unlockFocus()
-            return thumb
+            // Decoded AT the rail's size by ImageIO (a JPEG at a fraction of its scale), never the
+            // whole picture decoded and drawn down for a sheet 132 points tall. 520 pixels is what
+            // the drawn-down copy held on a Retina display.
+            guard let cg = FileExtractor.loadImage(url, maxDimension: 520) else { return nil }
+            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         }
     }
 

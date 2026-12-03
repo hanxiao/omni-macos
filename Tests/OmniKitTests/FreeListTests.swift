@@ -392,6 +392,45 @@ final class FreeListTests: XCTestCase {
         XCTAssertEqual(again.search(vec(903), topK: 3).first?.path, "/reused.txt")
     }
 
+    /// THE TIMED STAMP FLUSHES AHEAD OF ITS HOLD. The file's dirty pages are written out off the
+    /// store queue first (`flushVectorsAhead`), and the stamp's own sync, inside the hold, is still
+    /// what the blob's drop answers to: the debt is settled by it, and a kill straight after reads
+    /// the reuse from the file. With nothing owed the flush is not made at all.
+    func testAReuseIsSettledByTheTimedStampThatFlushesAhead() throws {
+        VectorStore.quantBaseOverride = VectorStore.scanBits
+        let url = tempDB()
+        do {
+            let store = try VectorStore(dbURL: url)
+            for i in 0 ..< 60 { try store.replace(path: "/a/f\(i).txt", chunks: [chunk("/a/f\(i).txt", i)]) }
+            _ = store.search(vec(1), topK: 3)
+            store.advanceCoverageForTest()
+            func stamped() {
+                let before = store.stampsForTest
+                store.armCoverageStampForTest(after: 0.05)
+                let until = Date().addingTimeInterval(5)
+                while store.stampsForTest == before, Date() < until { Thread.sleep(forTimeInterval: 0.02) }
+                XCTAssertGreaterThan(store.stampsForTest, before, "no stamp arrived (control)")
+            }
+            stamped()
+            XCTAssertEqual(store.flushesAheadForTest, 0, "a stamp with nothing owed walked the file")
+            store.deletePath("/a/f3.txt")
+            try store.replace(path: "/reused.txt", chunks: [chunk("/reused.txt", 903)])
+            XCTAssertEqual(pendingCount(url), 1, "the fixture did not reuse a covered position")
+            stamped()
+            XCTAssertEqual(store.flushesAheadForTest, 1, "the stamp with a reuse owed did not flush ahead")
+            let until = Date().addingTimeInterval(5)
+            while pendingCount(url) > 0, Date() < until { Thread.sleep(forTimeInterval: 0.02) }
+            XCTAssertEqual(pendingCount(url), 0, "the timed stamp did not settle the reuse")
+            XCTAssertNil(store.coverageAudit())
+            XCTAssertEqual(store.search(vec(903), topK: 3).first?.path, "/reused.txt")
+            // No close(): a kill.
+        }
+        let store = try VectorStore(dbURL: url); defer { store.close() }
+        XCTAssertNil(store.coverageAudit(), "the reopened index disagrees with what the stamp settled")
+        XCTAssertEqual(pendingCount(url), 0)
+        XCTAssertEqual(store.search(vec(903), topK: 3).first?.path, "/reused.txt")
+    }
+
     /// A POWER LOSS INSIDE THE WINDOW: the reuse's bytes never reached the disk, so the file holds
     /// what the position held before, and the blob beside it is the only right copy. The debt
     /// record says which positions those are, so the open writes the blob back rather than refusing

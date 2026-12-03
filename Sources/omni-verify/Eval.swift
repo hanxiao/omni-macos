@@ -550,6 +550,14 @@ enum EvalCommand {
         let modelDir = URL(fileURLWithPath: (args[2] as NSString).expandingTildeInPath)
         let bed = URL(fileURLWithPath: (args[3] as NSString).expandingTildeInPath, isDirectory: true)
         func opt(_ k: String) -> String? { args.firstIndex(of: k).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        // REFUSED WITHOUT THE HELPER THAT DRAWS DECKS AND NUMBERS DOCUMENTS. Indexed without it the
+        // bed's Numbers documents have no words and its decks no pictures, `numbers` and `deck-pic`
+        // read 0, and nothing said why: twice a baseline was measured that way (index.md,
+        // "Decks and workbooks"; "The performance pass of 2026-12-02").
+        guard DocumentPictures.helperIsThere else {
+            throw Failure("omni-pages is not beside omni-verify: build it too (swift build -c release --product omni-pages), "
+                          + "or name it in OMNI_PAGES_HELPER")
+        }
         let spec = try JSONDecoder().decode(EvalSpec.self, from: Data(contentsOf: bed.appendingPathComponent("bed.json")))
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: bed.appendingPathComponent("manifest.json"))) as? [String: Any]
         guard let treeHash = manifest?["tree"] as? String else { throw Failure("no manifest: run evalbed first") }

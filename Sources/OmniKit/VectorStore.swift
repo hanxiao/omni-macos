@@ -538,6 +538,62 @@ final class Vec16Buffer {
         return try heap.withUnsafeBufferPointer(body)
     }
 
+    // READ-AHEAD FOR A SCATTERED GATHER.
+    //
+    // A search's exact rescore reads ~C rows at unrelated offsets of the mapped file. Where the
+    // page cache does not hold them (a launch before its pre-read ends, a file larger than the
+    // Mac's memory, a new clone), every row is a fault that waits for the disk, and the threads
+    // that copy the rows keep only as many reads in flight as there are threads: four until
+    // 2026-12-02, and an SSD answers hundreds at once. F_RDADVISE starts a range's read and
+    // returns, so every candidate's read is in flight before the first copy waits for one.
+    //
+    // Measured on a 9.47M-row store (14.5 GB of vectors, a new clone each run, 2,048 candidates of
+    // a query not asked before, M4 Pro, the gather of one search, median of 63):
+    //
+    //     4 threads copying (as it was)        57.6 ms
+    //     14 threads copying                   22.0
+    //     reads started first, from one thread 13.5   (11.7 of it the 2,040 calls)
+    //     reads started from every core        14.0   (the disk: 2,040 reads at ~150,000 a second)
+    //
+    // NOT ASKED WHERE IT HAS NOTHING TO DO. A call for a resident page is 0.8 us, 1.7 ms of a
+    // warm search's 22 for 2,040 of them, so sixteen of the rows' pages are looked up first
+    // (mincore) and a gather whose sample is all resident starts no reads (1.0 -> 1.1 ms warm).
+    // A sample that misses the cold rows leaves them to the copy's own faults, as before.
+    // (MADV_WILLNEED is the call this is not: on Darwin it reads its range before it returns.)
+    /// Start the reads of these rows (`rowElems` elements each, any order, ascending merges
+    /// neighbours) where a sample of them is not in the page cache. Returns whether it did.
+    @discardableResult
+    func readAhead(rows: UnsafeBufferPointer<Int32>, rowElems: Int) -> Bool {
+        guard let base, fd >= 0, fileBytes > 0, rows.count > 0, rowElems > 0 else { return false }
+        let page = Int(getpagesize()), rowBytes = rowElems * 2, limit = fileBytes
+        let probes = Swift.min(16, rows.count)
+        var cold = false
+        var state: CChar = 0
+        for k in 0 ..< probes {
+            let off = (Int(rows[probes > 1 ? k * (rows.count - 1) / (probes - 1) : 0]) * rowBytes) & ~(page - 1)
+            guard off >= 0, off < limit else { continue }
+            if mincore(base + off, page, &state) != 0 || Int32(state) & MINCORE_INCORE == 0 { cold = true; break }
+        }
+        guard cold else { return false }
+        let file = fd, per = 128
+        DispatchQueue.concurrentPerform(iterations: (rows.count + per - 1) / per) { b in
+            var lo = -1, hi = -1
+            func start() {
+                guard lo >= 0 else { return }
+                var ra = radvisory(ra_offset: off_t(lo), ra_count: Int32(hi - lo))
+                _ = fcntl(file, F_RDADVISE, &ra)
+            }
+            for i in b * per ..< Swift.min(rows.count, (b + 1) * per) {
+                let at = Int(rows[i]) * rowBytes
+                let a = at & ~(page - 1), e = Swift.min(limit, (at + rowBytes + page - 1) & ~(page - 1))
+                guard at >= 0, a < e else { continue }
+                if lo >= 0, a <= hi, a >= lo, e - lo <= 1 << 20 { hi = Swift.max(hi, e) } else { start(); lo = a; hi = e }
+            }
+            start()
+        }
+        return true
+    }
+
     func withUnsafeMutableBufferPointer<R>(_ body: (inout UnsafeMutableBufferPointer<UInt16>) throws -> R) rethrows -> R {
         if let base {
             var bp = UnsafeMutableBufferPointer(start: base.assumingMemoryBound(to: UInt16.self), count: count)
@@ -723,6 +779,13 @@ final class Vec16Buffer {
     func msyncFile() {
         guard let base, fileBytes > 0 else { return }
         _ = Darwin.msync(base, fileBytes, MS_SYNC)
+    }
+
+    /// The file-backed prefix as an address range, for a flush made off the store queue
+    /// (`VectorStore.flushVectorsAhead`). nil when the buffer is not a persistent file.
+    var fileSpan: (base: UnsafeMutableRawPointer, bytes: Int)? {
+        guard isPersistent, let base, fileBytes > 0 else { return nil }
+        return (base, fileBytes)
     }
 
     /// Flush the pages holding these elements: what a relocation wrote, and nothing else.
@@ -1123,9 +1186,14 @@ public final class VectorStore: @unchecked Sendable {
         let ram = Double(ProcessInfo.processInfo.physicalMemory)
         return Int(min(6e9, max(2e9, ram * 0.4))) / 4
     }
+    /// One environment variable, read with `getenv`. `ProcessInfo.environment` builds a dictionary
+    /// of the whole environment on every access, and the levers below are read per search or per
+    /// write (they are not `static let`: a test or a sweep sets them after the first read).
+    @inline(__always) static func env(_ name: String) -> String? { getenv(name).map { String(cString: $0) } }
+
     static func quantBitsFor(baseBytes: Int, rowCount: Int = 0) -> Int {
         if let v = quantBaseOverride { return v }
-        if let s = ProcessInfo.processInfo.environment["OMNI_QUANT_BASE"], let v = Int(s) { return v }
+        if let s = Self.env("OMNI_QUANT_BASE"), let v = Int(s) { return v }
         if baseBytes > fullBaseCeilingBytes { return Self.scanBits }
         return rowCount > (OmniCompute.offGPU ? cpuCrossoverRows : deviceCrossoverRows) ? Self.scanBits : 0
     }
@@ -1161,7 +1229,7 @@ public final class VectorStore: @unchecked Sendable {
     /// levers are: setenv after first touch is either a no-op or a permanent change to the app.
     nonisolated(unsafe) public static var scanBitsOverride: Int? = nil
     static var scanBits: Int {
-        scanBitsOverride ?? ProcessInfo.processInfo.environment["OMNI_SCAN_BITS"].flatMap(Int.init) ?? 1
+        scanBitsOverride ?? Self.env("OMNI_SCAN_BITS").flatMap(Int.init) ?? 1
     }
     /// The 1-bit tier gives up recall at equal candidate width, and buys it back with width. 2x is
     /// what the measurement says is needed (top10 0.9792 at 2x against 3-bit's 0.9783 at 1x).
@@ -1272,6 +1340,7 @@ public final class VectorStore: @unchecked Sendable {
         exec("INSERT OR REPLACE INTO meta(key, value) VALUES('mutation_gen','\(mutationGen)');")
         scheduleRowStampLocked()   // debounced: the sidecar re-stamps once writes go quiet
         scheduleIdleFoldLocked()   // debounced: fold the delta once writes go quiet
+        if scanWarmOwed { warmScanAfterWriteLocked() }
         // AND COVERAGE, because nothing else re-arms it once it has caught up. The stamp returns
         // early in that state - deliberately, it is the steady state - and the timer chain ends
         // there, so every row written afterwards kept its vector in SQLite until the app quit.
@@ -1280,6 +1349,53 @@ public final class VectorStore: @unchecked Sendable {
         // invisibly), but v4 is where it is cheap to see and cheap to fix.
         scheduleCoverageStampLocked()
     }
+    /// THE SCAN'S GPU KERNELS BUILT BEFORE A SEARCH NEEDS THEM: one search of zeros, without the
+    /// search-active stamp, shaped as a typed query is. MLX compiles each kernel from source at
+    /// its first use in a process, and Metal keeps the result on disk; on a Mac whose cache has
+    /// never seen them (a new install, a new macOS) the search that meets them first waits for the
+    /// compiler: 667 ms against 21 for the next one (index.md, "The performance pass of
+    /// 2026-12-02").
+    ///
+    /// THE SHAPE DECIDES WHAT IS BUILT. Asked for as many results as there are files, the keyed
+    /// selection is never evaluated (its 32- and 64-bit arithmetic, the partition, the copies
+    /// between them), and without the media lift neither is its gather: a warm of ten results on
+    /// the first sixteen rows left 450 of those 667 ms to the first real search. So one result,
+    /// the lift as a text query has it, and not before the index holds two files.
+    ///
+    /// False when the index cannot take that path yet. The caller that warms at launch then asks
+    /// for it behind the first rows (`warmScanOnFirstRows`).
+    @discardableResult
+    public func warmScan() -> Bool {
+        // The scan's own guards, read first: a search they turn away has warmed nothing.
+        let width: Int = queue.sync {
+            dbOpen() && fileIDCount >= 2 && slotCount > 0 && flat16.count == slotCount * dim ? dim : 0
+        }
+        guard width > 0 else { return false }
+        let t = Self.searchTiming ? Date() : nil
+        _ = searchDense([Float](repeating: 0, count: width), topK: 1, markActive: false, liftMedia: Self.kindLift)
+        if let t { print(String(format: "[search] warm scan %.1fms", -t.timeIntervalSinceNow * 1000)) }
+        queue.sync { scanWarmed = true; scanWarmOwed = false }
+        return true
+    }
+    /// The launch warm owed to an index that had too little in it: made behind the first write
+    /// that leaves two files.
+    public func warmScanOnFirstRows() {
+        queue.sync { if !scanWarmed { scanWarmOwed = true } }
+    }
+    private var scanWarmed = false
+    private var scanWarmOwed = false
+    var scanWarmedForTest: Bool { queue.sync { scanWarmed } }
+    /// From a mutation, which is still inside its transaction: the warm waits for the queue like
+    /// any search and runs when the write has landed. Still too small then, it stays owed and
+    /// the next mutation asks again.
+    private func warmScanAfterWriteLocked() {
+        scanWarmOwed = false
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            if !self.warmScan() { self.queue.sync { if !self.scanWarmed { self.scanWarmOwed = true } } }
+        }
+    }
+
     private static let foldThreshold = 50_000
     /// HOW MANY PATCHED POSITIONS ARE WORTH CARRYING before rebuilding the base instead.
     ///
@@ -1291,7 +1407,7 @@ public final class VectorStore: @unchecked Sendable {
     nonisolated(unsafe) public static var patchedRebuildThresholdOverride: Int? = nil
     static var patchedRebuildThreshold: Int {
         patchedRebuildThresholdOverride
-            ?? ProcessInfo.processInfo.environment["OMNI_PATCH_MAX"].flatMap(Int.init) ?? 16
+            ?? Self.env("OMNI_PATCH_MAX").flatMap(Int.init) ?? 16
     }
     // Last interactive search time (queue-guarded). When a write invalidates the base WHILE the user is
     // actively searching, the write rebuilds the base in place (it already holds the queue, and runs
@@ -1679,20 +1795,38 @@ public final class VectorStore: @unchecked Sendable {
             orphanCacheHost = idx
         } else {
             guard !touched.isEmpty else { return orphanCache }
-            // Merge the touched slots' new standing into the sorted list.
-            var add = Set<Int32>(), drop = Set<Int32>()
-            for sl in touched where Int(sl) < n {
-                if orphanLive[Int(sl)] == 0 { add.insert(sl); drop.remove(sl) } else { drop.insert(sl); add.remove(sl) }
+            // Merge the touched slots' new standing into the sorted list. THE LIST IS ASCENDING AND
+            // UNIQUE (every writer leaves it so) and the touched slots are few, so each is looked
+            // up in it, and the list is rewritten - one linear merge - only when a slot really
+            // enters or leaves. An ordinary append pends its slot, which was never an orphan: that
+            // used to hash every orphan to drop nothing, and a slot that lost its last row built a
+            // set of the whole list and sorted it again (40-49 ms a search after a write on the
+            // bench index's 3.77M orphans; index.md, "Heavy CRUD review").
+            var add: [Int32] = [], drop: [Int32] = []
+            orphanCacheHost.withUnsafeBufferPointer { host in
+                func holds(_ sl: Int32) -> Bool {
+                    var lo = 0, hi = host.count
+                    while lo < hi { let mid = (lo + hi) >> 1; if host[mid] < sl { lo = mid + 1 } else { hi = mid } }
+                    return lo < host.count && host[lo] == sl
+                }
+                for sl in Set(touched) where Int(sl) < n {
+                    let orphan = orphanLive[Int(sl)] == 0, listed = holds(sl)
+                    if orphan, !listed { add.append(sl) } else if !orphan, listed { drop.append(sl) }
+                }
             }
-            if !drop.isEmpty {
-                let before = orphanCacheHost.count
-                orphanCacheHost.removeAll { drop.contains($0) }
-                changed = orphanCacheHost.count != before
-            }
-            if !add.isEmpty {
-                let have = Set(orphanCacheHost)
-                let fresh = add.filter { !have.contains($0) }
-                if !fresh.isEmpty { orphanCacheHost = (orphanCacheHost + fresh).sorted(); changed = true }
+            if !add.isEmpty || !drop.isEmpty {
+                add.sort(); drop.sort()
+                var merged: [Int32] = []
+                merged.reserveCapacity(orphanCacheHost.count + add.count)
+                var a = 0, d = 0
+                for v in orphanCacheHost {
+                    while a < add.count, add[a] < v { merged.append(add[a]); a += 1 }
+                    if d < drop.count, drop[d] == v { d += 1; continue }
+                    merged.append(v)
+                }
+                while a < add.count { merged.append(add[a]); a += 1 }
+                orphanCacheHost = merged
+                changed = true
             }
         }
         if changed {
@@ -2530,6 +2664,7 @@ public final class VectorStore: @unchecked Sendable {
         let gate = WriteGate()
         self.writeGate = gate
         self.warmer = PageWarmer(dbURL: dbURL)
+        self.snippetLanes = SnippetLanes(dbURL: dbURL)
         self.checkpointer = Checkpointer(dbURL: dbURL, gate: gate)
         self.onLoadProgress = onLoadProgress
         self.onPhase = onPhase
@@ -3546,30 +3681,57 @@ public final class VectorStore: @unchecked Sendable {
     /// way, and so is every score computed from them.
     public func vectorsForContentKeys(_ keys: [String], dim wantDim: Int) -> [String: [Float]] {
         guard Self.storeChunkReuse, !keys.isEmpty else { return [:] }
+        // THE KEY INDEX'S PAGES FIRST, OFF THE QUEUE (PageWarmer): on pages the cache does not hold
+        // a key is a read from the disk, and a flush's keys read one after another were the hold.
+        let tWarm = Self.searchTiming ? Date() : nil
+        let keyBytes = keys.map { $0.isEmpty ? Data() : StoreSchema.hexToBytes($0) }
+        warmer.warm(contentKeys: keyBytes)
+        let warmMs = tWarm.map { -$0.timeIntervalSinceNow * 1000 } ?? 0
         return queue.sync {
+            let tHold = Self.searchTiming ? Date() : nil
+            defer { if let tHold { print(String(format: "[reuse] keys=%d warm %.2fms hold %.2fms", keys.count, warmMs, -tHold.timeIntervalSinceNow * 1000)) } }
             guard dbOpen(), wantDim > 0, wantDim == dim, slotCount > 0 else { return [:] }
             var out: [String: [Float]] = [:]
             out.reserveCapacity(keys.count)
+            guard flat16.count >= slotCount * wantDim else { return out }
+            // The positions first, then their vectors (readAheadLocked).
+            var want: [(key: String, slot: Int)] = []
+            for (n, key) in keys.enumerated() where !key.isEmpty && out[key] == nil {
+                guard let slot = liveSlotForContentLocked(keyBytes[n]) else {
+                    if let r = released[keyBytes[n]], r.vec.count == wantDim { out[key] = r.vec.map(Self.fromBF16) }
+                    continue
+                }
+                guard slot >= 0, (Int(slot) + 1) * wantDim <= flat16.count else { continue }
+                want.append((key, Int(slot)))
+            }
+            readAheadLocked(want.map(\.slot))
             flat16.withUnsafeBufferPointer { buf in
-                guard buf.count >= slotCount * wantDim else { return }
-                for key in keys where !key.isEmpty && out[key] == nil {
-                    let keyBytes = StoreSchema.hexToBytes(key)
-                    guard let slot = liveSlotForContentLocked(keyBytes) else {
-                        if let r = released[keyBytes], r.vec.count == wantDim { out[key] = r.vec.map(Self.fromBF16) }
-                        continue
-                    }
-                    let base = Int(slot) * wantDim
-                    guard slot >= 0, base >= 0, base + wantDim <= buf.count else { continue }
+                for w in want {
+                    let base = w.slot * wantDim
+                    guard base + wantDim <= buf.count else { continue }
                     var v = [Float](repeating: 0, count: wantDim)
                     for k in 0 ..< wantDim { v[k] = Self.fromBF16(buf[base + k]) }
                     // A non-finite stored vector is a row that should never have been written; hand
                     // it back and the caller stores it again. Re-embedding is the cheap repair.
                     guard v.allSatisfy({ $0.isFinite }) else { continue }
-                    out[key] = v
+                    out[w.key] = v
                 }
             }
             return out
         }
+    }
+
+    /// THE LOOKUP'S VECTORS, THEIR READS BEGUN TOGETHER. A flush's stored contents sit wherever
+    /// their first file was indexed, so each vector the page cache does not hold is its own wait
+    /// for the disk, and they waited one after another inside the hold: 30 ms of a 256-key call
+    /// on a cold 9.5M-row store, 4 with the reads begun first (Vec16Buffer.readAhead; index.md,
+    /// "The gather on cold pages": the reuse reads). Nothing is asked where a sample of the pages
+    /// is resident, or for one vector, whose wait is the same. NOT for a file's own vectors
+    /// (`chunkVectors`, `chunksForCurrentPathLocked`): those sit together, and 1,250 of them
+    /// read back cold in 5 ms with or without this.
+    private func readAheadLocked(_ slots: [Int]) {
+        guard slots.count > 1, dim > 0 else { return }
+        slots.map { Int32(truncatingIfNeeded: $0) }.sorted().withUnsafeBufferPointer { _ = flat16.readAhead(rows: $0, rowElems: dim) }
     }
 
     /// The A/B lever for the lookup above, and the escape hatch if a store read on the indexing
@@ -3951,6 +4113,71 @@ public final class VectorStore: @unchecked Sendable {
             }
         }
 
+        /// The key index's pages for these content keys, found or not: what a reuse lookup
+        /// (vectorsForContentKeys) reads on the queue, one key after another. A SAMPLE FIRST, on
+        /// one lane: keys whose pages are resident answer in a few microseconds each and one read
+        /// from the disk takes ten times that, so a sample that came back at the resident speed
+        /// ends the warm (0.15 ms a call at rest with the 256 keys' decode, where all of them on
+        /// the lanes were 0.7). Skipped while a delete's warm holds the lanes; a layout without
+        /// the split has nothing to warm.
+        func warm(contentKeys keys: [Data]) {
+            guard !keys.isEmpty, lock.try() else { return }
+            defer { lock.unlock() }
+            guard !shut else { return }
+            if !opened {
+                opened = true
+                for _ in 0 ..< Self.laneCount {
+                    var h: OpaquePointer?
+                    if sqlite3_open_v2(dbURL.path, &h, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let h { lanes.append(h) }
+                    else if let h { sqlite3_close(h) }
+                }
+            }
+            let lanes = self.lanes
+            guard !lanes.isEmpty else { return }
+            let transient = self.transient
+            /// Keys `from`, `from + step`, ... below `end`, on one lane; how many it read.
+            func pass(_ db: OpaquePointer, from: Int, to end: Int, step: Int) -> Int {
+                var st: OpaquePointer?
+                defer { sqlite3_finalize(st) }
+                guard sqlite3_prepare_v2(db, "SELECT slot FROM chunk WHERE key = ? AND slot >= 0 LIMIT 1;", -1, &st, nil) == SQLITE_OK else { return 0 }
+                if sqlite3_get_autocommit(db) == 0 { sqlite3_exec(db, "ROLLBACK;", nil, nil, nil) }
+                sqlite3_exec(db, "BEGIN;", nil, nil, nil)
+                var i = from, read = 0
+                while i < end {
+                    if !keys[i].isEmpty {
+                        sqlite3_reset(st)
+                        keys[i].withUnsafeBytes { _ = sqlite3_bind_blob(st, 1, $0.baseAddress, Int32($0.count), transient) }
+                        let rc = sqlite3_step(st)
+                        if rc == SQLITE_ROW || rc == SQLITE_DONE { read += 1 }
+                    }
+                    i += step
+                }
+                sqlite3_reset(st)
+                if sqlite3_exec(db, "COMMIT;", nil, nil, nil) != SQLITE_OK { sqlite3_exec(db, "ROLLBACK;", nil, nil, nil) }
+                return read
+            }
+            let sample = Swift.min(Self.keySample, keys.count)
+            let t = DispatchTime.now().uptimeNanoseconds
+            _ = pass(lanes[0], from: 0, to: sample, step: 1)
+            let ns = DispatchTime.now().uptimeNanoseconds - t
+            guard sample < keys.count, ns > UInt64(sample) * Self.residentKeyNanos else { return }
+            var read = [Int](repeating: 0, count: lanes.count)
+            read.withUnsafeMutableBufferPointer { r in
+                DispatchQueue.concurrentPerform(iterations: lanes.count) { l in
+                    r[l] = pass(lanes[l], from: sample + l, to: keys.count, step: lanes.count)
+                }
+            }
+            lanePassKeys += read.reduce(0, +)
+        }
+        /// The sample's size, and the time a key over which its pages did not come from memory:
+        /// a resident key is 3-6 us with its statement's prepare shared out, a read from an SSD
+        /// 60 and up. A sample misread as cold costs the lanes' pass and nothing else.
+        static let keySample = 8
+        /// Tests: 0 (every call goes on to the lanes), .max / 8 (none does).
+        nonisolated(unsafe) static var residentKeyNanos: UInt64 = 25_000
+        /// Keys read by the lanes' passes since the store opened, for the tests of the above.
+        private(set) var lanePassKeys = 0
+
         /// Each content through every index a delete updates: its row, snippet, key, slot, and
         /// the occurrence index its reference recount walks.
         private func contentsPass(_ db: OpaquePointer, _ ids: ArraySlice<Int64>) {
@@ -3979,6 +4206,102 @@ public final class VectorStore: @unchecked Sendable {
         func close() {
             lock.lock(); defer { lock.unlock() }
             shut = true
+            for h in lanes { sqlite3_close(h) }
+            lanes = []
+        }
+    }
+
+    /// A SEARCH'S SNIPPETS, READ ON CONNECTIONS OF THEIR OWN, SEVERAL AT ONCE.
+    ///
+    /// The list asks for `shippedTopK` hits and each hit's snippet and locator is one statement:
+    /// its directory, its file, its occurrence, its content, its snippet row. One after another on
+    /// the store's connection that was 3.4 ms of a search on a warm database, about half of a small
+    /// index's whole search, and 44 ms of a new query's 105 on a cold one at 9.5M rows, where every
+    /// probe is a read from the disk (index.md, "The gather on cold pages": the snippets).
+    ///
+    /// Read-only connections see what is committed, and a search runs between the store's writes,
+    /// each a whole transaction; the caller still checks that none is open and reads the hits
+    /// itself otherwise. A hit a lane does not find is left for the caller's own statement too, so
+    /// whatever goes wrong here costs speed and never an answer. `read` returns nil when the lanes
+    /// cannot be used at all.
+    final class SnippetLanes: @unchecked Sendable {
+        struct Ask { let dir: String; let name: String; let ordinal: Int32 }
+        struct Answer { var found = false; var snippet: String? = nil; var locator: String? = nil }
+        private let dbURL: URL
+        private var lanes: [OpaquePointer] = []
+        private var stmts: [OpaquePointer?] = []
+        private var prepared = ""
+        private var opened = false
+        private var shut = false
+        private let lock = NSLock()
+        private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        /// As the PageWarmer: the reads are independent, and four at once is what an SSD and four
+        /// cores answer without the search's own threads waiting on each other.
+        static let laneCount = 4
+        init(dbURL: URL) { self.dbURL = dbURL }
+
+        func read(_ sql: String, _ asks: [Ask]) -> [Answer]? {
+            guard lock.try() else { return nil }
+            defer { lock.unlock() }
+            guard !shut, !asks.isEmpty else { return nil }
+            if !opened {
+                opened = true
+                for _ in 0 ..< Self.laneCount {
+                    var h: OpaquePointer?
+                    if sqlite3_open_v2(dbURL.path, &h, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let h { lanes.append(h) }
+                    else if let h { sqlite3_close(h) }
+                }
+            }
+            guard lanes.count == Self.laneCount else { return nil }
+            if prepared != sql || stmts.count != lanes.count {
+                for st in stmts { sqlite3_finalize(st) }
+                stmts = lanes.map { db -> OpaquePointer? in
+                    var st: OpaquePointer?
+                    if sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK { return st }
+                    sqlite3_finalize(st)
+                    return nil
+                }
+                prepared = sql
+            }
+            guard stmts.allSatisfy({ $0 != nil }) else { prepared = ""; return nil }
+            var out = [Answer](repeating: Answer(), count: asks.count)
+            let lanes = self.lanes, stmts = self.stmts, n = asks.count
+            defer { answered += out.reduce(0) { $0 + ($1.found ? 1 : 0) } }
+            out.withUnsafeMutableBufferPointer { o in
+                DispatchQueue.concurrentPerform(iterations: lanes.count) { l in
+                    let db = lanes[l], st = stmts[l]
+                    // One read transaction a lane: every hit of the lane at one committed state.
+                    // A lane found inside one (a COMMIT that failed) is taken out of it first: a
+                    // read left open would hold the log's checkpoints back until the store closed.
+                    if sqlite3_get_autocommit(db) == 0 { sqlite3_exec(db, "ROLLBACK;", nil, nil, nil) }
+                    guard sqlite3_exec(db, "BEGIN;", nil, nil, nil) == SQLITE_OK else { return }
+                    var i = l
+                    while i < n {
+                        sqlite3_reset(st); sqlite3_clear_bindings(st)
+                        sqlite3_bind_text(st, 1, asks[i].dir, -1, transient)
+                        sqlite3_bind_text(st, 2, asks[i].name, -1, transient)
+                        sqlite3_bind_int(st, 3, asks[i].ordinal)
+                        if sqlite3_step(st) == SQLITE_ROW {
+                            o[i] = Answer(found: true,
+                                          snippet: sqlite3_column_text(st, 0).map { String(cString: $0) },
+                                          locator: sqlite3_column_text(st, 1).map { String(cString: $0) })
+                        }
+                        i += lanes.count
+                    }
+                    sqlite3_reset(st)
+                    if sqlite3_exec(db, "COMMIT;", nil, nil, nil) != SQLITE_OK { sqlite3_exec(db, "ROLLBACK;", nil, nil, nil) }
+                }
+            }
+            return out
+        }
+        /// Hits the lanes have answered since the store opened (tests: that a search read here).
+        private(set) var answered = 0
+
+        func close() {
+            lock.lock(); defer { lock.unlock() }
+            shut = true
+            for st in stmts { sqlite3_finalize(st) }
+            stmts = []
             for h in lanes { sqlite3_close(h) }
             lanes = []
         }
@@ -4384,19 +4707,38 @@ public final class VectorStore: @unchecked Sendable {
             var modified = [Double](repeating: -.greatestFiniteMagnitude, count: n)
             var size = [Int64](repeating: Int64.min, count: n)
             var kindIndex = [Int16](repeating: -1, count: n)
-            let dead = deadRows
-            let hasDead = !dead.isEmpty
-            for i in 0 ..< rows.count {
-                if hasDead, dead.contains(Int32(i)) { continue }
-                let f = Int(fileID[i])
-                guard f < n else { continue }
-                let r = rows[i], m = metaOf(r)
-                if m.modified > modified[f] { modified[f] = m.modified }
-                if m.size > size[f] { size[f] = m.size }
-                if kindIndex[f] < 0 { kindIndex[f] = Int16(f < countedKind.count ? countedKind[f] : r.kc) }
+            // ONE CHEAP PASS OVER THE ROWS, THEN ONE OVER THE FILES. A file's time and size are one
+            // value a file (`fileMeta`), so every live row of it gave the same answer: the rows are
+            // read only for which files have one, through the dense file-id mirror and a flat
+            // tombstone mask. The walk used to hash each row against the tombstone set and copy
+            // each Row, on the store queue, at the start of every pass.
+            let rowCount = Swift.min(rows.count, fileID.count)
+            var firstLive = [Int32](repeating: -1, count: n)
+            var deadMask = [Bool]()
+            if !deadRows.isEmpty {
+                deadMask = [Bool](repeating: false, count: rowCount)
+                for d in deadRows where d >= 0 && Int(d) < rowCount { deadMask[Int(d)] = true }
+            }
+            let hasDead = !deadMask.isEmpty
+            fileID.withUnsafeBufferPointer { fp in
+                deadMask.withUnsafeBufferPointer { dm in
+                    firstLive.withUnsafeMutableBufferPointer { first in
+                        for i in 0 ..< rowCount {
+                            if hasDead, dm[i] { continue }
+                            let f = Int(fp[i])
+                            if f >= 0, f < n, first[f] < 0 { first[f] = Int32(i) }
+                        }
+                    }
+                }
             }
             var known = 0
-            for f in 0 ..< n where kindIndex[f] >= 0 { known += 1 }
+            for f in 0 ..< n where firstLive[f] >= 0 {
+                let r = rows[Int(firstLive[f])], m = metaOf(r)
+                if m.modified > modified[f] { modified[f] = m.modified }
+                if m.size > size[f] { size[f] = m.size }
+                kindIndex[f] = Int16(f < countedKind.count ? countedKind[f] : r.kc)
+                known += 1
+            }
             return KnownFiles(paths: filePaths, modified: modified, size: size, kindIndex: kindIndex,
                               kindNames: idKind, count: known)
         }
@@ -4774,7 +5116,9 @@ public final class VectorStore: @unchecked Sendable {
                 // first zero byte, so 1 file in 256 had "" and unrelated files of one size stacked
                 // as copies.
                 if sqlite3_step(stmt) == SQLITE_ROW, let k = sqlite3_column_blob(stmt, 0) {
-                    let key = Data(bytes: k, count: Int(sqlite3_column_bytes(stmt, 0))).map { String(format: "%02x", $0) }.joined()
+                    // A formatted string per byte was 16 `String(format:)` a path, on this queue, for
+                    // every served search's rows.
+                    let key = StoreSchema.bytesToHex(Data(bytes: k, count: Int(sqlite3_column_bytes(stmt, 0))))
                     out[p] = (key, sqlite3_column_double(stmt, 1))
                 }
             }
@@ -5327,6 +5671,7 @@ public final class VectorStore: @unchecked Sendable {
         aggregateLane.close()
         checkpointer.close()
         warmer.close()
+        snippetLanes.close()
     }
 
     /// WAL CHECKPOINTS RUN HERE, NOT ON `queue`. A checkpoint used to run inside a write, holding the
@@ -5347,6 +5692,12 @@ public final class VectorStore: @unchecked Sendable {
     }
     private let writeGate: WriteGate
     private let warmer: PageWarmer
+    private let snippetLanes: SnippetLanes
+    /// Hits from which a search's snippets are read on the lanes. Under it the two read within
+    /// 0.1 ms of each other (a 120,000-row store: 4 hits 1.33 / 1.35 ms a search, 16 hits 0.93 /
+    /// 1.04, 24 hits 0.99 / 1.14, 120 hits 2.45 / 3.30), and a tool's handful stays on the
+    /// store's own statement. Tests: 1, or .max.
+    nonisolated(unsafe) static var snippetLaneFloor = 24
 
     final class Checkpointer: @unchecked Sendable {
         private let dbURL: URL
@@ -7658,6 +8009,8 @@ public final class VectorStore: @unchecked Sendable {
         // half of the funnel: rerankLocked serves filtered queries, this serves plain ones, so an
         // A/B that only disables one of them measures nothing on the path most queries take.
         var exScores: [Float]
+        // The candidates' reads begun before either branch waits for one (Vec16Buffer.readAhead).
+        if Self.quantRerank { cand.withUnsafeBufferPointer { _ = flat16.readAhead(rows: $0, rowElems: dim) } }
         if Self.quantRerank, offGPU {
             // The candidates' rows read where they lie: the gather is the scan's own index.
             exScores = flat16.withUnsafeBufferPointer { fb in
@@ -7667,7 +8020,9 @@ public final class VectorStore: @unchecked Sendable {
         } else if Self.quantRerank {
             // Uninitialized: every element is written below. Striped across cores: C random rows of
             // the mapped vector file (7680 x dim bf16, ~12 MB at the shipped topK) were copied on one
-            // thread, measured 2.4-7.1 ms of a ~21 ms search on a 6.5M-content index.
+            // thread, measured 2.4-7.1 ms of a ~21 ms search on a 6.5M-content index. In blocks of
+            // 128 rows on every core, as the CPU's scan reads them: a row the page cache does not
+            // hold is a wait for the disk, and four or eight stripes kept that many reads in flight.
             let total = cand.count * dim
             let packed = [UInt16](unsafeUninitializedCapacity: total) { pb, initialized in
                 flat16.withUnsafeBufferPointer { fb in
@@ -7675,10 +8030,9 @@ public final class VectorStore: @unchecked Sendable {
                     // `ri` is already a SLOT: topCIndices ranks the coarse score array, which is
                     // indexed by slot. Do NOT map it through slotOf. The reduce below
                     // expands each slot to its occurrences (rowsOfSlotLocked).
-                    let stripes = Swift.min(8, Swift.max(1, cand.count / 512))
-                    let per = (cand.count + stripes - 1) / stripes
+                    let per = 128
                     cand.withUnsafeBufferPointer { cb in
-                        DispatchQueue.concurrentPerform(iterations: stripes) { st in
+                        DispatchQueue.concurrentPerform(iterations: (cand.count + per - 1) / per) { st in
                             let lo = st * per, hi = Swift.min(cand.count, lo + per)
                             guard lo < hi else { return }
                             for j in lo ..< hi { (dst + j * dim).update(from: src + Int(cb[j]) * dim, count: dim) }
@@ -7960,7 +8314,27 @@ public final class VectorStore: @unchecked Sendable {
         var out = hits
         let tSnip = Self.searchTiming ? Date() : nil
         defer { if let tSnip { print(String(format: "[search] snippets n=%d %.1fms", hits.count, -tSnip.timeIntervalSinceNow * 1000)) } }
-        for i in 0 ..< out.count {
+        // A LIST'S WORTH ON THE LANES (SnippetLanes), where nothing of this connection's is
+        // uncommitted; every hit a lane did not answer is read below, as all of them were.
+        var mine: [Int]? = nil
+        if out.count >= Self.snippetLaneFloor, sqlite3_get_autocommit(db) != 0 {
+            let asks = out.map { h -> SnippetLanes.Ask in
+                let (dir, name) = StoreSchema.splitPath(storedSpellingLocked(h.path))
+                return SnippetLanes.Ask(dir: dir, name: name, ordinal: Int32(h.chunkIndex))
+            }
+            if let got = snippetLanes.read(displayTextSQL, asks) {
+                var left: [Int] = []
+                for i in 0 ..< out.count {
+                    guard got[i].found else { left.append(i); continue }
+                    if let c = got[i].snippet { out[i].snippet = c }
+                    if let c = got[i].locator { out[i].locator = c }
+                    out[i].locator = Self.displayLocator(stored: out[i].locator, chunkCount: out[i].chunkCount,
+                                                         kind: out[i].kind, path: out[i].path)
+                }
+                mine = left
+            }
+        }
+        for i in mine ?? Array(0 ..< out.count) {
             sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
             bindPath(stmt, 1, out[i].path)
             sqlite3_bind_int(stmt, 3, Int32(out[i].chunkIndex))
@@ -8443,15 +8817,7 @@ public final class VectorStore: @unchecked Sendable {
         if let n = f.recentsLimit {
             // In the same cache as tag terms, so the same row mutations clear it: a file indexed
             // just now joins Recents, and the scope with it.
-            let key = "\u{1}recents:\(n)"
-            let recents: Set<String>
-            if let pinned = f.recentsPaths { recents = pinned }
-            else if let cached = tagFilterCache[key] { recents = cached }
-            else {
-                recents = recentPathsLocked(limit: n)
-                if tagFilterCache.count >= Self.tagFilterCacheCap { tagFilterCache.removeAll(keepingCapacity: true) }
-                tagFilterCache[key] = recents
-            }
+            let recents = f.recentsPaths ?? recentPathsCachedLocked(limit: n)
             out.tagAllow = out.tagAllow.map { $0.intersection(recents) } ?? recents
         }
         if !f.tagExcludeTerms.isEmpty { out.tagDeny = pathsMatchingTagTermsLocked(f.tagExcludeTerms) }
@@ -8482,8 +8848,21 @@ public final class VectorStore: @unchecked Sendable {
     }
 
     /// The newest `limit` files, as an `in:Recents` search scopes to now (SearchFilter.recentsPaths).
+    ///
+    /// From the same cache the search's own resolution fills: a search in Recents asks for this
+    /// set beside every keystroke's search, and each asking scanned `files` again on the store
+    /// queue (0.27 s on the 2.68M-file bench index) for the set the search had just built.
     public func recentPaths(limit: Int) -> Set<String> {
-        queue.sync { recentPathsLocked(limit: limit) }
+        queue.sync { recentPathsCachedLocked(limit: limit) }
+    }
+
+    private func recentPathsCachedLocked(limit: Int) -> Set<String> {
+        let key = "\u{1}recents:\(limit)"
+        if let cached = tagFilterCache[key] { return cached }
+        let found = recentPathsLocked(limit: limit)
+        if tagFilterCache.count >= Self.tagFilterCacheCap { tagFilterCache.removeAll(keepingCapacity: true) }
+        tagFilterCache[key] = found
+        return found
     }
 
     /// The paths `recentlyIndexed` lists, read on the store's own connection: this runs on the
@@ -8747,6 +9126,14 @@ public final class VectorStore: @unchecked Sendable {
         guard n > 0, fileCount > 0, topK > 0, occSlot.count >= n, fileID.count >= n else { return [] }
         let hasDeadRows = !dead.isEmpty
         let tA = searchTiming ? Date() : nil
+        // THE TOMBSTONES AS A FLAT MASK, filled once from the set. The loop below visits every row,
+        // and asked the set about each one: a hash and a probe a row from the first tombstone on,
+        // several times the cost of the row's own arithmetic. The same rows are skipped.
+        var deadMask = [Bool]()
+        if hasDeadRows {
+            deadMask = [Bool](repeating: false, count: n)
+            for d in dead where d >= 0 && Int(d) < n { deadMask[Int(d)] = true }
+        }
         var bestScore = [Float](repeating: -.infinity, count: fileCount)
         var bestRow = [Int32](repeating: -1, count: fileCount)
         // Total rows per file (counted before any filter/finite check: it is the FILE's chunk
@@ -8769,6 +9156,7 @@ public final class VectorStore: @unchecked Sendable {
         scores.withUnsafeBufferPointer { sp in
         occSlot.withUnsafeBufferPointer { os in
         fileID.withUnsafeBufferPointer { fp in
+        deadMask.withUnsafeBufferPointer { dm in
         bestScore.withUnsafeMutableBufferPointer { bs in
         bestRow.withUnsafeMutableBufferPointer { br in
         rowCount.withUnsafeMutableBufferPointer { rc in
@@ -8780,7 +9168,7 @@ public final class VectorStore: @unchecked Sendable {
                 kindCode.withUnsafeBufferPointer { kc in
                 kindAllowed.withUnsafeBufferPointer { ka in
                 for i in 0 ..< n {
-                    if hasDeadRows, dead.contains(Int32(i)) { continue }
+                    if hasDeadRows, dm[i] { continue }
                     let f = Int(fp[i])
                     rc[f] += 1
                     let sl = Int(os[i])
@@ -8798,7 +9186,7 @@ public final class VectorStore: @unchecked Sendable {
                 }}
             } else {
                 for i in 0 ..< n {
-                    if hasDeadRows, dead.contains(Int32(i)) { continue }
+                    if hasDeadRows, dm[i] { continue }
                     let f = Int(fp[i])
                     rc[f] += 1
                     let sl = Int(os[i])
@@ -8808,7 +9196,7 @@ public final class VectorStore: @unchecked Sendable {
                     if dot > bs[f] { bs[f] = dot; br[f] = Int32(i) }   // strict > keeps lowest row index on tie (== reference's `>=` skip)
                 }
             }
-        }}}}}}
+        }}}}}}}
         let tB = searchTiming ? Date() : nil
         // Bounded top-K over the per-file winners via a size-K min-heap, instead of building a
         // SearchHit for all F files and sorting them (that full sort of F String-bearing structs was
@@ -9645,7 +10033,7 @@ public final class VectorStore: @unchecked Sendable {
         }
         ensureFreeSlotsLocked()
         let p = freeSlots.allocate()
-        if ProcessInfo.processInfo.environment["OMNI_FREE_AUDIT"] != nil, p < slotCount {
+        if getenv("OMNI_FREE_AUDIT") != nil, p < slotCount {
             let owner = rows.indices.first { !deadRows.contains(Int32($0)) && $0 < occSlot.count && occSlot[$0] == Int32(p) }
             if let o = owner {
                 FileHandle.standardError.write(Data("[freeaudit] position \(p) handed out while row \(o) (\(pathOf(rows[o]))#\(rows[o].chunkIndex)) still owns it\n".utf8))
@@ -9876,6 +10264,12 @@ public final class VectorStore: @unchecked Sendable {
     public var v4DroppedForTest: Bool { queue.sync { v4Dropped } }
     /// The display SQL this index answers with.
     private var displayTextSQL: String { splitBuilt ? Self.chunkTextByPathSplitSQL : Self.chunkTextByPathSQL }
+    /// Tests: the statement a hit's snippet is read with, for a lane asked by itself.
+    var snippetSQLForTest: String { queue.sync { displayTextSQL } }
+    /// Keys the warmer's lanes have read for reuse lookups (PageWarmer.warm(contentKeys:)).
+    var warmedKeysForTest: Int { warmer.lanePassKeys }
+    /// Hits whose snippet a lane has answered (SnippetLanes).
+    var laneAnswersForTest: Int { queue.sync { snippetLanes.answered } }
     /// Snippet and locator for every chunk of one file. See fileDisplayTextSplitSQL.
     private var fileDisplaySQL: String { splitBuilt ? Self.fileDisplayTextSplitSQL : Self.fileDisplayTextSQL }
     /// How far that backfill has got, as a chunk id. Absent means "not started" or "finished".
@@ -9889,7 +10283,7 @@ public final class VectorStore: @unchecked Sendable {
     nonisolated(unsafe) public static var slotBackfillSliceOverride: Int? = nil
     static var slotBackfillSlice: Int {
         slotBackfillSliceOverride
-            ?? ProcessInfo.processInfo.environment["OMNI_SLOT_SLICE"].flatMap(Int.init) ?? 200_000
+            ?? Self.env("OMNI_SLOT_SLICE").flatMap(Int.init) ?? 200_000
     }
     /// Set once when coverage completes: a repack is owed. See reclaimAfterCoverageMigration.
     private static let vacuumPendingKey = "vecs_vacuum_pending"
@@ -9960,13 +10354,13 @@ public final class VectorStore: @unchecked Sendable {
     nonisolated(unsafe) public static var holeReclaimFractionOverride: Double? = nil
     static var holeReclaimFraction: Double {
         holeReclaimFractionOverride
-            ?? ProcessInfo.processInfo.environment["OMNI_HOLE_RECLAIM"].flatMap(Double.init) ?? 0.10
+            ?? Self.env("OMNI_HOLE_RECLAIM").flatMap(Double.init) ?? 0.10
     }
     /// And never for a handful of rows, whatever the fraction says: the copy has a fixed cost.
     nonisolated(unsafe) public static var holeReclaimFloorOverride: Int? = nil
     static var holeReclaimFloor: Int {
         holeReclaimFloorOverride
-            ?? ProcessInfo.processInfo.environment["OMNI_HOLE_RECLAIM_FLOOR"].flatMap(Int.init) ?? 20_000
+            ?? Self.env("OMNI_HOLE_RECLAIM_FLOOR").flatMap(Int.init) ?? 20_000
     }
     /// TEST ONLY: stop after a named step, leaving the on-disk state a crash there would leave.
     /// "marker" = after the marker commit, before the rename. "rename" = after it, before the claim.
@@ -9982,6 +10376,9 @@ public final class VectorStore: @unchecked Sendable {
     /// TEST: a vacuum reports what a search interrupting it reports.
     nonisolated(unsafe) static var vacuumInterruptForTest = false
     private(set) var stampsForTest = 0
+    /// Flushes made ahead of a stamp's hold (`flushVectorsAhead`): the control of the test that
+    /// drives a timed stamp with a reuse owed.
+    private(set) var flushesAheadForTest = 0
     func collectTombstonesForTest() { queue.sync { _ = compactRowsLocked { _ in false } } }
     func persistQuantInBackgroundForTest() -> Bool {
         queue.sync {
@@ -10006,7 +10403,7 @@ public final class VectorStore: @unchecked Sendable {
     /// at a time and put mutations genuinely mid-migration.
     nonisolated(unsafe) public static var coverageSliceOverride: Int? = nil
     static var coverageSlice: Int {
-        coverageSliceOverride ?? ProcessInfo.processInfo.environment["OMNI_COVERAGE_SLICE"].flatMap(Int.init) ?? 50_000
+        coverageSliceOverride ?? Self.env("OMNI_COVERAGE_SLICE").flatMap(Int.init) ?? 50_000
     }
     /// Smaller slice when the store is closing. Measured on a 4.5M-row index, a 100k slice costs
     /// ~2.2s inside close(), which is a visible pause on quit; the idle stamp can afford the full
@@ -10092,6 +10489,7 @@ public final class VectorStore: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.writeGate.hold {
+                self.flushVectorsAhead { self.coverageArmToken == token }
                 self.queue.sync {
                     guard self.coverageArmToken == token else { return }
                     self.coverageDue = nil
@@ -10103,6 +10501,41 @@ public final class VectorStore: @unchecked Sendable {
     private var coverageDue: Date?
     private var coverageArmToken = 0
 
+    /// The vector file's dirty pages written out BEFORE a stamp takes the store queue, so the
+    /// stamp's own `msync` finds little left to write. That one stays where it is, inside the hold,
+    /// and is still the one the blobs' drop and the coverage claim answer to: this changes when
+    /// the pages are written, not what is known to be durable.
+    ///
+    /// Without it the stamp wrote every page dirtied since the last stamp inside its hold, and the
+    /// count of those follows the input: 48-114 ms after 5,000 files re-indexed into reused
+    /// positions on the benchmark's 946,568-row store, with a search waiting behind it for all of
+    /// it (the one slow search of that case, 63-143 ms over eight runs of either build).
+    ///
+    /// Inside the write gate, as its caller is: the bulk writers wait there, off the queue, so
+    /// what the flush leaves dirty is what an ungated single write adds meanwhile. Searches do not
+    /// wait: nothing here holds the queue past reading the range.
+    ///
+    /// ONLY WHEN A REUSED POSITION IS OWED TO THE FILE. Those are the pages written into the file
+    /// between stamps; rows new to the index reach it inside the stamp (`extendFileCoverage`),
+    /// where a flush ahead finds nothing (0.5-3 ms on that store, and a walk of the whole mapping
+    /// that a stamp with nothing owed never made).
+    ///
+    /// The range can be stale by the time it is used (a growth that moved the mapping, a close).
+    /// `msync` faults nothing and writes through no pointer: on a range no longer mapped it
+    /// returns an error, on one mapped to something else it flushes that, and either way the
+    /// stamp's own sync, on the queue, is the one that counts.
+    private func flushVectorsAhead(if wanted: () -> Bool) {
+        let span: (base: UnsafeMutableRawPointer, bytes: Int)? = queue.sync {
+            guard dbOpen(), wanted(), !unsyncedReuse.isEmpty, let span = flat16.fileSpan else { return nil }
+            flushesAheadForTest += 1
+            return span
+        }
+        guard let span else { return }
+        let t = Self.searchTiming ? Date() : nil
+        _ = Darwin.msync(span.base, span.bytes, MS_SYNC)
+        if let t { print(String(format: "[stamp] flush ahead %.1fms (off the store queue)", -t.timeIntervalSinceNow * 1000)) }
+    }
+
     /// Debounced from bumpGenLocked (i.e. from every mutation): stamp once writes go quiet.
     private func scheduleRowStampLocked(after delay: TimeInterval = 90) {
         guard Self.rowSidecarEnabled, flat16.isPersistent else { return }
@@ -10111,6 +10544,7 @@ public final class VectorStore: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.writeGate.hold {
+                self.flushVectorsAhead { self.stampToken == token }
                 self.queue.sync {
                     guard self.stampToken == token else { return }   // superseded: more mutations arrived
                     self.stampVectorCoverageLocked()
@@ -13335,7 +13769,9 @@ public final class VectorStore: @unchecked Sendable {
         let url = rowSidecarURL
         let tmp = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".tmp")
         if let t0 { omniPerfLog(String(format: "row-stamp build=%.0fms rows=%d", -t0.timeIntervalSinceNow * 1000, n)) }
-        let recordsOut = Data(records)
+        // The array itself, not a copy of it as Data: the block is 56 bytes a row (over half a
+        // gigabyte on the bench index), and the copy was made here, inside the store's hold.
+        let recordsOut = records
         let job: @Sendable () -> Void = {
             guard var head = try? JSONEncoder().encode(header) else { return }
             head.append(0x0A)
@@ -14417,8 +14853,9 @@ public final class VectorStore: @unchecked Sendable {
         chunkAnchors(paths: paths, only: only).mapValues { $0.mapValues(\.key) }
     }
 
-    /// What passage recovery needs of each chunk asked for: its key, its locator and the snippet it
-    /// was stored with - the chunk's opening, which says exactly where in the file the chunk starts.
+    /// What passage recovery needs of each chunk asked for: its key, its locator, the snippet it
+    /// was stored with - the chunk's opening, which says exactly where in the file the chunk starts -
+    /// and its own kind, since a document's rows are not all words (a slide's or a sheet's picture).
     public func chunkAnchors(wanted: [String: Set<Int>]) -> [String: [Int: ChunkAnchor]] {
         chunkAnchors(paths: Array(wanted.keys), only: wanted)
     }
@@ -14427,17 +14864,18 @@ public final class VectorStore: @unchecked Sendable {
         guard !paths.isEmpty else { return [:] }
         return onReader(interactiveLane, [:]) { h in
             let sql = splitBuilt ? """
-                SELECT o.ordinal, c.key, o.locator, s.snippet FROM occurrence o JOIN chunk c ON c.id = o.chunk_id
+                SELECT o.ordinal, c.key, o.locator, s.snippet, c.kind FROM occurrence o JOIN chunk c ON c.id = o.chunk_id
                   LEFT JOIN chunk_snippet s ON s.chunk_id = c.id
                  WHERE o.file_id = \(StoreSchema.fileIDByPath);
                 """ : """
-                SELECT c.chunk_index, t.chunk_key, t.locator, t.snippet FROM chunks c JOIN chunk_text t ON t.chunk_id = c.id
+                SELECT c.chunk_index, t.chunk_key, t.locator, t.snippet, c.kind FROM chunks c JOIN chunk_text t ON t.chunk_id = c.id
                  WHERE c.file_id = \(StoreSchema.fileIDByPath);
                 """
             var st: OpaquePointer?
             defer { sqlite3_finalize(st) }
             guard sqlite3_prepare_v2(h, sql, -1, &st, nil) == SQLITE_OK else { return [:] }
             var out: [String: [Int: ChunkAnchor]] = [:]
+            var reloaded = false
             for path in Set(paths) {
                 sqlite3_reset(st); sqlite3_clear_bindings(st)
                 let (dir, name) = StoreSchema.splitPath(path)
@@ -14452,7 +14890,8 @@ public final class VectorStore: @unchecked Sendable {
                     guard n > 0, let p = sqlite3_column_blob(st, 1) else { continue }
                     anchors[ord] = ChunkAnchor(key: Self.hex(UnsafeRawBufferPointer(start: p, count: n)),
                                                snippet: sqlite3_column_text(st, 3).map { String(cString: $0) } ?? "",
-                                               locator: sqlite3_column_text(st, 2).map { String(cString: $0) } ?? "")
+                                               locator: sqlite3_column_text(st, 2).map { String(cString: $0) } ?? "",
+                                               kind: readKindName(interactiveLane, h, Int(sqlite3_column_int(st, 4)), &reloaded))
                 }
                 out[path] = anchors
             }
@@ -14551,7 +14990,11 @@ public final class VectorStore: @unchecked Sendable {
     /// the winners. Scores are cosine (vectors are L2-normalized at index time).
     /// The files a search_inline scope names: an indexed file by its path, a folder by every indexed
     /// file under it. Caller holds `queue`.
-    private func scopeLocked(_ paths: [String]) -> (inScope: [Bool], ids: [Int32]) {
+    ///
+    /// `excluding`: folders whose files are never in the scope, named or not. A scope of the home
+    /// folder covers Omni's own data under it, and the served surfaces hold the clipboard history
+    /// back from every answer (EngineServingBackend).
+    private func scopeLocked(_ paths: [String], excluding: [String] = []) -> (inScope: [Bool], ids: [Int32]) {
         // Normalize each requested path ONCE (strip a single trailing slash) so the prefix test is
         // allocation-free in the loop and a folder arg with a trailing slash ("/x/Docs/") still matches.
         let bases = paths.compactMap { p -> String? in
@@ -14586,25 +15029,59 @@ public final class VectorStore: @unchecked Sendable {
                 }
             }
         }
+        for folder in excluding where !scopedIds.isEmpty {
+            let base = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
+            guard !base.isEmpty else { continue }
+            var dropped = false
+            if scopedIds.count <= 2048 {
+                // A scope of named files (the usual call): their own paths, never a pass over the table.
+                let prefix = base + "/"
+                for id in scopedIds where filePaths[Int(id)].hasPrefix(prefix) {
+                    inScope[Int(id)] = false; dropped = true
+                }
+            } else {
+                let held = filePaths.filesUnder(base, semantics: .string)
+                for fid in 0 ..< Swift.min(held.count, inScope.count) where held[fid] && inScope[fid] {
+                    inScope[fid] = false; dropped = true
+                }
+            }
+            if dropped { scopedIds.removeAll { !inScope[Int($0)] } }
+        }
         return (inScope, scopedIds)
     }
 
     /// The indexed files a search_inline scope names, as search_inline resolves it - for reading
     /// their text (an exact phrase), not their vectors. Files with no rows left are not included.
-    public func indexedFiles(under paths: [String]) -> [String] {
+    public func indexedFiles(under paths: [String], excluding: [String] = []) -> [String] {
         queue.sync {
-            let (_, ids) = scopeLocked(paths)
+            let (_, ids) = scopeLocked(paths, excluding: excluding)
             return ids.filter { Int($0) < fileChunkCount.count && fileChunkCount[Int($0)] > 0 }.map { filePaths[Int($0)] }
         }
     }
 
     public func rankChunksAcross(_ query: [Float], paths: [String], topK: Int = 10) -> [InlineChunkHit] {
+        rankChunksInScope(query, paths: paths, topK: topK).hits
+    }
+
+    /// `rankChunksAcross`, and whether the scope was refused as too broad (`maxInlineScanRows`) -
+    /// which is not "nothing matched", and a caller has to be able to say which it was.
+    public func rankChunksInScope(_ query: [Float], paths: [String], excluding: [String] = [],
+                                  topK: Int = 10) -> (hits: [InlineChunkHit], tooBroad: Bool) {
+        var tooBroad = false
+        let hits = rankChunksLocked(query, paths: paths, excluding: excluding, topK: topK, tooBroad: &tooBroad)
+        return (hits, tooBroad)
+    }
+    /// The most passages one search_inline scope may hold.
+    public static var inlineScopeLimit: Int { maxInlineScanRows }
+
+    private func rankChunksLocked(_ query: [Float], paths: [String], excluding: [String], topK: Int,
+                                  tooBroad: inout Bool) -> [InlineChunkHit] {
         queue.sync {
             // Skip tombstones rather than compact - see fileVector. This is an interactive path
             // (an agent's search_inline, the passages panel) and must not pay for a base rewrite.
             let n = slotCount
             guard dim > 0, query.count == dim, !paths.isEmpty, n > 0, flat16.count == n * dim else { return [] }
-            let (inScope, scopedIds) = scopeLocked(paths)
+            let (inScope, scopedIds) = scopeLocked(paths, excluding: excluding)
             guard !scopedIds.isEmpty else { return [] }
 
             // Rows we expect, from the live per-file counts, so the walk can stop once it has them
@@ -14630,7 +15107,7 @@ public final class VectorStore: @unchecked Sendable {
                     if inScope[Int(fileID[i])], !(hasDead && dead.contains(Int32(i))) {
                         idx.append(i)
                         remaining -= 1
-                        if idx.count > Self.maxInlineScanRows { return [] }   // scope too broad - narrow the paths
+                        if idx.count > Self.maxInlineScanRows { tooBroad = true; return [] }   // scope too broad - narrow the paths
                     }
                     i += 1
                 }
@@ -17253,18 +17730,27 @@ public final class VectorStore: @unchecked Sendable {
             SELECT c.id, c.key, c.slot, (SELECT snippet FROM chunk_snippet s WHERE s.chunk_id = c.id LIMIT 1)
               FROM chunk c WHERE c.id IN (SELECT chunk_id FROM split_aff) AND c.refs = 0 AND c.slot >= 0;
             """, -1, &stmt, nil) == SQLITE_OK else { return }
+        // THE ROWS FIRST, THEN THEIR VECTORS, so the vectors' reads can be begun together
+        // (Vec16Buffer.readAhead). Read as each row came, a vector the page cache did not hold was a
+        // wait for the disk, one at a time, inside the hold: up to a cache's worth, 10,900 vectors,
+        // in every call of a bulk delete (index.md, "The gather on cold pages": the kept vectors).
+        var found: [(id: Int64, key: Data, slot: Int, snippet: String?)] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let n = Int(sqlite3_column_bytes(stmt, 1))
+            guard n > 0, let kb = sqlite3_column_blob(stmt, 1) else { continue }
+            let slot = Int(sqlite3_column_int(stmt, 2))
+            guard slot >= 0, (slot + 1) * d <= flat16.count else { continue }
+            let key = Data(bytes: kb, count: n)
+            guard released[key] == nil else { continue }
+            found.append((sqlite3_column_int64(stmt, 0), key, slot, sqlite3_column_text(stmt, 3).map { String(cString: $0) }))
+        }
+        guard !found.isEmpty else { return }
+        found.map { Int32($0.slot) }.sorted().withUnsafeBufferPointer { _ = flat16.readAhead(rows: $0, rowElems: d) }
         flat16.withUnsafeBufferPointer { buf in
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                let n = Int(sqlite3_column_bytes(stmt, 1))
-                guard n > 0, let kb = sqlite3_column_blob(stmt, 1) else { continue }
-                let slot = Int(sqlite3_column_int(stmt, 2))
-                guard slot >= 0, (slot + 1) * d <= buf.count else { continue }
-                let key = Data(bytes: kb, count: n)
-                guard released[key] == nil else { continue }
-                let snippet = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
-                released[key] = (Array(buf[slot * d ..< (slot + 1) * d]), snippet, releasingNames[sqlite3_column_int64(stmt, 0)])
-                releasedOrder.append(key)
-                releasedBytes += d * 2 + (snippet?.utf8.count ?? 0)
+            for f in found where released[f.key] == nil {
+                released[f.key] = (Array(buf[f.slot * d ..< (f.slot + 1) * d]), f.snippet, releasingNames[f.id])
+                releasedOrder.append(f.key)
+                releasedBytes += d * 2 + (f.snippet?.utf8.count ?? 0)
                 if let b = releaseBudget { releaseBudget = max(0, b - d * 2) }
             }
         }

@@ -377,9 +377,15 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         self.modelDir = modelDir
         let config = try OmniConfig(modelDir: modelDir)
         // Parse the BPE tokenizer concurrently with the (synchronous) weight load.
+        let began = CFAbsoluteTimeGetCurrent()
         async let tokenizerTask = AutoTokenizer.from(directory: modelDir)
         let weights = try WeightStore(modelDir: modelDir, loraScale: config.loraScale, keepVision: keepVision, keepAudio: keepAudio)
+        let weightsRead = CFAbsoluteTimeGetCurrent()
         let tokenizer = try await tokenizerTask
+        if omniPerfEnabled {
+            omniPerfLog(String(format: "engine-init weights %.0fms, then %.0fms for the tokenizer", (weightsRead - began) * 1000,
+                               (CFAbsoluteTimeGetCurrent() - weightsRead) * 1000))
+        }
         self.tokenizer = tokenizer
         self.keepVision = keepVision
         self.keepAudio = keepAudio
@@ -402,6 +408,55 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             _ = setComputeUnit(.neuralEngine, cache: env["OMNI_ANE_CACHE"].map { URL(fileURLWithPath: $0) } ?? Self.defaultANECache)
         }
     }
+
+    // MARK: A load begun ahead
+
+    /// What a load is asked for. A load begun ahead is taken only by a load asked for the same.
+    public struct LoadRequest: Equatable, Sendable {
+        public let modelDir: URL
+        public let keepVision: Bool, keepAudio: Bool, validateMedia: Bool
+        public init(modelDir: URL, keepVision: Bool = true, keepAudio: Bool = true, validateMedia: Bool = true) {
+            self.modelDir = modelDir.standardizedFileURL
+            self.keepVision = keepVision; self.keepAudio = keepAudio; self.validateMedia = validateMedia
+        }
+    }
+
+    /// A LOAD NEEDS NOTHING OF THE APP BUT ITS SETTINGS, AND THE APP ASKS FOR IT LATE. The app asks
+    /// from the main actor, which AppKit holds until it has finished launching (~230 ms: the Edit
+    /// menu's Writing Tools library, loaded there), so the weights, the tokenizer and the media
+    /// self-test all began at the 300th millisecond of a launch whose model was made at the 72nd.
+    /// Begun when the app's model is made, the load overlaps that wait.
+    ///
+    /// `request` is asked off the caller's thread (resolving a model directory stats volumes that
+    /// can be slow) and the load is REGISTERED BEFORE THIS RETURNS, so a load asked for at once
+    /// still finds it. The next `loadValidated` takes it, once, when it asks for the same; one
+    /// begun for anything else is waited out and let go before that load starts its own, so two
+    /// engines' weights are never resident for one. Nothing is held past that:
+    /// `discardLoadAhead` drops a load no one came for.
+    public static func loadAhead(_ request: @escaping @Sendable () -> LoadRequest?) {
+        let task = Task.detached(priority: .userInitiated) { () -> Ahead? in
+            guard let r = request(),
+                  let engine = try? await loadFresh(modelDir: r.modelDir, gpuCacheBytes: 0, keepVision: r.keepVision,
+                                                    keepAudio: r.keepAudio, maxAttempts: 4, validateMedia: r.validateMedia)
+            else { return nil }
+            return Ahead(request: r, engine: engine)
+        }
+        aheadLock.withLock { ahead = task }
+    }
+
+    /// Drop a load begun ahead that no load took (no model yet, a launch that stopped short).
+    public static func discardLoadAhead() { _ = takeLoadAhead() }
+
+    private static func takeLoadAhead() -> Task<Ahead?, Never>? {
+        aheadLock.withLock { defer { ahead = nil }; return ahead }
+    }
+
+    private struct Ahead: Sendable { let request: LoadRequest; let engine: OmniEngine }
+    private static let aheadLock = NSLock()
+    nonisolated(unsafe) private static var ahead: Task<Ahead?, Never>?   // under aheadLock
+    nonisolated(unsafe) private static var aheadTaken = 0                 // under aheadLock
+    /// How many loads were answered by a load begun ahead (tests).
+    static var loadsAheadTaken: Int { aheadLock.withLock { aheadTaken } }
 
     /// Beside the models: the compiled Neural Engine programs, rebuilt when their weights change.
     public static var defaultANECache: URL {
@@ -431,10 +486,25 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     /// backs it.
     public static func loadValidated(modelDir: URL, gpuCacheBytes: Int = 0, keepVision: Bool = true, keepAudio: Bool = true,
                                      maxAttempts: Int = 4, validateMedia: Bool = true) async throws -> OmniEngine {
+        // A load begun ahead (loadAhead): this load, when it was begun for the same. Waited out
+        // either way, and gone at the end of this statement when it was begun for anything else.
+        if let early = takeLoadAhead(), let made = await early.value, gpuCacheBytes == 0, maxAttempts == 4,
+           made.request == LoadRequest(modelDir: modelDir, keepVision: keepVision, keepAudio: keepAudio, validateMedia: validateMedia) {
+            aheadLock.withLock { aheadTaken += 1 }
+            return made.engine
+        }
+        return try await loadFresh(modelDir: modelDir, gpuCacheBytes: gpuCacheBytes, keepVision: keepVision, keepAudio: keepAudio,
+                                   maxAttempts: maxAttempts, validateMedia: validateMedia)
+    }
+
+    private static func loadFresh(modelDir: URL, gpuCacheBytes: Int, keepVision: Bool, keepAudio: Bool,
+                                  maxAttempts: Int, validateMedia: Bool) async throws -> OmniEngine {
         var engine = try await OmniEngine(modelDir: modelDir, gpuCacheBytes: gpuCacheBytes, keepVision: keepVision, keepAudio: keepAudio)
         var attempt = 1
         // A headless tool in Neural Engine mode (OMNI_COMPUTE) took the towers there at init.
         let validateMedia = validateMedia && !engine.neuralEngineActive
+        let made = CFAbsoluteTimeGetCurrent()
+        defer { if omniPerfEnabled { omniPerfLog(String(format: "engine-selftest %.0fms attempts=%d", (CFAbsoluteTimeGetCurrent() - made) * 1000, attempt)) } }
         while validateMedia, attempt < maxAttempts && !engine.mediaPathFinite() {
             FileHandle.standardError.write(Data("OmniEngine: media self-test produced NaN on load attempt \(attempt); reloading weights\n".utf8))
             engine = try await OmniEngine(modelDir: modelDir, gpuCacheBytes: gpuCacheBytes, keepVision: keepVision, keepAudio: keepAudio)

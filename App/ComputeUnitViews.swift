@@ -22,7 +22,8 @@ enum ComputeUnitFacts {
         case .loading: doing = "Loading"
         }
         guard let s = b.secondsLeft, b.stage != .loading else { return doing }
-        return doing + " · " + (s < 60 ? "Less than a minute left" : "About \(Int((s / 60).rounded())) min left")
+        let left = TimeLeft.text(s)   // the same words as Storage's estimate
+        return left.isEmpty ? doing : doing + " · " + left + " left"
     }
 }
 

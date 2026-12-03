@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import OmniKit
+import os
 
 /// Shared spacing/radius tokens so paddings and corners stay on a consistent rhythm.
 enum Design {
@@ -293,8 +294,18 @@ enum SpecialFolder {
         url.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
-    /// The system's symbol for this folder, or the generic one.
-    static func symbol(for url: URL) -> String { symbols[key(url)] ?? "folder" }
+    /// The system's symbol for this folder, or the generic one. Read by every sidebar folder row
+    /// on every render, and a row renders at the progress rate while indexing: resolving symlinks
+    /// is an lstat per path component, which on a network share or a sleeping disk is that
+    /// volume's latency, on the main thread. Each path is resolved once.
+    static func symbol(for url: URL) -> String {
+        let path = url.path
+        if let known = symbolByPath.withLock({ $0[path] }) { return known }
+        let symbol = symbols[key(url)] ?? "folder"
+        symbolByPath.withLock { $0[path] = symbol }
+        return symbol
+    }
+    private static let symbolByPath = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
 
     /// The name Finder shows for this folder. iCloud Drive is `com~apple~CloudDocs` on disk, and a
     /// sidebar row, a scope chip or a history row reading that is the file system talking, not

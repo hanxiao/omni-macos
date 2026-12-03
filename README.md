@@ -1,79 +1,216 @@
-<p align="center">
-  <img src="site/omni/assets/omni-mascot.png" alt="Omni" width="180">
-</p>
+<div align="center">
 
-<h1 align="center">Omni</h1>
+<a href="https://hanxiao.io/omni"><img src="site/omni/assets/omni-mascot.png" width="128" alt="Omni"></a>
 
-<p align="center">Search every file on your Mac by meaning. Fully airgapped.</p>
+# Omni
 
-<p align="center">
-  <a href="https://hanxiao.io/omni"><b>Download</b></a>
-  &nbsp;&middot;&nbsp;
-  <a href="https://arxiv.org/abs/2608.05543"><b>Paper</b></a> (NeurIPS 2026 Workshop on On-Device Intelligence)
-</p>
+### Semantic search for every file on a Mac, on device
 
-<p align="center">
-  <a href="https://hanxiao.io/omni/assets/omni-intro.mp4?v=06b4ad11">
-    <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-poster-play.jpg?raw=true&v=285be582" alt="Omni launch film" width="720">
-  </a>
-</p>
+Omni embeds text, code, PDFs, slides, spreadsheets, images, audio and video into the same representation space.<br>
+A query in any language finds files of every kind, and all computation stays on the Mac.
 
-Text, code, PDFs, slides, spreadsheets, images, audio and video in one vector space, so any query
-finds any kind of file. The embedding model is `jina-embeddings-v5-omni`, ported to MLX-Swift and
-running in-process on the GPU. No Python, no server, no cloud.
+[![Release](https://img.shields.io/github/v/release/hanxiao/omni-macos?label=release&color=111111)](https://github.com/hanxiao/omni-macos/releases/latest) ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-111111?logo=apple&logoColor=white) ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-111111) [![License](https://img.shields.io/badge/license-Apache%202.0-111111)](LICENSE) [![arXiv](https://img.shields.io/badge/arXiv-2608.05543-b31b1b)](https://arxiv.org/abs/2608.05543)
 
-## Install
+**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Film](https://hanxiao.io/omni/assets/omni-intro.mp4)** &nbsp;·&nbsp; **[Command line](docs/CLI.md)** &nbsp;·&nbsp; **[Releases](https://github.com/hanxiao/omni-macos/releases)**
 
-Download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or
-[Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications.
+<br>
 
-On first launch Omni downloads its search model (1.8 GB), and optionally the OCR model (4.2 GB)
-for transcribing scans and photos, both from this repository's GitHub releases. After that
-nothing leaves the Mac.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/search-dark.webp">
+  <img src="docs/assets/readme/search-light.webp" width="900" alt="The Omni window: one query answered by a scanned page, papers at their pages, a video, a recording and source files at their lines">
+</picture>
 
-## Usage
+</div>
 
-It browses like Finder, runs on Metal, keeps up as files change, and works with the network
-cable pulled.
+<br>
 
-<p align="center">
-  <img src="docs/assets/appshot.png" alt="Omni searching ~/Downloads for porsche sports car, annotated">
-</p>
+## Installation
 
-## Linked Macs
+Download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
+[Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications. Omni runs
+on Apple silicon with macOS 14 or later.
+
+On first launch Omni downloads the embedding model (1.9 GB) and, optionally, the OCR model (4.5 GB)
+from the releases of this repository. Indexing and search then work with the network off.
+
+## Features
+
+### Cross-modal search
+
+We ported `jina-embeddings-v5-omni-nano` to MLX-Swift and run it in-process on the GPU. A query
+written in natural language ranks files of every kind in one list, and the list updates while the
+query is typed. The index follows the file system: additions, edits, renames and deletions are
+indexed as they happen.
+
+| Kind | Formats |
+| --- | --- |
+| Text and code | Markdown, plain text, LaTeX, JSON, YAML, HTML, CSV, TSV, source files |
+| Documents | PDF, RTF, DOC, DOCX, ODT, Pages, Keynote |
+| Slides and spreadsheets | PPTX, XLSX, Numbers |
+| Images | PNG, JPEG, HEIC, WebP, GIF, TIFF, BMP |
+| Audio | MP3, WAV, M4A, AAC, FLAC, OGG, AIFF, CAF |
+| Video | MP4, MOV, M4V, MKV, WebM, AVI, MPEG |
+
+Sources are folders and the Apple Photos library, as a whole or by album.
+
+### Passages
+
+A text result reports the page or the line of the passage that matched the query and shows the
+passage under the file name. Opening the result opens the document at that passage: a PDF opens in
+Preview at the page with the phrase highlighted, a source file opens in the editor at the line, and
+a recording opens in QuickTime Player at the matched segment.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/passages-dark.webp">
+  <img src="docs/assets/readme/passages-light.webp" alt="A paper opened to its passages, each with its page, above source files at their lines">
+</picture>
+
+### Search by file
+
+A file dropped on the search field becomes the query. An image retrieves similar pictures, video
+frames and scanned pages, and a document retrieves related text. Find Similar in the context menu
+of a result starts the same search from an indexed file. Copies of one file are grouped into a
+single result.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/similar-dark.webp">
+  <img src="docs/assets/readme/similar-light.webp" alt="Find Similar on a painting: the nearest pictures in a grid, each with its score and tags">
+</picture>
+
+### Filters
+
+Qualifiers typed into the search field become tokens that narrow the result list. A leading minus
+negates a qualifier, as in `-type:audio`.
+
+| Qualifier | Example | Scope |
+| --- | --- | --- |
+| `type:` | `type:image,video` | File kinds |
+| `ext:` | `ext:pdf` | File extension |
+| `in:` | `in:Documents/Taxes` | Folder, by sidebar name or by path |
+| `filename:` | `filename:invoice` | Words in the file name |
+| `date:` `after:` | `date:month` `after:7d` | Modification date |
+| `tag:` | `tag:beach` | Image tags generated at index time |
+| `score:` | `score:50%` | Relevance floor |
+| `sort:` | `sort:date` | Order by relevance, name or date |
+
+### Slides and spreadsheets
+
+A PowerPoint presentation is indexed one slide at a time, by the text on the slide and by a
+rendered picture of it. A workbook is indexed by row ranges that keep the header row. A result points to a location
+such as `Slide 3` or `Guests A12:E21`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/office-dark.webp">
+  <img src="docs/assets/readme/office-light.webp" alt="A workbook at the cell range that matched, above a slide of a deck and two Numbers sheets">
+</picture>
+
+### OCR
+
+The OCR workspace transcribes scanned PDFs and images to Markdown with `jina-ocr-v1`, which also
+runs in-process. It shows the page, the Markdown source and the rendered result side by side, and
+the transcript is saved or copied as Markdown. A scanned PDF in an indexed folder is embedded page
+by page as images, so a description of a page finds it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/ocr-dark.webp">
+  <img src="docs/assets/readme/ocr-light.webp" alt="The OCR workspace: a scanned page, its Markdown transcript and the rendered result">
+</picture>
+
+### Folder map
+
+File > Visualize projects the embeddings of the files in a folder to two dimensions with UMAP or
+PCA and draws each file as a point colored by kind. Related files form clusters across kinds.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/map-dark.webp">
+  <img src="docs/assets/readme/map-light.webp" alt="A UMAP projection of a folder, one point per file, colored by kind">
+</picture>
+
+### Screenshots and clipboard history
+
+Both sources are opt-in. With screenshots enabled, Omni records the desktop while the Mac is in use
+and stores the shots as HEVC video. A timeline replays a day, and a search finds a moment by what
+was on screen. With clipboard history enabled, copied text and images are stored as files and
+indexed. Both keep 30 days by default.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/timeline-dark.webp">
+  <img src="docs/assets/readme/timeline-light.webp" alt="The screenshot timeline of one day, with the shot under the playhead">
+</picture>
+
+### Linked Macs
+
+File > Link a Mac pairs two Macs running Omni with a six-digit code. A search on one Mac then also
+runs on the linked Mac, on its index and its hardware, and the files it returns open locally. Macs
+discover each other on the local network or connect by address over a VPN. The link uses TLS 1.3
+with keys pinned at pairing.
 
 <p align="center">
   <a href="https://hanxiao.io/omni/assets/omni-linked-macs.mp4?v=a687c4ea">
-    <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-linked-poster-play.jpg?raw=true&v=d028fd33" alt="Linked Macs: federated search across your Macs" width="720">
+    <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-linked-poster-play.jpg?raw=true&v=d028fd33" alt="Film: federated search across linked Macs" width="720">
   </a>
 </p>
 
-File > Link a Mac links another Mac running Omni: open it on both, pick the Mac, and type the
-six-digit code one shows into the other. From then on a search here also searches there, on that
-Mac's index and GPU, and its files open here as if they were in a folder. No server is involved:
-Macs find each other on the local network, or by address over a VPN, and the link is TLS 1.3 with
-keys pinned at pairing. A Mac that is off or asleep is simply left out of the results.
+### Neural Engine (ANE)
 
-## Serving
+Settings > Performance > Use the Neural Engine (ANE) moves embedding to the Neural Engine and the
+index scan to the CPU, which leaves the GPU to other applications.
 
-Settings > Serving exposes an HTTP API on `127.0.0.1:51234` with an MCP endpoint at `/mcp`.
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/performance-dark.webp">
+  <img src="docs/assets/readme/performance-light.webp" width="400" alt="Settings, Performance, with the Neural Engine (ANE) switch">
+</picture>
+</p>
 
-```bash
-curl -sX POST localhost:51234/v1/search -d '{"query": "invoice from march"}'
-curl -sX POST localhost:51234/v1/sources/add -d '{"path": "~/Projects"}'
+## Agents
+
+Omni serves the index to agents through one set of tools with three transports: the `omni` command
+line, MCP and HTTP.
+
+```sh
+omni search "invoice from february" --top-k 5                       # command line
+claude mcp add --transport http omni http://127.0.0.1:51234/mcp     # MCP
+curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february", "top_k": 5}'   # HTTP
 ```
+
+The `omni` command ships inside the app and reaches it over a private socket, so it needs no
+token. Settings > Serving links it into `/usr/local/bin`, enables the HTTP API on
+`127.0.0.1:51234` with the MCP endpoint at `/mcp`, and shows the SKILL.md that `omni skill` prints
+for agents.
+
+| Tool | Function |
+| --- | --- |
+| `search` | Ranks indexed files by meaning, with filters, paging and one sheet of the picture results |
+| `search_inline` | Ranks passages within given files or folders |
+| `read_file` | Reads an indexed file by page, line or offset, and returns an image as a picture |
+| `file_status` | Reports whether files are indexed and current |
+| `ocr` | Transcribes a scanned PDF or an image to Markdown |
+| `tag_image` | Returns descriptive tags for images |
+| `list_sources` `add_source` `pause_source` `remove_source` | Manage the indexed folders and Photos albums |
+| `get_linked_file` | Copies a file from a linked Mac |
+
+The HTTP API adds embedding endpoints in the OpenAI, Jina, Cohere and Gemini request formats and
+OCR at `/v1/ocr` and `/v1/chat/completions`. Shortcuts, Siri and the Services menu provide Search
+Files by Meaning, Search in Omni and Find Similar in Omni.
+
+## Privacy
+
+Embedding, OCR, indexing and search run on the Mac, and the index is stored in
+`~/Library/Application Support/Omni`. Network access is used for the model download, the update
+check and Linked Macs.
 
 ## Build
 
 ```bash
 brew install xcodegen
-export OMNI_TEAM_ID=XXXXXXXXXX   # your Apple Team ID; a free account works for local builds
-./Scripts/build-app.sh           # not a bare xcodebuild: see the script's header
+export OMNI_TEAM_ID=XXXXXXXXXX   # Apple Team ID; a free account works for local builds
+./Scripts/build-app.sh           # see the script header for the reason a bare xcodebuild fails
 ```
 
-Needs Xcode 26 with the Metal Toolchain. The app downloads its models itself; `OMNI_MODEL_DIR`
-points it at a local copy instead. `make test` runs the suite, including numeric parity with Python reference
-fixtures.
+The build needs Xcode 26 with the Metal Toolchain. The app downloads its models, and
+`OMNI_MODEL_DIR` points it at a local copy. `make test` runs the suite, including numeric parity
+with Python reference fixtures.
 
 ## Citation
 

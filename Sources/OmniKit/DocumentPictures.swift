@@ -132,6 +132,10 @@ public enum DocumentPictures {
         return places.first { fm.isExecutableFile(atPath: $0.path) }
     }()
 
+    /// Whether there is a helper to draw with. Without one a deck is indexed by its words alone and
+    /// a Numbers document not at all, which a tool that measures the index must not do silently.
+    public static var helperIsThere: Bool { helper != nil }
+
     /// Each drawing is a Quick Look conversion and a WebKit process: two at a time at most, however
     /// wide the decode stage runs.
     private static let gate = DispatchSemaphore(value: 2)

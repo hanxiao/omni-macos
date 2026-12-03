@@ -129,6 +129,24 @@ final class OfficeDocumentTests: XCTestCase {
             .appendingPathComponent("Tools/eval/office", isDirectory: true)
     }
 
+    /// A sheet longer than the cap is read by its rows from the top, each call going on at the row
+    /// after the last: read as a page it was cut at the cap and the rest of its rows skipped.
+    func testALongSheetIsReadByRowsToItsEnd() throws {
+        let path = office.appendingPathComponent("inventory.xlsx").path
+        var from: Int? = nil, seen: [Int] = [], calls = 0
+        repeat {
+            guard case .text(let s) = TextSlice.read(path: path, page: 1, line: from, maxChars: 4000) else { return XCTFail("no slice") }
+            XCTAssertEqual(s.unit, "row"); XCTAssertEqual(s.page, 1); XCTAssertNil(s.cut)
+            XCTAssertLessThanOrEqual(s.text.count, 4000)
+            seen.append(contentsOf: s.start ... s.end)
+            from = s.next
+            calls += 1
+        } while from != nil && calls < 100
+        XCTAssertEqual(seen, Array(1 ... 701), "every row once, in order")
+        guard case .unreadable(let why) = TextSlice.read(path: path, page: 9, maxChars: 4000) else { return XCTFail("sheet 9 was read") }
+        XCTAssertTrue(why.contains("past the end"), why)
+    }
+
     /// read_file from a row of a sheet, as a hit names it: under the sheet's name and header, on to
     /// the next row the next call starts at.
     func testReadFileReadsASheetFromARow() throws {
@@ -251,5 +269,80 @@ final class OfficeDocumentTests: XCTestCase {
         let after = try XCTUnwrap(store.storedChunks(path: deck.path)).filter { $0.kind == FileKind.scan.rawValue }
         XCTAssertEqual(after.map(\.chunkKey).sorted(), before.map(\.chunkKey).sorted())
         XCTAssertEqual(after.count, 4)
+    }
+
+    /// A document's picture rows have no words to recover, and are not read to learn it: a hit on
+    /// a Numbers sheet's picture drew the whole document again (the helper, ~600 ms of a served
+    /// search) to find no piece under the picture's key. And a served search does not wait for
+    /// that drawing for a text row either: the document is read behind it, once, and the next
+    /// request has the passage; one `read_file` holds is read at once.
+    func testPassagesNeverDrawADocumentForAServedSearch() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("office-passages-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let real = URL(fileURLWithPath: String(cString: realpath(root.path, nil)), isDirectory: true)
+        for f in ["messeauftritt.pptx", "bike.numbers"] {
+            try FileManager.default.copyItem(at: office.appendingPathComponent(f), to: real.appendingPathComponent(f))
+        }
+        let store = try store()
+        let embedder = EnrichmentTests.Fake()
+        let indexer = Indexer(store: store, embedder: embedder)
+        let done = expectation(description: "pass")
+        indexer.index(roots: [real], settings: IndexSettings()) { p in if p.done { done.fulfill() } }
+        wait(for: [done], timeout: 300)
+
+        // Each row's anchor says what the row is.
+        let deck = real.appendingPathComponent("messeauftritt.pptx").path, sheets = real.appendingPathComponent("bike.numbers").path
+        let anchors = store.chunkAnchors(paths: [deck, sheets])
+        let deckRows = try XCTUnwrap(store.storedChunks(path: deck)), sheetRows = try XCTUnwrap(store.storedChunks(path: sheets))
+        for (path, rows) in [(deck, deckRows), (sheets, sheetRows)] {
+            for r in rows { XCTAssertEqual(anchors[path]?[r.chunkIndex]?.kind, r.kind, "\(path) row \(r.chunkIndex)") }
+        }
+        let deckPictures = deckRows.filter { $0.kind == FileKind.scan.rawValue }
+        XCTAssertEqual(deckPictures.count, 4)
+        // A picture's anchor recovers nothing, and reads nothing: every piece of the deck came back for it.
+        let picture = try XCTUnwrap(anchors[deck]?[deckPictures[0].chunkIndex])
+        XCTAssertFalse(picture.isText)
+        XCTAssertTrue(indexer.recoverChunkTexts(path: deck, anchors: [picture], settings: IndexSettings()).isEmpty)
+        let words = try XCTUnwrap(deckRows.first { $0.kind == FileKind.text.rawValue })
+        let wordsAnchor = try XCTUnwrap(anchors[deck]?[words.chunkIndex])
+        XCTAssertNotNil(indexer.recoverChunkTexts(path: deck, anchors: [wordsAnchor], settings: IndexSettings())[wordsAnchor.key],
+                        "a text row's words are still recovered")
+
+        let query = [Float](repeating: 0, count: embedder.dim)
+        // A row a request: the budget always covers a request's first result, whatever its length.
+        func passages(_ recovery: PassageRecovery, _ rows: [IndexedChunk], later: Bool) -> [Passage?] {
+            rows.map { row in
+                recovery.passages([(path: sheets, chunk: row.chunkIndex, locator: row.locator)], query: query, width: 4000,
+                                  budgetMs: PassageRecovery.servedBudgetMs, shed: true, drawnLater: later) { $0.map { _ in query } }[0]
+            }
+        }
+        let sheetPictures = sheetRows.filter { $0.kind == FileKind.scan.rawValue }, sheetWords = sheetRows.filter { $0.kind == FileKind.text.rawValue }
+        XCTAssertFalse(sheetWords.isEmpty)
+        let recovery = PassageRecovery(indexer: indexer, store: store, settings: IndexSettings())
+        // Its pictures: no passage, and nothing read now or put off.
+        if !sheetPictures.isEmpty {
+            XCTAssertTrue(passages(recovery, sheetPictures, later: true).allSatisfy { $0 == nil })
+            XCTAssertEqual(recovery.laterReadsForTest(), 0)
+            XCTAssertFalse(TextSlice.holds(URL(fileURLWithPath: sheets)), "the document was not drawn for its pictures")
+        }
+        // Its words, served: the stored snippet this time, the document read once behind the request.
+        XCTAssertTrue(passages(recovery, sheetWords, later: true).allSatisfy { $0 == nil })
+        _ = passages(recovery, sheetWords, later: true)
+        XCTAssertEqual(recovery.laterReadsForTest(), 1, "a second request while the first reading runs starts no second one")
+        let found = passages(recovery, sheetWords, later: true)
+        XCTAssertTrue(found.allSatisfy { $0 != nil }, "the next request has every passage")
+        XCTAssertTrue(found.contains { $0?.text.contains("tubeless tyres fitted") == true })
+        XCTAssertEqual(recovery.laterReadsForTest(), 1)
+        // Held by the last reads now (as after a `read_file`): another recovery reads it at once.
+        XCTAssertTrue(TextSlice.holds(URL(fileURLWithPath: sheets)))
+        let second = PassageRecovery(indexer: indexer, store: store, settings: IndexSettings())
+        XCTAssertTrue(passages(second, sheetWords, later: true).allSatisfy { $0 != nil })
+        XCTAssertEqual(second.laterReadsForTest(), 0)
+        // And a caller that waits (`search_inline`, the window) reads a document nobody holds at once.
+        TextSlice.recentReads.forget(sheets)
+        let third = PassageRecovery(indexer: indexer, store: store, settings: IndexSettings())
+        XCTAssertTrue(passages(third, sheetWords, later: false).allSatisfy { $0 != nil })
+        XCTAssertEqual(third.laterReadsForTest(), 0)
     }
 }

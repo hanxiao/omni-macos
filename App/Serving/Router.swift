@@ -45,7 +45,9 @@ struct Router: Sendable {
         // MCP: JSON-RPC over streamable HTTP. Auth-gated like everything else (loopback scope
         // never requires a token; LAN scope always does, sent as a normal Authorization header).
         if route == "/mcp" {
-            return await MCPAdapter.handle(req, backend, appVersion: appVersion, sources: sources, surface: mcpSurface)
+            // In the local scope every caller is on this Mac, and on the command line's socket.
+            return await MCPAdapter.handle(req, backend, appVersion: appVersion, sources: sources, surface: mcpSurface,
+                                           onThisMac: loopbackOnly || mcpSurface == .cli)
         }
 
         // What Omni indexes (folders + Photos sources), and the four things the sidebar can do to it.

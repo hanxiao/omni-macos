@@ -55,8 +55,7 @@ struct LinkSheet: View {
         List(link.available, selection: $picked) { mac in
             Label(mac.name, systemImage: "desktopcomputer").tag(mac.id)
         }
-        .listStyle(.bordered)
-        .alternatingRowBackgrounds()
+        .modifier(NearbyListFrame(empty: link.available.isEmpty))
         .frame(height: 132)
         .overlay {
             if link.available.isEmpty {
@@ -362,7 +361,7 @@ struct RemoteBrowser: View {
             .listRowInsets(EdgeInsets())
         }
         .environment(\.defaultMinListRowHeight, BrowserMetrics.rowHeight)
-        .modifier(SoftTopScrollEdge())
+        .modifier(SoftTopScrollEdge(underHeader: true))
         .alternatingRowBackgrounds()
         .listStyle(.inset)
     }
@@ -440,6 +439,7 @@ struct LinkedScopeChip: View {
             Spacer(minLength: 8)
             Button { model.leaveLinkedScope() } label: { Image(systemName: "xmark.circle.fill") }
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Search Everywhere")
+                .accessibilityLabel("Search Everywhere")
         }
         .font(.callout)
         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -460,7 +460,7 @@ struct RemoteFetchStatus: View {
             }
             .font(.callout)
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(.regularMaterial, in: Capsule())
+            .glassChip(interactive: true).chipShadow()
             .padding(.bottom, 14)
             .task(id: path) {
                 // From nothing: the bar kept the last fetch's fraction until this one's first slice.
@@ -485,6 +485,24 @@ enum LinkedMacIcon {
         case .connecting: return "Connecting\u{2026}"
         case .offline: return "Offline"
         case .unlinked: return "Unlinked on \(p.name)"
+        }
+    }
+}
+
+/// The list of Macs nearby. Tahoe's sheet is rounded and so is everything in it, and the system's
+/// bordered list is a square box with a hard rule: there the list is drawn inset in a rounded
+/// frame, at the code boxes' radius, and striped only once it has rows (the inset list's stripes
+/// are rounded bars, and two of them sat under the line that says where to look). Before Tahoe it
+/// is the bordered, striped list the system draws.
+private struct NearbyListFrame: ViewModifier {
+    let empty: Bool
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            content.listStyle(.inset).alternatingRowBackgrounds(empty ? .disabled : .enabled)
+                .clipShape(shape).overlay { shape.strokeBorder(.separator) }
+        } else {
+            content.listStyle(.bordered).alternatingRowBackgrounds()
         }
     }
 }

@@ -29,6 +29,10 @@ final class HistorySaver: @unchecked Sendable {
     private let queue = DispatchQueue(label: "omni.history.save", qos: .utility)
     private let lock = NSLock()
     private var pending: (items: [HistoryItem], file: URL)?   // guarded by lock
+    private var lastWrite: TimeInterval = 0                    // guarded by lock
+
+    /// What the last save cost, encode and write: 30 ms at 10,000 searches, 289 ms at 100,000.
+    var lastWriteSeconds: TimeInterval { lock.withLock { lastWrite } }
 
     func save(_ items: [HistoryItem], to file: URL) {
         lock.lock()
@@ -46,9 +50,12 @@ final class HistorySaver: @unchecked Sendable {
         let job = pending
         pending = nil
         lock.unlock()
+        let start = Date()
         guard let job, let data = try? JSONEncoder().encode(job.items) else { return }
         try? FileManager.default.createDirectory(at: job.file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: job.file, options: .atomic)
+        let took = -start.timeIntervalSinceNow
+        lock.withLock { lastWrite = took }
     }
 }
 
@@ -2311,9 +2318,39 @@ final class AppModel {
         }
     }
     var activeSheet: SheetRoute?
-    /// Settings opt-in for uploading profiling results (mirrors ProfilingService's persisted flag).
-    var shareProfilingResults: Bool = UserDefaults.standard.bool(forKey: "omni.profiling.uploadEnabled") {
-        didSet { ProfilingService.setShareEnabled(shareProfilingResults) }
+    /// Whether a finished benchmark's results are sent to hanxiao.io/omni. OFF UNTIL TURNED ON
+    /// (Han, 2026-12-02: opt-in, never opt-out): the switch in the Benchmark section is the only
+    /// thing that sets it, and nothing asks.
+    var shareProfilingResults: Bool = ProfilingService.uploadsEnabled {
+        didSet { if shareProfilingResults != oldValue { ProfilingService.setShareEnabled(shareProfilingResults) } }
+    }
+
+    // MARK: - Developer mode (About Omni: five clicks on the logo)
+
+    /// What Settings shows only to someone who went looking: the Benchmark section of the
+    /// Performance pane (Han, 2026-12-02). Off on every install. Five clicks in a row on the About
+    /// window's logo turn it on, five more turn it off, and the About window says which.
+    var developerMode: Bool = UserDefaults.standard.bool(forKey: AppModel.developerModeKey) {
+        didSet { if developerMode != oldValue { OmniPrefs.set(developerMode, forKey: Self.developerModeKey) } }
+    }
+    static let developerModeKey = "omni.developerMode"
+    /// Clicks on the logo that count as one row: how many, and how far apart at most.
+    static let developerModeClicks = 5
+    static let developerModeClickGap: TimeInterval = 1.5
+    @ObservationIgnored private var logoClicks = 0
+    @ObservationIgnored private var lastLogoClick = Date.distantPast
+
+    /// A click on the About window's logo. The fifth of a row (each within `developerModeClickGap`
+    /// of the one before) switches the mode; a pause starts the count again.
+    func logoClicked(at now: Date = Date()) {
+        logoClicks = now.timeIntervalSince(lastLogoClick) <= Self.developerModeClickGap ? logoClicks + 1 : 1
+        lastLogoClick = now
+        guard logoClicks >= Self.developerModeClicks else { return }
+        logoClicks = 0
+        lastLogoClick = .distantPast
+        developerMode.toggle()
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .default)
+        omniPerfLog("developer mode \(developerMode ? "on" : "off")")
     }
     /// Past searches shown in the sidebar: bookmarks, and recents for as long as Settings > History
     /// keeps them, with NO COUNT CAP (Han, 2026-10-25). NEWEST FIRST by `lastUsed`, always: every
@@ -3314,6 +3351,14 @@ final class AppModel {
         if retain > 0 { historyRetentionDays = retain } else { pruneHistory(); persistHistory() }
         if let raw = UserDefaults.standard.string(forKey: "omni.viewMode"), let m = ResultViewMode(rawValue: raw) { viewMode = m }
         omniPerfLog("launch model-init done")
+        // The model's load, begun now: bootstrap is asked for here but runs once AppKit has finished
+        // launching, ~230 ms on, and takes this load when it asks for the same (OmniEngine.loadAhead).
+        if !UserDefaults.standard.bool(forKey: "omni.forceOnboarding") {
+            let towers = enabledKindTowers, validate = computeUnit != .neuralEngine
+            OmniEngine.loadAhead {
+                Self.resolvedModelDir().map { .init(modelDir: $0, keepVision: towers.vision, keepAudio: towers.audio, validateMedia: validate) }
+            }
+        }
         Task { await bootstrap() }
         if Self.testArgument("bootstrapTwice") != nil { Task { await bootstrap() } }   // a Settings switch during the load
         PerfScript.runIfRequested(self)
@@ -3602,11 +3647,17 @@ final class AppModel {
     /// Coalesce the prune+persist behind a burst of served searches. ARM-ONCE, not a debounce: a
     /// sustained stream of requests would push a reset-on-each-call deadline out for ever, which is
     /// the same trap the coverage stamp fell into.
+    ///
+    /// PACED BY WHAT A SAVE COSTS. Every save writes the whole history, which has no count cap, so
+    /// a fixed 2 s under a steady stream of agents' searches is the whole file every 2 s: 28 MB
+    /// each time at 100,000 searches. The wait is 20 times the last save (the folder browser's
+    /// rule for a listing it follows), never under 2 s nor over a minute; a quit saves at once.
     private func scheduleServedHistoryFlush() {
         guard !servedFlushScheduled else { return }
         servedFlushScheduled = true
+        let wait = min(60, max(2, 20 * Self.historySaver.lastWriteSeconds))
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard let self else { return }
             self.servedFlushScheduled = false
             self.pruneHistory()
@@ -5907,6 +5958,7 @@ final class AppModel {
         bootstrapRunning = true
         defer {
             bootstrapRunning = false
+            OmniEngine.discardLoadAhead()   // taken by the load, or no load came for it
             if bootstrapAgain { bootstrapAgain = false; Task { await self.bootstrap() } }
         }
         omniPerfLog("launch bootstrap")
@@ -6143,7 +6195,10 @@ final class AppModel {
             //
             // WHERE THE TIME ACTUALLY GOES, measured on this box (omni-verify warmbench, 4.5M rows):
             // the Metal compile is 4 ms - the kernels ship precompiled in default.metallib, so all a
-            // process does is build pipeline states. The base fold is 621 ms with the bf16 sidecar
+            // process does is build pipeline states. (On a Mac whose Metal cache has seen them. MLX
+            // builds its indexing, sort and elementwise kernels from source at first use, and with
+            // that cache empty the scan's cost 0.6 s: VectorStore.warmScan.)
+            // The base fold is 621 ms with the bf16 sidecar
             // cold and 17 ms once the OS page cache holds it, i.e. it is 6.9 GB of file-backed pages
             // being faulted in, not GPU work. That is why it is per-launch and why it hurts a small
             // Mac: 6.9 GB does not stay cached next to a 1.9 GB model on 8-16 GB, so the fault is
@@ -6159,7 +6214,10 @@ final class AppModel {
                 // kernels are not warmed for a GPU it does not use.
                 if !OmniCompute.offGPU { engine.warmText() }
                 omniPerfLog("launch warm-text")
-                _ = store.search([Float](repeating: 0, count: engine.dim), topK: 10, markActive: false)
+                // An index with nothing in it yet has nothing to warm on: the store then makes this
+                // search behind its first rows, so a new index's first search is not the one that
+                // builds the scan's kernels.
+                if !store.warmScan() { store.warmScanOnFirstRows() }
                 omniPerfLog("launch warm-search")
                 // Filename channel: derived from paths already in the store, so it needs no
                 // re-index. Built here, off the main actor and off the store's serial queue, and
@@ -6667,15 +6725,20 @@ final class AppModel {
         let candidates = roots.filter { (folderFileCounts[$0.path] ?? 0) == 0 }.map(\.path)
         guard !candidates.isEmpty || !deniedRoots.isEmpty else { return }
         Task.detached(priority: .utility) {
-            var denied: Set<String> = []
-            for path in candidates {
-                do { _ = try FileManager.default.contentsOfDirectory(atPath: path) }
-                catch let e as NSError where e.domain == NSCocoaErrorDomain && e.code == 257 { denied.insert(path) }
-                catch {}
-            }
+            let denied = Set(candidates.filter(Self.isDeniedFolder))
             // Guarded: this runs on every stats tick, and the sidebar reads it.
             await MainActor.run { if self.deniedRoots != denied { self.deniedRoots = denied } }
         }
+    }
+    /// Whether macOS refuses to list this folder: its open, or its first read, fails with EPERM or
+    /// EACCES (what Foundation reports as NSFileReadNoPermissionError). One buffer of entries at
+    /// most and never the whole listing, which `contentsOfDirectory` read every 1.5 s for each
+    /// root with no file indexed yet, a large folder on a network share among them.
+    private nonisolated static func isDeniedFolder(_ path: String) -> Bool {
+        guard let dir = opendir(path) else { return errno == EPERM || errno == EACCES }
+        defer { closedir(dir) }
+        errno = 0
+        return readdir(dir) == nil && (errno == EPERM || errno == EACCES)
     }
 
     /// AN EMPTY STORED LIST IS A DECISION, NOT AN ABSENCE. This tested `!stored.isEmpty`, so a
@@ -6826,8 +6889,26 @@ final class AppModel {
     /// search asks every linked Mac, and those answers are read from the link's own thread-safe state
     /// (LinkServed), so a served search never waits for the main thread.
     private func makeSourcesControl() -> SourcesControl {
-        let fetch: @Sendable () async -> SourcesSnapshot = { await MainActor.run { AppModel.shared?.sourcesSnapshot() ?? .empty } }
-        let recent = RecentValue(fetch)
+        // The app's state from the main actor, and the Photos albums that could still be added from
+        // the served queue. Listing them asks Photos for every album's count (30 ms measured on one
+        // library), and `list_sources` did that ON THE MAIN THREAD: each call held the window for
+        // as long. PhotoKit's fetches need no main thread.
+        let fetch: @Sendable () async -> SourcesSnapshot = {
+            let state = await MainActor.run { AppModel.shared.map { ($0.sourcesSnapshot(), Set($0.photoSources.map(\.id))) } }
+            guard let state else { return .empty }
+            var snap = state.0
+            let added = state.1
+            if snap.photosAuthorized {
+                snap.albums = await ServedWork.run {
+                    PhotoLibrary.albums().filter { !added.contains($0.id) }
+                        .map { ServedAlbum(id: $0.id, title: $0.title, count: $0.count, smart: $0.isSmart) }
+                }
+            }
+            return snap
+        }
+        // What a search and file_status read, at most a second old: the sources and the index's
+        // state. No search reads the albums.
+        let recent = RecentValue<SourcesSnapshot> { await MainActor.run { AppModel.shared?.sourcesSnapshot() ?? .empty } }
         let linked = link.served
         return SourcesControl(
             snapshot: fetch,
@@ -6843,6 +6924,8 @@ final class AppModel {
         )
     }
 
+    /// The sources and the index's state. The Photos albums that could be added are not app state:
+    /// `list_sources` and the sources routes fill them in off the main actor (makeSourcesControl).
     private func sourcesSnapshot() -> SourcesSnapshot {
         // Named apart from `progress` itself - a local function shadowing the property made the
         // property unreachable from inside it.
@@ -6868,16 +6951,8 @@ final class AppModel {
                                 indexedFiles: folderFileCounts[src.key] ?? 0,
                                 done: p.done, total: p.total)
         }
-        // Albums the caller has NOT added. Reading them walks the library, so it is skipped
-        // entirely when access was never granted (which is also the honest answer: none).
-        let authorized = PhotoLibrary.isAuthorized
-        let albums: [ServedAlbum] = authorized
-            ? PhotoLibrary.albums()
-                .filter { a in !photoSources.contains { $0.id == a.id } }
-                .map { ServedAlbum(id: $0.id, title: $0.title, count: $0.count, smart: $0.isSmart) }
-            : []
-        var snap = SourcesSnapshot(sources: folders + photos, albums: albums,
-                                   photosAuthorized: authorized,
+        var snap = SourcesSnapshot(sources: folders + photos, albums: [],
+                                   photosAuthorized: PhotoLibrary.isAuthorized,
                                    indexing: isIndexing || !activeRoots.isEmpty)
         // Paused with no stand-down to lift it: File > Resume Indexing is what continues it.
         snap.paused = userPaused || (indexState == .paused && !indexStandingDown)
@@ -7354,9 +7429,15 @@ final class AppModel {
         // must stand. index() clearing it erased those.
         indexer.resetCancelled()
         Task.detached(priority: .utility) {
-            var statsClock = 0.0
+            var progressClock = 0.0, statsClock = 0.0
             indexer.index(roots: batch, photos: photoBatch, settings: settings, force: false, cancelClearedByCaller: true) { p in
                 let now = CFAbsoluteTimeGetCurrent()
+                // PUBLISHED AT MOST ~12 TIMES A SECOND, as the full pass publishes (startIndexing).
+                // onProgress fires every ten scanned files, and this pass posted a main-actor task
+                // for each one: over a folder of unchanged files that is thousands a second, each
+                // writing observed state.
+                guard p.done || now - progressClock >= 0.08 else { return }
+                progressClock = now
                 // Time-gate the stats refresh (was every 24 scanned files = dozens of full-store scans/sec
                 // on a fast crawl of a large index), matching the main pass's 1.5s cadence.
                 let doStats = p.done || now - statsClock >= 1.5
@@ -9761,6 +9842,8 @@ extension AppModel {
             "lastHistoryRunQuery": lastHistoryRunQuery ?? "",
             "fitting": folderProjectionFitting,
             "paperPhase": paperPhase,
+            "developerMode": developerMode,
+            "shareResults": shareProfilingResults,
             "owed": store?.owedRemovals ?? [],
             "roots": roots.map(\.path),
             "recentsSig": recentsScope?.sig ?? "",

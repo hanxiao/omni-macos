@@ -171,6 +171,13 @@ public enum BenchCases {
         }
         _ = store.search(PaperVectors.query(0, dim: layout.dim), filter: SearchFilter(), topK: 10)
         store.advanceCoverageToCompletion()
+        // AND REPACKED, HERE. Coverage's completion owes one repack, which the store spends by
+        // itself five seconds later (finishIfCoverageCompleteLocked). On this store that timer
+        // raced the write: it fired inside a slow one, leaving the rows written after it unpacked
+        // (2,026 MB at a million rows), and after the close of a fast one, leaving them all
+        // (2,762 MB), and every case on the store measured whichever it got - bulk deletes 33%
+        // slower on the second, with the same engine. Packed whole, both are 1,950 MB.
+        _ = store.compact(minFreeRatio: 0)
         PaperCasesLiveSupport.stampScanTier(store, into: &out)
         store.close()
         let settleSeconds = -t1.timeIntervalSinceNow

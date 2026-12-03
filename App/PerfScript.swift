@@ -13,9 +13,9 @@ import os
 ///
 /// Steps: `browse:<folder>`, `view:list|grid`, `sidebar` (toggle), `search:<text>`, `clear`,
 /// `wait:<seconds>`, `intent:<text>` (the Shortcuts search action's own search, logged). For recording the intro video: `type:<text>` (a key at a time, searching at
-/// each word), `similar:<path>`, `select:<result index>`, `map:<folder>`, `frame:<w>x<h>`
+/// each word), `similar:<path>`, `select:<result index>`, `map:<folder>`, `frame:<w>x<h>[@clear]`
 /// (window size, centered), `front`, `appearance:light|dark`, `ocrview:raw|rendered|split|triple`, `ocrpage:<n>`, `history:<n>`, `sort:<order>`,
-/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `ocrrun:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
+/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `about`, `logoclick:<n>[:<ms apart>]`, `shotwin:<main|settings|about>|<path>[|noshadow]`, `ocrrun:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
 /// CPU is read, so what it set in motion is counted too. `repeat:<n>` before a step repeats it.
 @MainActor
 enum PerfScript {
@@ -23,8 +23,10 @@ enum PerfScript {
         guard let script = ProcessInfo.processInfo.environment["OMNI_PERF_SCRIPT"], !script.isEmpty else { return }
         let settle = Double(ProcessInfo.processInfo.environment["OMNI_PERF_SCRIPT_SETTLE"] ?? "") ?? 2
         Task { @MainActor in
-            // Let the launch finish and the warm-up land.
-            while model.phase != .ready { try? await Task.sleep(for: .milliseconds(200)) }
+            // Let the launch finish and the warm-up land. OMNI_PERF_SCRIPT_PHASE=any: whatever the
+            // phase, for the screens that come before a model (the welcome screen is never ready).
+            let anyPhase = ProcessInfo.processInfo.environment["OMNI_PERF_SCRIPT_PHASE"] == "any"
+            while model.phase != .ready, !anyPhase { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .seconds(4))
             _ = UIProbe.takeTotals()   // launch's renders are not the first step's
             var times = 1
@@ -73,7 +75,11 @@ enum PerfScript {
             }
             for step in text.split(separator: "\n").map(String.init) {
                 omniPerfLog("listen \(n) \(step)")
-                if step.hasPrefix("wait:") { try? await Task.sleep(for: .seconds(Double(step.dropFirst(5)) ?? 0)) } else { perform(step, model) }
+                // The OCR workspace's steps too (`ocropen`, `ocrleave`, `ocrwait`): they were the
+                // scripted run's alone, and a harness that sent one read "unknown step".
+                if step.hasPrefix("wait:") { try? await Task.sleep(for: .seconds(Double(step.dropFirst(5)) ?? 0)) }
+                else if step.hasPrefix("ocrwait:") { await ocrWait(String(step.dropFirst(8))) }
+                else if !ocrStep(step, model) { perform(step, model) }
             }
             // What the window drew for this file's steps (end it with a wait for the draws to land).
             omniPerfLog("listen \(n) done" + UIProbe.takeTotals())
@@ -162,15 +168,29 @@ enum PerfScript {
         case "select":
             if let i = Int(arg), model.results.indices.contains(i) { model.selectSingle(model.results[i].path) }
         case "map": model.visualizeFolder(URL(fileURLWithPath: arg, isDirectory: true), umap: true)
-        case "frame":
-            let wh = arg.split(separator: "x").compactMap { Double($0) }
+        case "frame":   // frame:WxH[@clear]: the window's content size, centered. @clear: moved from under the
+                        // pointer when it is over it, so a picture (`shotwin`) has no hover in it.
+            let parts = arg.split(separator: "@")
+            let wh = (parts.first ?? "").split(separator: "x").compactMap { Double($0) }
             if wh.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.toolbar != nil }) {
                 w.setContentSize(NSSize(width: wh[0], height: wh[1])); w.center()
+                let p = NSEvent.mouseLocation, f = w.frame
+                if parts.dropFirst().first == "clear", f.insetBy(dx: -24, dy: -24).contains(p) {
+                    // To the side that keeps more of it on its screen; the rest is off the screen's
+                    // edge, which the window server draws all the same.
+                    let screen = w.screen?.frame ?? f
+                    let right = p.x + 24, left = p.x - 24 - f.width
+                    w.setFrameOrigin(NSPoint(x: screen.maxX - right >= left + f.width - screen.minX ? right : left, y: f.minY))
+                }
             }
         case "front":
-            // A covered window is not redrawn (occlusion), so a recording of it freezes.
+            // A covered window is not redrawn (occlusion), so a recording of it freezes. Key as
+            // well, so a picture of it shows the window as its user has it (`shotwin`).
             NSApp.activate(ignoringOtherApps: true)
-            NSApp.windows.first(where: { $0.isVisible && $0.toolbar != nil })?.orderFrontRegardless()
+            let w = NSApp.windows.first { $0.isVisible && ($0.identifier?.rawValue.hasPrefix("main") ?? false) }
+                ?? NSApp.windows.first { $0.isVisible && $0.toolbar != nil }
+            w?.orderFrontRegardless()
+            w?.makeKey()
         case "history":   // the sidebar row click: same call the selection handler makes
             if let i = Int(arg), model.searchHistory.indices.contains(i) { _ = model.runHistoryQuery(model.searchHistory[i]) }
         case "ocr": model.ocrMode = true
@@ -418,7 +438,59 @@ enum PerfScript {
             if let data = try? JSONSerialization.data(withJSONObject: all) {
                 try? data.write(to: URL(fileURLWithPath: arg), options: .atomic)
             }
-        case "bench":       // Settings > Performance > Run Benchmark (returns at once; the run goes on)
+        case "about":       // Omni > About Omni; the log says whether it took the main window's place
+            AboutWindow.show(model)
+            omniPerfLog("about key=\(AboutWindow.window?.isKeyWindow ?? false) main=\(AboutWindow.window?.isMainWindow ?? false) canBecomeMain=\(AboutWindow.window?.canBecomeMain ?? false)")
+        case "logoclick":   // n clicks on the About window's logo, <ms> apart (default 150): logoclick:5[:ms]. Real
+                            // mouse events in the app's own queue, so the button's hit-testing is what answers.
+            let parts = arg.split(separator: ":").map(String.init)
+            let n = Int(parts.first ?? "") ?? 1, gap = Double(parts.count > 1 ? parts[1] : "") ?? 150
+            guard let w = AboutWindow.window, let host = w.contentView else { omniPerfLog("logoclick: no About window"); break }
+            let inHost = NSPoint(x: host.bounds.midX,
+                                 y: host.safeAreaInsets.top + AboutView.topPadding + AboutView.logoSide / 2)
+            let at = host.convert(host.isFlipped ? inHost : NSPoint(x: inHost.x, y: host.bounds.height - inHost.y), to: nil)
+            Task { @MainActor in
+                for i in 0 ..< n {
+                    for (type, clicks) in [(NSEvent.EventType.leftMouseDown, 1), (.leftMouseUp, 1)] {
+                        if let e = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [],
+                                                      timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: w.windowNumber, context: nil,
+                                                      eventNumber: i, clickCount: clicks, pressure: 1) {
+                            NSApp.postEvent(e, atStart: false)
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(Int(gap)))
+                }
+                omniPerfLog("logoclick n=\(n) gap=\(Int(gap))ms developerMode=\(model.developerMode)")
+            }
+        case "shotwin":     // a window as the window server draws it (glass, its corners, its shadow), to a PNG:
+                            // shotwin:<main|settings|about|shortcuts|sheet>|<path>[|noshadow]. sheet: the window
+                            // that has a sheet with that sheet over it (a sheet's glass is drawn over its window)
+            let parts = arg.split(separator: "|").map(String.init)
+            guard parts.count >= 2 else { omniPerfLog("shotwin: <window>|<path>"); break }
+            if parts[0] == "sheet" {
+                guard let parent = NSApp.windows.first(where: { $0.isVisible && $0.attachedSheet != nil }), let sheet = parent.attachedSheet,
+                      let image = windowServerPicture(parent, under: sheet) else { omniPerfLog("shotwin: no sheet to picture"); break }
+                let rep = NSBitmapImageRep(cgImage: image)
+                rep.size = NSSize(width: CGFloat(image.width) / parent.backingScaleFactor, height: CGFloat(image.height) / parent.backingScaleFactor)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+                omniPerfLog("shotwin sheet \(Int(sheet.frame.width))x\(Int(sheet.frame.height)) on \(image.width)x\(image.height) -> \(parts[1])")
+                break
+            }
+            let w: NSWindow? = switch parts[0] {
+            case "about": AboutWindow.window
+            case "shortcuts": NSApp.windows.first { $0.isVisible && $0.title == "Keyboard Shortcuts" }
+            case "settings": NSApp.windows.first { $0.isVisible && $0.toolbar != nil && !($0.identifier?.rawValue.hasPrefix("main") ?? false) }
+            default: NSApp.windows.first { $0.isVisible && ($0.identifier?.rawValue.hasPrefix("main") ?? false) }
+            }
+            guard let w, let image = windowServerPicture(w, shadow: !parts.dropFirst(2).contains("noshadow")) else {
+                omniPerfLog("shotwin: no picture of \(parts[0])"); break
+            }
+            let rep = NSBitmapImageRep(cgImage: image)
+            rep.size = NSSize(width: CGFloat(image.width) / w.backingScaleFactor, height: CGFloat(image.height) / w.backingScaleFactor)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+            omniPerfLog("shotwin \(parts[0]) \(image.width)x\(image.height) -> \(parts[1])")
+        case "bench":       // Settings > Performance > Benchmark > Run Benchmark (returns at once; the run goes on)
             Task { await model.runPaperBenchmark() }
         case "benchcancel": // the progress sheet's Cancel
             model.cancelPaperRun()
@@ -627,6 +699,8 @@ enum PerfScript {
         case "historyMode": if let m = HistoryMode(rawValue: v) { model.historyMode = m }
         case "historyDays": model.historyRetentionDays = Int(v) ?? model.historyRetentionDays
         case "servingHistory": model.saveServingHistory = on
+        case "developerMode": model.developerMode = on   // what five clicks on the About logo set
+        case "shareResults": model.shareProfilingResults = on   // Settings > Performance > Benchmark > Share results
         case "serve": model.serving.enabled = on
         case "servePort": model.serving.port = Int(v) ?? model.serving.port
         case "serveScope": if let sc = ServingScope(rawValue: v) { model.serving.scope = sc }
@@ -636,6 +710,35 @@ enum PerfScript {
         case "ignoreRevert": model.revertIgnore()
         default: omniPerfLog("set: unknown setting \(name)")
         }
+    }
+
+    /// A window of Omni's own as the window server composites it: Liquid Glass, the window's own
+    /// corners and its shadow, none of which `cacheDisplay` (the `shot` step) can draw. A process
+    /// may always read its own windows, so this needs no Screen Recording grant, where
+    /// `screencapture -l` from a terminal that has none returns nothing. `CGWindowListCreateImage`
+    /// left the SDK in macOS 15 and is still in CoreGraphics, so it is found by name; ScreenCaptureKit,
+    /// its replacement, asks for the grant even for one's own window.
+    private static func windowServerPicture(_ w: NSWindow, shadow: Bool) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        let includingWindow: UInt32 = 1 << 3                    // kCGWindowListOptionIncludingWindow
+        let ignoreFraming: UInt32 = 1 << 0, bestResolution: UInt32 = 1 << 3
+        return create(.null, includingWindow, UInt32(w.windowNumber),
+                      shadow ? bestResolution : bestResolution | ignoreFraming)?.takeRetainedValue()
+    }
+
+    /// A window and what this app has on screen above it (its sheet), over the two frames' union.
+    /// The app pictures its own windows only: no other app's window is in it.
+    private static func windowServerPicture(_ w: NSWindow, under sheet: NSWindow) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+              let top = NSScreen.screens.first?.frame.maxY else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        let both = w.frame.union(sheet.frame)
+        let rect = CGRect(x: both.minX, y: top - both.maxY, width: both.width, height: both.height)   // the window server counts from the top
+        let above: UInt32 = 1 << 1, includingWindow: UInt32 = 1 << 3   // kCGWindowListOptionOnScreenAboveWindow, ...IncludingWindow
+        return create(rect, above | includingWindow, UInt32(w.windowNumber), 1 << 3)?.takeRetainedValue()
     }
 
     private static func splitView(in view: NSView?) -> NSSplitView? {

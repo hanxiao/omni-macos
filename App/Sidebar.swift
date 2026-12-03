@@ -1024,6 +1024,7 @@ private struct ScreenshotsRow: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Allow Screen Recording")
             } else if model.screenshotsEnabled, model.screenshotsFailure != nil {
                 // On, allowed, and nothing is being stored: the same badge, its reason the tooltip.
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)

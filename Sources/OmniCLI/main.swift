@@ -263,7 +263,15 @@ var requestID = 0
     if let err = obj["error"] as? [String: Any] {
         throw Failure(message: "omni: " + (err["message"] as? String ?? "Omni returned an error."), code: Exit.unavailable)
     }
-    return obj["result"] as? [String: Any] ?? [:]
+    // An error that is not JSON-RPC's envelope (the server's own 400 is {"error": "bad request"}),
+    // or a refusal with no result at all: read as a result, the command printed nothing and exited 0.
+    if let err = obj["error"] as? String {
+        throw Failure(message: "omni: Omni answered HTTP \(status): \(err)", code: Exit.unavailable)
+    }
+    guard let result = obj["result"] as? [String: Any] else {
+        throw Failure(message: "omni: Omni answered HTTP \(status) with no result: \(String(decoding: data.prefix(300), as: UTF8.self))", code: Exit.unavailable)
+    }
+    return result
 }
 
 /// Where the pictures a command returns are saved: `$TMPDIR/omni-pictures`.
@@ -325,6 +333,9 @@ func arguments(for tool: [String: Any], _ words: [String]) throws -> [String: An
     var i = 0
     while i < words.count {
         let w = words[i]
+        // `--` ends the options: what follows is the bare argument, dashes and all
+        // (`omni search -- --force flag`). It was joined into the query itself.
+        if w == "--" { bare += words[(i + 1)...]; break }
         guard w.hasPrefix("--"), w.count > 2 else { bare.append(w); i += 1; continue }
         var key = String(w.dropFirst(2)), inline: String?
         if let eq = key.firstIndex(of: "=") { inline = String(key[key.index(after: eq)...]); key = String(key[..<eq]) }
@@ -528,8 +539,9 @@ do {
             throw Failure(message: "omni: no command '\(first)'. \(hint)Commands: \(names.joined(separator: ", ")). See: omni --help")
         }
         let words = Array(args.dropFirst())
-        if words.contains("--help-all") { print(toolHelp(tool, full: true), terminator: ""); exit(Exit.ok) }
-        if words.contains("--help") || words.contains("-h") { print(toolHelp(tool, full: false), terminator: ""); exit(Exit.ok) }
+        let options = words.prefix { $0 != "--" }
+        if options.contains("--help-all") { print(toolHelp(tool, full: true), terminator: ""); exit(Exit.ok) }
+        if options.contains("--help") || options.contains("-h") { print(toolHelp(tool, full: false), terminator: ""); exit(Exit.ok) }
         let result = try rpc("tools/call", ["name": first, "arguments": try arguments(for: tool, words),
                                             "_meta": [CLIProtocol.cliKey: true,
                                                       CLIProtocol.cwdKey: FileManager.default.currentDirectoryPath]])

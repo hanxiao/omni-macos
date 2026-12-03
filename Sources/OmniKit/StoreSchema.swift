@@ -106,10 +106,13 @@ enum StoreSchema {
         }
     }
 
-    static func bytesToHex(_ d: Data) -> String {
+    static func bytesToHex(_ d: Data) -> String { hex(d) }
+
+    /// Lowercase hex of any bytes (a digest's prefix, a blob): two table reads a byte.
+    static func hex<S: Sequence>(_ bytes: S) -> String where S.Element == UInt8 {
         let digits = Array("0123456789abcdef".utf8)
-        var out = [UInt8](); out.reserveCapacity(d.count * 2)
-        for b in d { out.append(digits[Int(b >> 4)]); out.append(digits[Int(b & 0xF)]) }
+        var out = [UInt8](); out.reserveCapacity(bytes.underestimatedCount * 2)
+        for b in bytes { out.append(digits[Int(b >> 4)]); out.append(digits[Int(b & 0xF)]) }
         return String(decoding: out, as: UTF8.self)
     }
 

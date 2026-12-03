@@ -67,15 +67,19 @@ protocol ServingBackend: Sendable {
     /// How many screenshots Omni took in the filter's range that `list` left out (it lists them only
     /// when their folder is named), up to `cap`.
     func shotsLeftOut(filter: SearchFilter, cap: Int) -> Int
-    /// The best of a file's other chunks for the query: a picture's text, when its picture won.
-    func textChunk(of path: String, vector: [Float], besides chunk: Int) -> ChunkHit?
+    /// The best of a file's other chunks for the query at `locator`, among its `among` best: a
+    /// picture's text ("Text") when its picture won, a page's words when that page's picture won.
+    func textChunk(of path: String, vector: [Float], besides chunk: Int, at locator: String, among: Int) -> ChunkHit?
     /// For each hit, the part of its chunk that matches `query`, at most `width` characters: the
     /// whole chunk when it fits, else its best window (PassageWindow). nil where there is no text to
     /// recover (media, a file changed since it was indexed) - the caller shows the stored snippet.
-    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int) -> [Passage?]
+    /// `waits`: whether a document whose words must be drawn first (Numbers) is read now, as
+    /// `search_inline` does for the files it was given, or behind this request, as `search` does.
+    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int, waits: Bool) -> [Passage?]
     /// Rank passages WITHIN an explicit set of files/folders. Embeds `query` (high priority)
-    /// and scores against the already-indexed chunk vectors of those paths only.
-    func searchInline(_ query: String, paths: [String], topK: Int, surface: ServedSurface) -> [InlineChunkHit]
+    /// and scores against the already-indexed chunk vectors of those paths only. `tooBroad`: the
+    /// scope holds more passages than one call ranks, and nothing was ranked.
+    func searchInline(_ query: String, paths: [String], topK: Int, surface: ServedSurface) -> (hits: [InlineChunkHit], tooBroad: Bool)
     /// Where `phrase` occurs, exactly, in the text of the indexed files those paths name - the same
     /// scope as `searchInline` - with the first `keep` places and every match counted.
     func findPhrase(_ phrase: String, paths: [String], keep: Int) -> PhraseHits
@@ -181,9 +185,10 @@ struct EngineServingBackend: ServingBackend, @unchecked Sendable {
         return store.listMatching(filter: f, topK: cap).count
     }
 
-    func textChunk(of path: String, vector: [Float], besides chunk: Int) -> ChunkHit? {
+    func textChunk(of path: String, vector: [Float], besides chunk: Int, at locator: String, among: Int) -> ChunkHit? {
         // A picture's text rows are located "Text" (Indexer.extraChunks); its picture rows are not.
-        store.rankChunks(vector, path: path).first { $0.chunkIndex != chunk && $0.locator == "Text" && !$0.snippet.isEmpty }
+        // A document's page has one picture row, the one that won, so its other rows there are words.
+        store.rankChunks(vector, path: path, topK: among).first { $0.chunkIndex != chunk && $0.locator == locator && !$0.snippet.isEmpty }
     }
 
     /// The files last modified in the filter's range. One for this Mac's surfaces and for a linked
@@ -202,12 +207,12 @@ struct EngineServingBackend: ServingBackend, @unchecked Sendable {
         return store.listMatching(filter: filter, topK: topK)
     }
 
-    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int) -> [Passage?] {
+    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int, waits: Bool) -> [Passage?] {
         guard let recovery = passageRecovery, width > 0, !hits.isEmpty else { return hits.map { _ in nil } }
         let t0 = omniPerfEnabled ? Date() : nil
         let q = vector ?? engine.embedQuery(query)
         var windows = 0
-        let out = recovery.passages(hits, query: q, width: width, budgetMs: PassageRecovery.servedBudgetMs, shed: true) { ws in
+        let out = recovery.passages(hits, query: q, width: width, budgetMs: PassageRecovery.servedBudgetMs, shed: true, drawnLater: !waits) { ws in
             windows += ws.count
             var vecs: [[Float]] = []
             var i = 0
@@ -232,7 +237,7 @@ struct EngineServingBackend: ServingBackend, @unchecked Sendable {
     func findPhrase(_ phrase: String, paths: [String], keep: Int) -> PhraseHits {
         // A screenshot Omni took keeps no text to read the phrase in (its words are indexed for
         // search, a few lines a chunk): counted and named, never counted against the cap.
-        let all = store.indexedFiles(under: paths).sorted()
+        let all = store.indexedFiles(under: paths, excluding: AppModel.unsharedFolders).sorted()
         let files = all.filter { !ScreenShots.isShotPath($0) }
         let settings = passageRecovery?.currentSettings ?? IndexSettings()
         let searched = Array(files.prefix(Self.maxPhraseFiles))
@@ -262,26 +267,36 @@ struct EngineServingBackend: ServingBackend, @unchecked Sendable {
     /// RECORDED TOO. Ranking passages within named files is a search the user did not type, which
     /// is the whole of what the history switch covers - it was simply the one route that never
     /// called back, so an agent reading inside files left no trace in the sidebar at all.
-    func searchInline(_ query: String, paths: [String], topK: Int, surface: ServedSurface) -> [InlineChunkHit] {
+    func searchInline(_ query: String, paths: [String], topK: Int, surface: ServedSurface) -> (hits: [InlineChunkHit], tooBroad: Bool) {
         let vec = engine.embedQuery(query)
         onSearch?(query, surface)
-        return store.rankChunksAcross(vec, paths: paths, topK: topK)
+        // The clipboard history is under the home folder, so a scope of `~` covers it: held back
+        // here as `search` holds it back, whatever the scope names.
+        return store.rankChunksInScope(vec, paths: paths, excluding: AppModel.unsharedFolders, topK: topK)
+    }
+
+    /// NO SERVED SURFACE ANSWERS FOR THE CLIPBOARD HISTORY, by any route. `search` and `read_file`
+    /// held it back; the tools that take paths answered for whatever path they were given, so a
+    /// clip's kind, size, tags and content key were one `file_status` away. Every by-path read
+    /// goes through this.
+    private static func served(_ paths: [String]) -> [String] {
+        paths.contains(where: AppModel.isUnshared) ? paths.filter { !AppModel.isUnshared($0) } : paths
     }
 
     func fileStatus(paths: [String]) -> [String: FileIndexStatus] {
-        store.fileStatus(paths: paths)
+        store.fileStatus(paths: Self.served(paths))
     }
 
     func contentKeys(paths: [String]) -> [String: (key: String, modified: Double)] {
-        store.contentKeys(paths: paths)
+        store.contentKeys(paths: Self.served(paths))
     }
 
     func pooledVectors(paths: [String]) -> [String: [Float]] {
-        store.pooledVectors(paths: paths)
+        store.pooledVectors(paths: Self.served(paths))
     }
 
     func storedTags(paths: [String]) -> [String: [String]] {
-        store.storedTags(paths: paths)
+        store.storedTags(paths: Self.served(paths))
     }
 
     var canTag: Bool { engine.supportsImages && engine.tagger != nil }

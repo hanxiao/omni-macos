@@ -388,7 +388,7 @@ private struct ActivityTab: View {
                     Text("Forever").tag(0)
                 }
                 if let bytes = model.screenshotsDiskBytes {
-                    LabeledContent("Space used") { Text(ByteSize.file(Int64(bytes))).monospacedDigit() }
+                    LabeledContent("Space used", value: ByteSize.file(Int64(bytes)))   // the value form: see "Format" in Storage
                 }
                 LabeledContent("Excluded apps") {
                     Button("Add App\u{2026}") { addExcludedApps() }.controlSize(.small)
@@ -402,30 +402,11 @@ private struct ActivityTab: View {
 
             Section("Folders") {
                 ForEach(model.roots, id: \.self) { url in
-                    let rp = model.progress.perRoot[url.path]
                     HStack {
                         Image(systemName: "folder").foregroundStyle(.secondary)
                         Text(SpecialFolder.name(for: url)).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        if let rp, rp.total > 0, rp.done < rp.total,
-                           model.isIndexing || model.activeRoots.contains(url.path) {
-                            Text("\(rp.done.formatted()) of \(rp.total.formatted())"
-                                 + (rp.secondsLeft.map { " \u{00B7} " + TimeLeft.text($0) } ?? ""))
-                                .foregroundStyle(.secondary)
-                        } else if model.isPaused, model.activeRoots.contains(url.path) || model.isFolderQueued(url) {
-                            // Nothing is counting or coming up, so nothing spins.
-                            Text("Paused").foregroundStyle(.secondary)
-                        } else if (model.activeRoots.contains(url.path) || model.isFolderQueued(url)
-                                    || (model.isIndexing && (rp?.total ?? 0) == 0))
-                                    && !((rp?.total ?? 0) > 0 && (rp?.done ?? 0) >= (rp?.total ?? 0)) {
-                            // Counting, or waiting its turn behind another pass. There is no total
-                            // to show yet, and the stored count for a folder nothing has crawled is
-                            // a truthful "0 files" that reads as "this folder is empty".
-                            ProgressView().controlSize(.small)
-                                .help(model.isFolderQueued(url) ? "Waiting to be indexed" : "Counting files\u{2026}")
-                        } else if let c = model.folderFileCounts[url.path] {
-                            Text("\(c.formatted()) file\(c == 1 ? "" : "s")").foregroundStyle(.secondary)
-                        }
+                        FolderStatus(url: url)
                     }
                 }
             }
@@ -433,26 +414,12 @@ private struct ActivityTab: View {
             if !model.photoSources.isEmpty {
                 Section("Photos") {
                     ForEach(model.photoSources) { source in
-                        let rp = model.progress.perRoot[source.key]
                         HStack {
                             Image(systemName: source.isAll ? "photo.on.rectangle.angled" : "rectangle.stack")
                                 .foregroundStyle(.secondary)
                             Text(source.title).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            if let rp, rp.total > 0, rp.done < rp.total,
-                               model.isIndexing || model.activeRoots.contains(source.key) {
-                                Text("\(rp.done.formatted()) of \(rp.total.formatted())")
-                                    .foregroundStyle(.secondary)
-                            } else if model.isPaused, model.activeRoots.contains(source.key) || model.isPhotoSourceQueued(source) {
-                                Text("Paused").foregroundStyle(.secondary)
-                            } else if (model.activeRoots.contains(source.key) || model.isPhotoSourceQueued(source))
-                                        && !((rp?.total ?? 0) > 0 && (rp?.done ?? 0) >= (rp?.total ?? 0)) {
-                                // Not a source that has finished while the rest of its batch goes on.
-                                ProgressView().controlSize(.small)
-                                    .help(model.isPhotoSourceQueued(source) ? "Waiting to be indexed" : "Counting items\u{2026}")
-                            } else if let c = model.folderFileCounts[source.key] {
-                                Text("\(c.formatted()) item\(c == 1 ? "" : "s")").foregroundStyle(.secondary)
-                            }
+                            PhotoSourceStatus(source: source)
                         }
                     }
                 }
@@ -508,25 +475,97 @@ private struct ActivityTab: View {
 
 }
 
+/// A folder's trailing status in Settings > Files. ITS OWN VIEW BECAUSE IT READS `progress`, which
+/// is written up to 12.5 times a second while indexing: read in the pane's body it ran the whole
+/// pane again at that rate, every row and every excluded app's Launch Services lookup with it.
+/// Here it runs this one line.
+private struct FolderStatus: View {
+    @Environment(AppModel.self) private var model: AppModel
+    let url: URL
+
+    var body: some View {
+        let rp = model.progress.perRoot[url.path]
+        if let rp, rp.total > 0, rp.done < rp.total,
+           model.isIndexing || model.activeRoots.contains(url.path) {
+            Text("\(rp.done.formatted()) of \(rp.total.formatted())"
+                 + (rp.secondsLeft.map { " \u{00B7} " + TimeLeft.text($0) } ?? ""))
+                .foregroundStyle(.secondary)
+        } else if model.isPaused, model.activeRoots.contains(url.path) || model.isFolderQueued(url) {
+            // Nothing is counting or coming up, so nothing spins.
+            Text("Paused").foregroundStyle(.secondary)
+        } else if (model.activeRoots.contains(url.path) || model.isFolderQueued(url)
+                    || (model.isIndexing && (rp?.total ?? 0) == 0))
+                    && !((rp?.total ?? 0) > 0 && (rp?.done ?? 0) >= (rp?.total ?? 0)) {
+            // Counting, or waiting its turn behind another pass. There is no total
+            // to show yet, and the stored count for a folder nothing has crawled is
+            // a truthful "0 files" that reads as "this folder is empty".
+            ProgressView().controlSize(.small)
+                .help(model.isFolderQueued(url) ? "Waiting to be indexed" : "Counting files\u{2026}")
+        } else if let c = model.folderFileCounts[url.path] {
+            Text("\(c.formatted()) file\(c == 1 ? "" : "s")").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A Photos source's trailing status, apart for the same reason as `FolderStatus`.
+private struct PhotoSourceStatus: View {
+    @Environment(AppModel.self) private var model: AppModel
+    let source: PhotoLibrary.Source
+
+    var body: some View {
+        let rp = model.progress.perRoot[source.key]
+        if let rp, rp.total > 0, rp.done < rp.total,
+           model.isIndexing || model.activeRoots.contains(source.key) {
+            Text("\(rp.done.formatted()) of \(rp.total.formatted())")
+                .foregroundStyle(.secondary)
+        } else if model.isPaused, model.activeRoots.contains(source.key) || model.isPhotoSourceQueued(source) {
+            Text("Paused").foregroundStyle(.secondary)
+        } else if (model.activeRoots.contains(source.key) || model.isPhotoSourceQueued(source))
+                    && !((rp?.total ?? 0) > 0 && (rp?.done ?? 0) >= (rp?.total ?? 0)) {
+            // Not a source that has finished while the rest of its batch goes on.
+            ProgressView().controlSize(.small)
+                .help(model.isPhotoSourceQueued(source) ? "Waiting to be indexed" : "Counting items\u{2026}")
+        } else if let c = model.folderFileCounts[source.key] {
+            Text("\(c.formatted()) item\(c == 1 ? "" : "s")").foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// An app left out of screenshots: its icon and name as the Finder shows them, or its bundle id
 /// when it is no longer installed.
 private struct ExcludedAppRow: View {
     let bundleID: String
     let remove: () -> Void
 
-    var body: some View {
+    /// An installed app's icon and name, found once: a Launch Services lookup, an icon and a
+    /// display name are not for every pass of the pane's body. An app not installed is asked
+    /// about again, so one installed meanwhile gains its name.
+    @MainActor private static var known: [String: (icon: NSImage, name: String)] = [:]
+    @MainActor private static func app(_ bundleID: String) -> (icon: NSImage, name: String)? {
+        if let found = known[bundleID] { return found }
         // Omni itself by its own bundle: by id, Launch Services may name another copy of it.
-        let app = bundleID == Bundle.main.bundleIdentifier ? Bundle.main.bundleURL : NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        guard let url = bundleID == Bundle.main.bundleIdentifier
+                ? Bundle.main.bundleURL : NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let found = (NSWorkspace.shared.icon(forFile: url.path), FileManager.default.displayName(atPath: url.path))
+        known[bundleID] = found
+        return found
+    }
+
+    var body: some View {
+        let app = Self.app(bundleID)
         HStack(spacing: 8) {
             if let app {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().frame(width: 20, height: 20)
+                Image(nsImage: app.icon).resizable().frame(width: 20, height: 20)
             } else {
                 Image(systemName: "app.dashed").frame(width: 20, height: 20).foregroundStyle(.secondary)
             }
-            Text(app.map { FileManager.default.displayName(atPath: $0.path) } ?? bundleID)
+            Text(app?.name ?? bundleID)
             Spacer()
-            Button(action: remove) { Image(systemName: "minus.circle") }
+            // `trash`, as every action that takes an entry off a list draws (ui.md, "One action,
+            // one icon").
+            Button(action: remove) { Image(systemName: "trash") }
                 .buttonStyle(.borderless)
+                .help("Remove")
                 .accessibilityLabel("Remove")
         }
     }
@@ -817,7 +856,7 @@ private struct PerformanceTab: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ProgressView(value: build.fraction)
                         Text(ComputeUnitFacts.buildLine(build))
-                            .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("ane.preparing")
@@ -937,32 +976,41 @@ private struct PerformanceTab: View {
                     Text("Indexing paused: memory is low").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section {
-                LabeledContent("Benchmark this Mac") {
-                    HStack(spacing: 8) {
-                        Text(BenchmarkDuration.minutesLabel).foregroundStyle(.secondary)
-                        if let r = model.lastPaperReport {
-                            Button("Show Results") { model.activeSheet = .paperResult(r.result.runId) }
-                                .controlSize(.small)
-                                .disabled(model.isPaperRunning)
+            // DEVELOPER MODE ONLY (Han, 2026-12-02): five clicks on the logo in About Omni. A job
+            // that pins the Mac for a quarter of an hour is not a setting most people have.
+            if model.developerMode {
+                Section {
+                    LabeledContent("Benchmark this Mac") {
+                        HStack(spacing: 8) {
+                            Text(BenchmarkDuration.minutesLabel).foregroundStyle(.secondary)
+                            if let r = model.lastPaperReport {
+                                Button("Show Results") { model.activeSheet = .paperResult(r.result.runId) }
+                                    .controlSize(.small)
+                                    .disabled(model.isPaperRunning)
+                            }
+                            // Opens the main window FIRST: the progress sheet - and the only Cancel button
+                            // the run has - is presented by ContentView, and the main window is closable
+                            // while Settings stays open.
+                            Button("Run Benchmark") {
+                                openWindow(id: "main")
+                                Task { await model.runPaperBenchmark() }
+                            }
+                            .controlSize(.small)
+                            // Not during the one-time Neural Engine build: it would be measured too.
+                            .disabled(model.isPaperRunning || model.phase != .ready || model.neuralEngineBuilding)
                         }
-                        // Opens the main window FIRST: the progress sheet - and the only Cancel button
-                        // the run has - is presented by ContentView, and the main window is closable
-                        // while Settings stays open.
-                        Button("Run Benchmark") {
-                            openWindow(id: "main")
-                            Task { await model.runPaperBenchmark() }
-                        }
-                        .controlSize(.small)
-                        // Not during the one-time Neural Engine build: it would be measured too.
-                        .disabled(model.isPaperRunning || model.phase != .ready || model.neuralEngineBuilding)
                     }
+                    // OFF UNTIL TURNED ON, and nothing asks: the line under it is what the consent
+                    // alert used to say, kept because it is what the switch sends and where.
+                    Toggle(isOn: Binding(get: { model.shareProfilingResults }, set: { model.shareProfilingResults = $0 })) {
+                        Text("Share results")
+                        Text("Chip, memory, macOS version and timings, to hanxiao.io/omni")
+                    }
+                    .toggleStyle(.switch)
+                    .accessibilityIdentifier("benchmark.share")
+                } header: {
+                    Text("Benchmark")
                 }
-                Toggle(isOn: Binding(get: { model.shareProfilingResults }, set: { model.shareProfilingResults = $0 })) {
-                    Text("Share results")
-                }
-            } header: {
-                Text("Benchmark")
             }
         }
         .formStyle(.grouped)
@@ -1709,10 +1757,10 @@ private struct FolderPolicyRow: View {
         }
         .help(dir)
         .contextMenu {
-            Button("Show in Finder", action: reveal)
-            Button("Open") { NSWorkspace.shared.open(file) }
+            Button(action: reveal) { Label("Show in Finder", systemImage: "folder") }
+            Button { NSWorkspace.shared.open(file) } label: { Label("Open", systemImage: "arrow.up.forward.app") }
             Divider()
-            Button("Copy Path") { OmniPasteboard.copy(file.path) }
+            Button { OmniPasteboard.copy(file.path) } label: { Label("Copy Path", systemImage: "doc.on.doc") }
         }
     }
 }

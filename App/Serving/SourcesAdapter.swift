@@ -41,7 +41,8 @@ struct ServedAlbum: Sendable {
 
 struct SourcesSnapshot: Sendable {
     let sources: [ServedSource]
-    let albums: [ServedAlbum]
+    /// The Photos albums not added yet. Read from Photos off the main actor, after the rest.
+    var albums: [ServedAlbum]
     let photosAuthorized: Bool
     let indexing: Bool
     /// The user paused indexing in the app (File > Pause Indexing).
@@ -125,14 +126,22 @@ final class RecentValue<Value: Sendable>: @unchecked Sendable {
 
     init(_ fetch: @escaping @Sendable () async -> Value) { self.fetch = fetch }
 
+    /// A value older than this is another moment's, and is not handed out while a fresh one can be
+    /// had. Requests come in bursts: the first of a burst found the value the LAST burst left,
+    /// minutes old, and file_status said "Omni is indexing Papers now (16 of 16)" of an index that
+    /// had long finished. That one caller waits for a fresh value (one hop to the main actor, which
+    /// a search rides beside its scan); the rest of its burst get the old one meanwhile, as before.
+    static var maxAge: TimeInterval { 5 }
+
     func get() async -> Value {
-        let (cached, refresh) = lock.withLock { () -> (Value?, Bool) in
-            let stale = -at.timeIntervalSinceNow > 1
-            let start = value != nil && stale && !refreshing
-            if start { refreshing = true }
-            return (value, start)
+        let (cached, refresh, wait) = lock.withLock { () -> (Value?, Bool, Bool) in
+            guard value != nil else { return (nil, false, true) }
+            let age = -at.timeIntervalSinceNow
+            guard age > 1, !refreshing else { return (value, false, false) }
+            refreshing = true
+            return (value, true, age > Self.maxAge)
         }
-        if let cached {
+        if let cached, !wait {
             if refresh { Task { self.store(await self.fetch()) } }
             return cached
         }

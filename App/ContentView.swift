@@ -674,9 +674,16 @@ private struct QualifierBar: View {
 private struct FileQueryChip: View {
     @Environment(AppModel.self) private var model: AppModel
     let fileQuery: AppModel.FileQuery
+    /// `photo.badge.magnifyingglass` is a macOS 15.1 symbol and draws nothing before it. Before
+    /// Tahoe the chip takes the toolbar's and the menus' icons for the same two verbs; Tahoe draws
+    /// what it drew.
+    private var symbol: String {
+        if #available(macOS 26.0, *) { return fileQuery.similar ? "square.on.square" : "photo.badge.magnifyingglass" }
+        return fileQuery.similar ? "sparkle.magnifyingglass" : "folder"
+    }
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: fileQuery.similar ? "square.on.square" : "photo.badge.magnifyingglass")
+            Image(systemName: symbol)
                 .foregroundStyle(.secondary).frame(width: 18)
             Thumbnail(path: fileQuery.url.path, side: 18, corner: 4)
             Text(fileQuery.similar ? "Similar to" : "Searching by").foregroundStyle(.secondary)
@@ -684,6 +691,7 @@ private struct FileQueryChip: View {
             Spacer(minLength: 8)
             Button { model.clearFileQuery() } label: { Image(systemName: "xmark.circle.fill") }
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Clear file query")
+                .accessibilityLabel("Clear file query")
         }
         .font(.callout)
         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -866,8 +874,8 @@ private struct IdleSearchPrompt: View {
 
 /// The idle search prompt. Same icon + title as CenteredStatus, but instead of one sentence it lists
 /// every way to start a search as bullets - typing, dragging, pasting, picking a file, Find Similar.
-/// Icons match the real controls (photo.badge.magnifyingglass = the search-by-file button,
-/// square.on.square = the Find Similar / file-query chip) so the list maps onto the actual UI.
+/// Icons match the real controls (`folder` = the search-by-file button, `sparkle.magnifyingglass`
+/// = Find Similar) so the list maps onto the actual UI.
 struct SearchWaysPrompt: View {
     let title: String
     /// The number inside `title` when it has one, so the headline's digits roll as the index grows

@@ -303,6 +303,54 @@ if args.count >= 4 && args[1] == "fetchmodel" {
     exit(try await fetchModelRun(args[2], URL(fileURLWithPath: args[3])))
 }
 
+// The benchmark's store at any size, kept: omni-verify benchstore <new dir> [scale]
+// `bench` stops at scale 1 (its table is one suite on every Mac) and removes its store; the heavy
+// CRUD review wants an index the size of a large real one, and the bench index is on a volume not
+// every Mac has. This writes the store `store_build` writes (BenchStore.Layout: eight top folders
+// of 64, text files of one to six passages, an image every eighth, a long file every 5,000th, a
+// tenth of the passages shared) at `scale` times its 250,000 files, settles it the same way (the
+// scan base folded, coverage claimed, packed, closed) and leaves it at <dir>/index.sqlite, for
+// `mutbench <clone>/index.sqlite --crud ...` on APFS clones. Scale 10 is 9.5M rows, ~19 GB.
+// Not written: the identifier index (its key's digest is the store's own), which no CRUD op reads.
+if args.count >= 3 && args[1] == "benchstore" {
+    let dir = URL(fileURLWithPath: args[2], isDirectory: true)
+    guard !FileManager.default.fileExists(atPath: dir.path) else { print("\(dir.path) exists"); exit(2) }
+    let scale = args.count > 3 ? Double(args[3]) ?? 1 : 1
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let json = "{\"files\":\(Int(250_000 * scale)),\"dim\":768,\"imageEvery\":8,\"longEvery\":5000,\"longRows\":3000,\"sharedPermille\":100,\"topFolders\":8}"
+    let layout = try JSONDecoder().decode(BenchStore.Layout.self, from: Data(json.utf8))
+    omniSetMemoryLimit(6_000_000_000)   // the app's cap, as mutbench sets it
+    let store = try VectorStore(dbURL: dir.appendingPathComponent("index.sqlite"))
+    var files = 0, rows = 0
+    let t0 = Date(), batch = 2_048
+    while files < layout.files {
+        let next = min(layout.files, files + batch)
+        var items = [(path: String, chunks: [IndexedChunk])](repeating: ("", []), count: next - files)
+        items.withUnsafeMutableBufferPointer { buf in
+            nonisolated(unsafe) let slots = buf
+            let base = files
+            DispatchQueue.concurrentPerform(iterations: slots.count) { k in slots[k] = (layout.path(base + k), layout.chunks(base + k)) }
+        }
+        try store.replaceMany(items)
+        rows += items.reduce(0) { $0 + $1.chunks.count }
+        store.recordContentKeys((files ..< next).filter { !layout.isImage($0) }
+            .map { (layout.path($0), layout.contentKey($0), Double(1_700_000_000 + $0), 4_096) })
+        files = next
+        if (files / batch) % 64 == 0 { print(String(format: "  %d rows, %d of %d files, %.0f s", rows, files, layout.files, -t0.timeIntervalSinceNow)); fflush(stdout) }
+    }
+    let wrote = -t0.timeIntervalSinceNow
+    print(String(format: "benchstore: %d rows in %d files written in %.1f s (%.0f rows/s)", rows, files, wrote, Double(rows) / wrote)); fflush(stdout)
+    let t1 = Date()
+    _ = store.search(PaperVectors.query(0, dim: layout.dim), filter: SearchFilter(), topK: 10)
+    let c = store.advanceCoverageToCompletion()
+    let freed = store.compact(minFreeRatio: 0)
+    if let bad = store.coverageAudit() { print("  AUDIT FAILED: \(bad)") } else { print("  audit clean") }
+    store.close()
+    print(String(format: "  settled in %.1f s (coverage %d/%d, packed %lld bytes back): %@", -t1.timeIntervalSinceNow, c.covered, c.positions,
+                 freed, dir.appendingPathComponent("index.sqlite").path))
+    exit(0)
+}
+
 if args.count >= 2 && args[1] == "churnbench" {
     let nFiles = (args.count >= 3 ? Int(args[2]) : nil) ?? 3000
     let secs = (args.count >= 4 ? Double(args[3]) : nil) ?? 12
@@ -5382,24 +5430,42 @@ if args.count >= 4 && args[1] == "sharebench" {
 }
 
 // What a full pass costs when NOTHING changed - the price of restarting a pass to let watcher
-// events in. omni-verify passbench <modelDir> [files]: N small distinct text files in a temp
-// tree, indexed once, then a second pass over the same tree timed.
+// events in. omni-verify passbench <modelDir> [files] [images|text] [passes]: N small distinct text files in a
+// temp tree, indexed once, then a second pass over the same tree timed. `images`: N pictures
+// instead, copies of 64 small ones (the copies take their vectors by content, so the first pass is
+// short): the image kind has work of its own per file that the text kind does not.
 if args.count >= 3 && args[1] == "passbench" {
     let engine = try await OmniEngine(modelDir: URL(fileURLWithPath: args[2]))
     let n = (args.count >= 4 ? Int(args[3]) : nil) ?? 100_000
+    let images = args.count >= 5 && args[4] == "images"
     let base = FileManager.default.temporaryDirectory.appendingPathComponent("passb-\(UUID().uuidString)")
     let tree = base.appendingPathComponent("tree")
     defer { try? FileManager.default.removeItem(at: base) }
     let words = ["harbor", "ledger", "orbit", "meadow", "kernel", "pixel", "garden", "fossil", "nectar", "jungle"]
+    let pictures: [Data] = !images ? [] : (0 ..< 64).map { k in
+        let side = 64
+        let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(red: CGFloat(k % 4) / 4, green: CGFloat(k / 4 % 4) / 4, blue: CGFloat(k / 16) / 4, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: k % 8 * 8, y: k / 8 * 8, width: 8, height: 8))
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+        CGImageDestinationFinalize(dest)
+        return out as Data
+    }
     for i in 0 ..< n {
         let dir = tree.appendingPathComponent("d\(i / 500)/e\(i / 50)")
         if i % 50 == 0 { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        if images { try pictures[i % pictures.count].write(to: dir.appendingPathComponent("p\(i).png")); continue }
         let text = (0 ..< 40).map { k in words[(i * 7 + k * 3) % words.count] + "\(i % 97)" }.joined(separator: " ")
         try ("note \(i): " + text).write(to: dir.appendingPathComponent("n\(i).txt"), atomically: false, encoding: .utf8)
     }
     let store = try VectorStore(dbURL: base.appendingPathComponent("index.sqlite"))
     let idx = Indexer(store: store, embedder: engine)
-    var settings = IndexSettings(enabledKinds: [.text])
+    var settings = IndexSettings(enabledKinds: [images ? .image : .text])
     settings.ignore = OmniIgnore(text: OmniIgnore.hiddenRule)
     func pass() async -> (sec: Double, embedded: Int) {
         let t0 = Date()
@@ -5415,7 +5481,7 @@ if args.count >= 3 && args[1] == "passbench" {
     }
     let first = await pass()
     print(String(format: "passbench files=%d  first pass %.1f s (embedded %d)", n, first.sec, first.embedded))
-    for r in 1 ... 2 {
+    for r in 1 ... ((args.count >= 6 ? Int(args[5]) : nil) ?? (images ? 5 : 2)) {
         let again = await pass()
         print(String(format: "  no-change pass %d: %.2f s (embedded %d)  = %.1f us/file", r, again.sec,
                      again.embedded, again.sec * 1e6 / Double(n)))
@@ -7613,6 +7679,34 @@ if args.count >= 6 && args[1] == "gapdump" {
     try flat.withUnsafeBufferPointer { try Data(buffer: $0).write(to: URL(fileURLWithPath: out + ".f32")) }
     try JSONSerialization.data(withJSONObject: ["dim": engine.dim, "rows": rows]).write(to: URL(fileURLWithPath: out + ".json"))
     print("GAPDUMP \(rows.count) rows dim \(engine.dim) -> \(out).f32")
+    exit(0)
+}
+
+// What a cold process's first forwards cost, a kind at a time: omni-verify firstforward <modelDir> [text|media]
+// The engine with no self-test; `text` (default) embeds three queries, then a picture and a sound
+// twice each; `media` the picture and the sound first. One order a process: the first forward of a
+// process is the one that reads the weights it uses (index.md, "The performance pass": Small).
+if args.count >= 3 && args[1] == "firstforward" {
+    let t0 = CFAbsoluteTimeGetCurrent()
+    let engine = try await OmniEngine(modelDir: URL(fileURLWithPath: args[2]))
+    func ms(_ t: CFAbsoluteTime) -> String { String(format: "%.0f", (CFAbsoluteTimeGetCurrent() - t) * 1000) }
+    print("FIRSTFORWARD init \(ms(t0)) ms")
+    func text() {
+        for q in ["tax checklist", "the invoice for the trade fair", "rainfall by month"] {
+            let t = CFAbsoluteTimeGetCurrent(); _ = engine.embedText(q, as: .query); print("FIRSTFORWARD query \(ms(t)) ms")
+        }
+    }
+    func media() {
+        let ctx = CGContext(data: nil, width: 224, height: 224, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: 0.5, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 224, height: 224))
+        let raw = OmniVisionPreprocess.preprocessRaw(ctx.makeImage()!)
+        for _ in 0 ..< 2 { let t = CFAbsoluteTimeGetCurrent(); _ = engine.embedImages([raw]); print("FIRSTFORWARD picture \(ms(t)) ms") }
+        guard engine.supportsAudio else { return }
+        let mel = [Float](repeating: 0, count: 128 * 8)
+        for _ in 0 ..< 2 { let t = CFAbsoluteTimeGetCurrent(); _ = engine.embedAudioMel(mel, frames: 8); print("FIRSTFORWARD sound \(ms(t)) ms") }
+    }
+    if args.count >= 4, args[3] == "media" { media(); text() } else { text(); media() }
     exit(0)
 }
 

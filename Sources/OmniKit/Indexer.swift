@@ -460,6 +460,17 @@ public final class Indexer: @unchecked Sendable {
         }
     }
 
+
+    /// `items` by the length of their text, shortest first. EACH TEXT IS COUNTED ONCE: counted in
+    /// the comparator, a chunk of 1,800 characters was walked twice a comparison, some 600 walks
+    /// a flush, and a count is a grapheme walk (many times dearer off ASCII). The same keys through
+    /// the same sort are the same order, so the batches and their vectors do not move.
+    static func sortByLength<T>(_ items: inout [T], text: (T) -> String) {
+        var keyed = items.map { (text($0).count, $0) }
+        keyed.sort { $0.0 < $1.0 }
+        items = keyed.map(\.1)
+    }
+
     /// Embed length-bucketed groups, reusing any vector already computed for the same chunk key in
     /// this pass. `width` is the caller's bucket width, so the uniques are re-carved exactly the way
     /// the caller carved (the interactive carve still applies). Output is positionally identical to
@@ -519,7 +530,8 @@ public final class Indexer: @unchecked Sendable {
 
         // Re-bucket by length, same discipline as the caller: padding is already ~0% because of it.
         var order = Array(uniqTexts.indices)
-        order.sort { uniqTexts[$0].count < uniqTexts[$1].count }
+        let lengths = uniqTexts.map(\.count)   // counted once each, not twice a comparison (sortByLength)
+        order.sort { lengths[$0] < lengths[$1] }
         var batches: [[String]] = []
         var batchIdx: [[Int]] = []
         var i = 0
@@ -621,6 +633,8 @@ public final class Indexer: @unchecked Sendable {
     public func recoverChunkTexts(path: String, anchors: [ChunkAnchor], settings: IndexSettings) -> [String: String] {
         let url = URL(fileURLWithPath: path)
         let ext = url.pathExtension.lowercased()
+        // Only a text chunk has words: a document's picture rows are keyed by what the tower saw.
+        let anchors = anchors.filter(\.isText)
         guard !anchors.isEmpty, FileManager.default.fileExists(atPath: path), !FileExtractor.isDataless(path),
               FileExtractor.kind(forExtension: ext) == .text else { return [:] }
         let fingerprint = Self.cutterParams(settings).fingerprint
@@ -749,14 +763,21 @@ public final class Indexer: @unchecked Sendable {
             }
             return out
         }
+        // A deck or a workbook through the reads `read_file` holds (TextSlice.held): a Numbers
+        // document's words are drawn by the helper, ~600 ms, and an agent that found one and then
+        // read it paid for the drawing twice.
+        if FileExtractor.documentExtensions.contains(ext) {
+            if case .document(let pages) = TextSlice.held(url) {
+                // Cut a page at a time, as the index cut it: every piece keyed as it was stored.
+                for p in documentPieces(pages, settings: settings) { out[chunkKey(p.text, settings: settings)] = p.text }
+            }
+            return out
+        }
         switch try? FileExtractor.extract(url) {
         case .text(let t)?:
             keep(t, origin: FileExtractor.textExtensions.contains(ext) ? .plain : .opaque, wholeDocument: true)
         case .pagedText(let t, let s)?:
             keep(t, origin: .paged(s), wholeDocument: true)
-        case .document(let pages, _)?:
-            // Cut a page at a time, as the index cut it: every piece keyed as it was stored.
-            for p in documentPieces(pages, settings: settings) { out[chunkKey(p.text, settings: settings)] = p.text }
         default:
             break
         }
@@ -974,10 +995,17 @@ public final class Indexer: @unchecked Sendable {
     /// nothing - and the walker's newest-first order both survive. The screenshot test is one
     /// getxattr per IMAGE, for the marker macOS writes on every screenshot it takes (it survives
     /// moves and copies, and does not depend on the file's localized name).
-    static func indexingOrder(_ files: [CrawledFile], kind: FileKind) -> [CrawledFile] {
+    ///
+    /// ONLY A FILE WITH WORK IS ASKED. A file the pass passes over (`passedOver`, the pipeline's own
+    /// verdict) has no turn to bring forward, and the marker is 12 us a file whether it is there or
+    /// not: 14.5 us a file of a pass over unchanged pictures where text cost 3.8, at every launch
+    /// and every restart of a pass (`omni-verify passbench <model> <n> images`). The files with
+    /// work keep the order they had.
+    static func indexingOrder(_ files: [CrawledFile], kind: FileKind,
+                              passedOver: (CrawledFile) -> Bool = { _ in false }) -> [CrawledFile] {
         guard kind == .image, files.count > 1 else { return files }
         var shots: [CrawledFile] = [], rest: [CrawledFile] = []
-        for f in files { if isScreenshot(f.path) { shots.append(f) } else { rest.append(f) } }
+        for f in files { if !passedOver(f), isScreenshot(f.path) { shots.append(f) } else { rest.append(f) } }
         return shots.isEmpty ? files : shots + rest
     }
 
@@ -1904,7 +1932,9 @@ public final class Indexer: @unchecked Sendable {
             updateTimeLeft()
             // Within a wave: screenshots first (Self.indexingOrder). Newest-first is the walker's
             // (newest folder and newest file first); the wave keeps its root-by-root alternation.
-            for k in Array(byKind.keys) { byKind[k] = Self.indexingOrder(byKind[k]!, kind: k) }
+            for k in Array(byKind.keys) {
+                byKind[k] = Self.indexingOrder(byKind[k]!, kind: k) { self.passesOver($0, force: force, known: known) }
+            }
             let deferred = deferredKinds?() ?? []
 
         for kind in kindOrder {
@@ -1968,7 +1998,7 @@ public final class Indexer: @unchecked Sendable {
                 func flushText(drainAll: Bool) {
                     let floor = drainAll ? 0 : textBatchSize    // keep up to one partial batch between flushes
                     guard buf.count > floor else { return }
-                    buf.sort { $0.text.count < $1.text.count }
+                    Self.sortByLength(&buf) { $0.text }
                     // Carve the sorted window into textBatchSize buckets, then hand the WHOLE set to
                     // embedTextBatches in one serialized call. By default that double-buffers batch
                     // K+1's GPU forward over batch K's host readout; with OMNI_ASYNC_EVAL=0 it is a
@@ -3602,11 +3632,13 @@ public final class Indexer: @unchecked Sendable {
         let start = c.unit ?? 0
         let budget = start == 0 ? Self.firstWindowBytes : FileExtractor.maxTextBytes
         var text = "", starts: [Int] = [], bytes = 0, page = start, own: [String] = []
+        var chars = 0   // a running count, as extractPDF keeps it: `text.count` a page is quadratic
         while page < pageCount, page == start || bytes < budget {
             let s = autoreleasepool { doc.page(at: page)?.string ?? "" }
-            starts.append(text.count)
-            text += s
-            if !s.hasSuffix("\n") { text += "\n" }
+            starts.append(chars)
+            let piece = s.hasSuffix("\n") ? s : s + "\n"
+            text += piece
+            chars += piece.count
             bytes += s.utf8.count
             own.append(s)
             page += 1
@@ -4091,7 +4123,7 @@ public final class Indexer: @unchecked Sendable {
         func flushTextU(drainAll: Bool) {
             let floor = drainAll ? 0 : textBatchSize
             guard tBuf.count > floor else { return }
-            tBuf.sort { $0.text.count < $1.text.count }
+            Self.sortByLength(&tBuf) { $0.text }
             let carve = embedder.interactiveQueryActive ? Swift.min(textBatchSize, Self.searchCarve) : textBatchSize
             var groups: [[(fid: Int, idx: Int, text: String, snippet: String, locator: String, key: String)]] = []
             while tBuf.count > floor {
@@ -4266,6 +4298,15 @@ public final class Indexer: @unchecked Sendable {
 
     // MARK: - Pipeline
 
+    /// Nothing for a pass to do with `file`: the index holds it at this date and size, no rule
+    /// reads it again and no turn of it is owed. A file whose read never finished is passed over
+    /// like an unchanged one until it changes; a forced pass (a full reindex) tries it again.
+    private func passesOver(_ file: CrawledFile, force: Bool, known: VectorStore.KnownFiles) -> Bool {
+        !force && ((known[file.path].map { $0.modified == file.modified && $0.size == file.size } ?? false)
+            && !rereadsNow(file) && !streams.inProgress(file.path)
+            || quarantine.contains(path: file.path, modified: file.modified, size: file.size))
+    }
+
     /// Bounded concurrent-decode -> serial-consume. `consume` is invoked in file order,
     /// serially, on the calling thread; decode runs on up to `activeProcessorCount`
     /// background cores. At most that many items are outstanding (bounds memory).
@@ -4297,22 +4338,22 @@ public final class Indexer: @unchecked Sendable {
         producerQ.async {
             for (i, file) in files.enumerated() {
                 sem.wait()   // bound outstanding ITEM COUNT (decoding + decoded-not-consumed)
+                // A file passed over decodes nothing: no estimate and no share of the byte budget.
+                let unchanged = self.passesOver(file, force: force, known: known)
+                if unchanged {
+                    cond.lock(); ready.items[i] = DecodedItem(file: file, unchanged: true); cond.broadcast(); cond.unlock()
+                    continue
+                }
                 let est = self.estimatedDecodedBytes(file, settings: settings)
                 cond.lock()
                 while ready.outstandingBytes > 0 && ready.outstandingBytes + est > byteCap { cond.wait() }
                 ready.outstandingBytes += est; ready.estimates[i] = est
                 cond.unlock()
-                // A file whose read never finished is passed over like an unchanged one until it
-                // changes; a forced pass (a full reindex) tries it again.
-                let unchanged = !force && ((known[file.path].map {
-                    $0.modified == file.modified && $0.size == file.size
-                } ?? false) && !self.rereadsNow(file)
-                    && !self.streams.inProgress(file.path)
-                    || self.quarantine.contains(path: file.path, modified: file.modified, size: file.size))
-                if self.isCancelled || unchanged {
-                    // On cancel, mark abandoned (unless genuinely unchanged) so the consumer skips it
-                    // instead of counting it as "skipped" - it just hasn't been processed yet.
-                    let item = DecodedItem(file: file, unchanged: unchanged, abandoned: self.isCancelled && !unchanged)
+                if self.isCancelled {
+                    // On cancel, mark abandoned (a file passed over is not: it went above) so the
+                    // consumer skips it instead of counting it as "skipped" - it just hasn't been
+                    // processed yet.
+                    let item = DecodedItem(file: file, abandoned: true)
                     // broadcast (not signal): the cond now has two wait predicates - the consumer waiting
                     // for an item AND the producer waiting for byte budget - so wake all to avoid a lost
                     // wakeup landing on the wrong waiter.

@@ -387,10 +387,13 @@ final class HTTPServer: @unchecked Sendable {
             }
             finish()
 
+            // SERIALIZED HERE, on the handler's task: the network queue is one queue for every
+            // connection's reads and accepts, and gzip over an answer that carries a sheet of
+            // pictures held all of them for as long as it took.
+            let bytes = resp.serialize(keepAlive: keepAlive, acceptEncoding: req.headers["accept-encoding"])
             // Hop back to the network queue to write and continue the loop.
             self.queue.async {
-                self.write(resp, to: conn, keepAlive: keepAlive,
-                           acceptEncoding: req.headers["accept-encoding"]) {
+                self.send(bytes, to: conn) {
                     if keepAlive {
                         self.answered(conn)
                         self.touchIdle(conn)
@@ -448,7 +451,11 @@ final class HTTPServer: @unchecked Sendable {
 
     private func write(_ resp: HTTPResponse, to conn: NWConnection, keepAlive: Bool,
                        acceptEncoding: String? = nil, completion: @escaping () -> Void) {
-        let bytes = resp.serialize(keepAlive: keepAlive, acceptEncoding: acceptEncoding)
+        send(resp.serialize(keepAlive: keepAlive, acceptEncoding: acceptEncoding), to: conn, completion: completion)
+    }
+
+    /// A serialized response onto the connection. On `queue`.
+    private func send(_ bytes: Data, to conn: NWConnection, completion: @escaping () -> Void) {
         touchIdle(conn, after: writeTimeout)
         conn.send(content: bytes, completion: .contentProcessed { _ in
             completion()

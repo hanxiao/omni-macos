@@ -517,7 +517,7 @@ What had to change in the suite to get there:
 - THE TABLE (`BenchTable`): Indexing, Queries, Search under load (a search every 50 ms on a copy of
   the store while one bulk change runs: rewrite 5,000 files, delete 50,000, remove a top folder,
   remove every image, reclaim), Mechanisms. The result sheet shows it; Copy and Save take the full
-  report; the upload (consent, as before) is `BenchUpload`: the table plus the old top-level
+  report; the upload (opt-in since 2026-12-02: ui.md, "Developer mode") is `BenchUpload`: the table plus the old top-level
   throughput fields, under the collector's 8 KB limit.
 - CASES DROPPED: p05 edit reuse (never emitted its result: arms renamed under it), p19 cap sweep
   (the representation no longer depends on the cap), p12 media tagging (toggled a setting nothing
@@ -679,6 +679,17 @@ What had to change in the suite to get there:
     (EXC_BAD_ACCESS in IDIndex.deinit on a fresh store); they are built in init now.
   - M3 Ultra: smoke 16/16; two headless full runs 16/16, ~12.5 min each; in the app (isolated,
     uploads off) 16/16 in 13 min 54 s, other processes' CPU median 21.3% over the run.
+- bench-v11 (2026-12-02), after the performance pass made the store's write 1.77x faster (index.md,
+  "The performance pass of 2026-12-02"):
+  - THE STORE IS PACKED BEFORE THE CASES ON IT RUN (`compact(minFreeRatio: 0)` in `store_build`'s
+    settle). Under v10 it was whatever the store's own repack left: coverage's completion owes one,
+    spent five seconds later, which fell inside a slow write (the rows after it stayed unpacked:
+    2,026 MB) and after the close of a fast one (none packed: 2,762 MB). The same engine read bulk
+    deletes 4.34 s on the first and 5.79 s on the second, and a row count at open 164 ms and 378.
+    Packed, both builds' stores are 1,948-1,951 MB over six runs, and the bulk changes read 3.78,
+    1.14 and 0.95 s (delete, folder, kind) where v10's partly packed store read 4.34, 1.34 and 1.11.
+  - A v10 row on the store (search under load, the queries, open) is not a v11 row. The suite id
+    says which.
 - `--only store_build,search_under_writes` runs a subset (2 min); the report marks it SUBSET RUN.
   With OMNI_SEARCH_TIMING=1 every slice, checkpoint and slow search logs its phases.
 - WHAT IT FOUND ON ITS FIRST FULL RUN: a 1.3-1.8 s stall in the bulk delete (tombstones over budget
@@ -905,3 +916,110 @@ Found while proving the 0.20.3 update (docs/screenshots.md, "Video only").
   searches, open) as the sidebar words them, `calendarDay` and `mainPoolPosts`.
 - A renamed copy is a new user: it stops at "Where Omni runs" until `-omni.computeUnit gpu` is among
   its arguments, and every step after that is sent to a window showing the chooser.
+
+## The README's pictures, and the steps for them (2026-12-02)
+
+- `Tools/readme/demo-home.sh <dir>` builds a home of public material (this repository's text, the
+  eval's office files, sixteen arXiv papers, eighteen Met open-access paintings, the site's films, a
+  spoken note, a typeset scan); `Tools/readme/shots.sh <home> <new scratch> [app] [name...]` indexes
+  it in an isolated renamed copy and writes `docs/assets/readme/<name>-<light|dark>.webp`. Nothing
+  of the user's is on a picture, and the screen is never captured: `shotwin` writes one window as
+  the window server draws it.
+- `frame:<w>x<h>@clear` moves the window from under the pointer. The pointer does not move in a
+  run nobody sits at, and wherever it rests the row under it is drawn hovered in every picture.
+- `listen` now takes the OCR workspace's steps (`ocropen`, `ocrleave`, `ocrwait`, ...). They were
+  the scripted run's alone, so a listening harness that sent one read "unknown step" and the
+  workspace stayed empty. `ocr` first: the session exists once the workspace has been shown.
+- The timeline's day is fed, not recorded: `Tools/readme/frames.swift` draws the home's own files as
+  a full-screen viewer shows them (a paper two pages at a time, a deck's slides from `omni-pages`,
+  paintings), one `shotfeed` per shot with its own `hoursAgo`, since a feed's moments are 5 s apart
+  and a day of them would be one dot on the track. `browse:<dbDir>/Screenshots` opens the timeline.
+- `appearance:<look>` sets `NSApp.appearance`, which nothing in the app does. After it a toolbar
+  group over the OCR workspace stayed drawn in the old appearance, glass and symbols both, until the
+  toolbar was next laid out: four of four times when the document had been transcribed in that
+  process before the first change (the Open, Save, Copy, Share group), every group once in the Raw
+  Text view, never after a later change. The share item as a plain button changed nothing (tried,
+  reverted). `shots.sh` switches the view away and back after each change. NOT KNOWN: whether a
+  change of the system's appearance does the same. That is the path a user takes, and trying it
+  changes the whole Mac, so it was left for a person at the window.
+- The pictures are at the display's scale (1x on the 1920 x 1080 display they were taken on: 1,348
+  x 868 for the 1,280 x 800 window with its shadow), and the traffic lights are grey: activation
+  is cooperative since macOS 14, and a background launch is not given the key window. Taken again on
+  a Retina display, by hand in front of the window, they are 2x and lit.
+
+## The suite on a Mac that is not the bench Mac (2026-12-02)
+
+An M4 Pro MacBook on macOS 26.7 with Xcode 27.2, the Nano model only, no external volume.
+
+- `OMNI_NANO_MODEL_DIR` alone. With `OMNI_MODEL_DIR` unset the Small tests skip (20); pointed at
+  Nano they fail on "nano_text" and on parity, which reads as five engine failures and is none.
+- TWO TESTS FAILED ON THE COMMITTED TREE THERE, both for what the Mac is, and both now say so:
+  - `PhotoSourceIndexTests.testUnreadablePhotoSourceDoesNotSweepItsRows` seeds a Photos row no
+    asset stands behind and expects it kept because the source cannot be read ("never granted").
+    A shell launched from an app that holds the Photos grant can read it, and the row is rightly
+    swept. The test skips when `PhotoLibrary.isAuthorized`.
+  - `ScreenTextTests.testALineAcrossPiecesIsReadOnce`: this macOS's reader gives four words of one
+    line as two ("invoice 207", "paddle 211", "quarry 212", "saddle 214"), mid-piece, far from any
+    seam; 21 lines of 21, nothing lost and nothing twice. The count and the word-for-word check
+    counted them as four words too many. The test joins two neighbours that spell the word drawn
+    at their place and counts each as a misreading, so a gap put in at every seam (60 words of
+    380) still fails the 97%.
+- THE EVAL NEEDS NO VOLUME: `omni-verify evalbed <dir>` builds the bed where it is told (index.md,
+  "The performance pass of 2026-12-02": how two indexes of one bed compare). It needs `omni-pages`
+  beside `omni-verify` (`swift build -c release --product omni-pages`, in the baseline's tree too)
+  and refuses to run without it: five runs here scored a bed with no Numbers words and no deck
+  pictures before the served probe showed it.
+- THE PROBE AND THE EVAL AGREE ON THE FILE, NOT ALWAYS ON THE PAGE. On the final build the probe
+  reads R@1 0.826 against the eval's 0.832: the same file for every query, and two `long` queries
+  whose served passage starts at the foot of the page before the labeled one. That is the
+  passage's page by design, not a regression; an A/B through the probe compares probe with probe.
+- A SERVING INSTANCE FROM THIS MAC'S SCRATCH FOLDER NEEDS A SHORT PATH: the CLI's socket path is
+  capped at 103 bytes. A link to the scratch folder from a short one (`/tmp/claude-501/sp`) and
+  `serve-eval.sh` given the linked paths, with a renamed copy of the app as its third argument
+  (`Scripts/chaos-app.sh`), so its preferences are the copy's.
+- `Tools/agenteval/cold-probe.sh <bed> <new scratch> <renamed app> [keepcache]`: the copy's Metal
+  cache moved aside, a fresh clone of the bed's index served, every eval query asked once in
+  order, the searches over 120 ms listed, the perf log's `passages` and `served-search` lines
+  beside them. One search of 600 ms among 195 does not move a p50 or a p90; it is found by asking
+  each query once of a new instance and reading the worst. It refuses the app's own bundle id.
+
+## An older macOS in a virtual machine (2026-12-02)
+
+The claims about macOS 14 and 15 had been read off the binary (deployment target 14.0, every
+Liquid Glass symbol weak, each use behind an availability check) and off code. `Tools/oldmac/
+review.sh <tart machine> <renamed Omni.app> <new out dir> [documents]` runs the app there: a Tart
+machine from a Cirrus Labs image (`macos-sonoma-vanilla`: 14.8.7; `macos-sequoia-vanilla`: 15.7.7;
+`macos-golden-gate-vanilla:27.2` for the system after Tahoe; user admin, logged in, Remote Login
+on), the app, the Nano model, the OCR model and a folder of documents copied in over ssh, and
+`guest-review.sh` driving the copy through the perf script in the guest's own session (a process
+started from ssh as the console's user reaches the window server). `shotwin` pictures a window as
+the guest's window server draws it; no Screen Recording grant is involved, the app pictures its own.
+
+- THE GUEST'S GPU IS NOT A GPU TO INDEX ON. The paravirtual device loads Nano (weights 0.4-1.3 s,
+  the self-test 1.3-3.3 s), passes the media self-test and embeds queries; the launch pass over
+  eleven documents ended in `[METAL] Command buffer execution failed: Caused GPU Hang Error` and the
+  process. The folder is added paused (`-omni.pausedRoots`), so the list is empty there and
+  everything around it is real. An OCR run is not expected to survive either: the find bar is
+  pictured as the document opens.
+- What it found that reading had not: the OCR find bar's chip-wide patch of bar material and the
+  hairline between Back and Forward, both before Tahoe only (ui.md, "A second reader").
+- Tart is a download (github.com/cirruslabs/tart releases, a notarized app with the `tart` binary
+  inside), an image 24 GB compressed and 30 on disk; `TART_HOME` moves its store. macOS allows two
+  guests at a time.
+- A NEW GUEST HAS NO python3 (the stub asks for the developer tools): the 27.2 run printed "no
+  ui.json" for every state line while the perf log beside it had the clicks. The guest's driver
+  reads the app's JSON with `plutil -extract <key> raw`, which every macOS has.
+- A SHEET IS NOT IN ITS WINDOW'S PICTURE. `shotwin:main` with the Link sheet up gave the window
+  dimmed and no sheet (the sheet is a window of its own), and read as "the sheet was pictured" for
+  a day. `shotwin:sheet` pictures the window that has a sheet with the sheet over it (the window
+  server's own composite of this app's windows above that one; no other app's window is in it).
+- The welcome screen is never `ready`, and the perf script waited for ready: `OMNI_PERF_SCRIPT_PHASE
+  =any` starts it whatever the phase.
+- zsh KEEPS `$!` AS WRITTEN IN AN ASSOCIATIVE ARRAY ELEMENT'S ASSIGNMENT (`PIDS[$1]=$!` stores the
+  two characters). A driver of two instances that kept its pids that way killed neither and its
+  footprint watchdog watched nothing: both instances were found by `pgrep -x Omni` afterwards,
+  which is why that check ends every run. `local pid=$!; PIDS[$1]=$pid`.
+- THE LINK SHEET IS PICTURED THROUGH A REAL PAIRING: two isolated instances of one renamed copy
+  (their own index folders, so their own identities; `-omni.link.port` 51499 and 51498,
+  `-omni.link.bonjour NO`), `linkwindow:open` on both, `linkpair:127.0.0.1:51498` on the first,
+  `linkcode:<file>` there and `linkaccept:<file>` on the second, `shotwin:sheet` at each state.

@@ -125,6 +125,33 @@ final class VectorStoreReducerTests: XCTestCase {
         }
     }
 
+    /// Tombstoned rows are skipped, through the flat mask the reducer fills from the set: the same
+    /// winners as the reference over a corpus whose dead rows cannot score.
+    func testTombstonedRowsAreSkipped() {
+        var rng = XorShift(0xDEADF00D)
+        for trial in 0 ..< 400 {
+            let F = 1 + rng.int(200)
+            let (rows, fileID, fc, tables) = makeCorpus(files: F, maxChunks: 12, rng: &rng)
+            let n = rows.count
+            var scores = [Float](repeating: 0, count: n)
+            for i in 0 ..< n { scores[i] = Float(i) * 1.0009 + rng.f01() * 0.4 }
+            for i in stride(from: n - 1, to: 0, by: -1) { let j = rng.int(i + 1); scores.swapAt(i, j) }
+            var dead = Set<Int32>()
+            for i in 0 ..< n where rng.int(5) == 0 { dead.insert(Int32(i)) }
+            dead.insert(Int32(n + 3))   // a tombstone past the rows is ignored
+            var masked = scores
+            for d in dead where Int(d) < n { masked[Int(d)] = .nan }
+            let filter = randomFilter(&rng)
+            let topK = [1, 10, 50][rng.int(3)]
+            let got = VectorStore.reduceTopK(scores: scores, fileID: fileID, occSlot: identity(fileID.count), fileCount: fc,
+                                             rows: rows, tables: tables, filter: filter, topK: topK, dead: dead)
+            let want = VectorStore.reduceTopKReference(scores: masked, rows: rows, tables: tables, filter: filter, topK: topK)
+            XCTAssertEqual(got.map(key), want.map(key), "trial \(trial): n=\(n) dead=\(dead.count)")
+            XCTAssertFalse(got.contains { h in dead.contains { Int($0) < n && tables.path(rows[Int($0)]) == h.path && rows[Int($0)].chunkIndex == h.chunkIndex } },
+                           "trial \(trial): a tombstoned row won")
+        }
+    }
+
     /// Ties ACROSS files at the top-K boundary: result count and the multiset of returned scores must
     /// match the reference (the exact set of boundary files may differ - both use an unstable sort).
     func testReducerTiesAcrossFilesBoundary() {

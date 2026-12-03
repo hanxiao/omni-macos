@@ -3,7 +3,8 @@ import SwiftUI
 import AppKit
 import OmniKit
 
-// The hidden "Paper" button's run.
+// The benchmark's run: Settings > Performance > Benchmark, a section shown in developer mode only
+// (AppModel.developerMode).
 //
 // Mirrors runProfiling()'s structure (AppModel.swift) - guard, pause, defer-restore, detached work,
 // publish progress - and adds the three things a 25-minute run needs that a 30-second one does not:
@@ -189,13 +190,16 @@ extension AppModel {
         lastPaperReport = outcome.report
         lastPaperReportText = outcome.text
         lastPaperReportURL = outcome.savedTxtURL
-        // A cancelled run is a partial table, kept locally and never shared.
-        if !cancel.on, outcome.report.result.status == .complete || outcome.report.result.status == .partial,
-           ProfilingService.ensureConsent() {
+        // Sent only with "Share results" on, which starts off and which nothing asks about. A
+        // cancelled run is a partial table, kept locally and never shared.
+        let finished = !cancel.on && (outcome.report.result.status == .complete || outcome.report.result.status == .partial)
+        if omniPerfEnabled {
+            omniPerfLog("bench-done status=\(outcome.report.result.status) share=\(shareProfilingResults) sent=\(finished && shareProfilingResults)")
+        }
+        if finished, shareProfilingResults {
             let payload = BenchUpload(report: outcome.report, appVersion: Self.appVersion, model: modelVariant.rawValue)
             Task { await ProfilingService.upload(payload) }
         }
-        shareProfilingResults = ProfilingService.uploadsEnabled
 
         // Hand the sheet over rather than swapping the route in one tick: dismissing and presenting
         // in the same runloop pass drops the incoming sheet often enough to be a bug, and the thing

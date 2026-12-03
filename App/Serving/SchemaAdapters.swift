@@ -364,11 +364,12 @@ enum GeminiAdapter {
 enum SearchAdapter {
     static func handle(_ req: HTTPRequest, _ backend: any ServingBackend) -> HTTPResponse {
         guard let body = JSONBody.object(req) else { return badRequest("invalid JSON body") }
+        // ITS OWN FIELDS BY THE TOOL'S CHECK (`ownSchema`): a type or a range that does not fit is
+        // refused, naming what would. Read one by one with `as?`, {"top_k": "3"} answered with
+        // twenty results and {"group_duplicates": "false"} grouped, and nothing said so.
+        if let bad = MCPAdapter.invalidArgument(body, ownSchema) { return badRequest(bad) }
         let query = (body["query"] as? String) ?? ""
-
         let topK = (body["top_k"] as? Int) ?? 20
-        // Refused, not clamped: a caller that asked for 5000 and got 200 read 200 as all there were.
-        guard (1 ... 200).contains(topK) else { return badRequest("'top_k' must be between 1 and 200, got \(topK)") }
 
         // A field this endpoint does not take is refused, not ignored: {"ext": "pdf"} beside the
         // query returned .h and .py files, and nothing said the filter was dropped.
@@ -408,13 +409,12 @@ enum SearchAdapter {
         let group = (body["group_duplicates"] as? Bool) ?? true
         // `offset` and `sort` as the MCP tool takes them: a page of the same ranking, and newest
         // first among the top matches.
-        let offset = max(0, min((body["offset"] as? Int) ?? 0, 200))
+        let offset = (body["offset"] as? Int) ?? 0
         let sort = (body["sort"] as? String)?.lowercased() ?? "relevance"
-        guard sort == "relevance" || sort == "date" else { return badRequest("'sort' must be 'relevance' or 'date'") }
         // The MCP tool's pool: at least `summaryPool` deep whatever the page, so a page is a slice
         // of one ranking. Cut to top_k + offset, a small top_k fetched fewer name matches
-        // (fuseLexical) and tied copies reordered from page to page.
-        let deep = min(max(topK + offset, MCPAdapter.summaryPool), 400)
+        // (fuseLexical) and tied copies reordered from page to page. A date sort's is fixed.
+        let deep = MCPAdapter.poolDepth(topK: topK, offset: offset, byDate: sort == "date", cap: 400)
         // The pictures among the results as one sheet, as the MCP tool draws them (MCPAdapter.sheet).
         // ONLY WHEN ASKED FOR here: this answer is JSON a program reads, or an agent's curl prints
         // into its own context, and a megabyte of base64 nobody asked for is a picture to neither.
@@ -423,8 +423,10 @@ enum SearchAdapter {
             let pool = backend.groupedResults(backend.list(filter: filter, topK: deep), enabled: false, limit: deep)
             let groups = offset < pool.count ? Array(pool[offset ..< min(pool.count, offset + topK)]) : []
             let screen = ScreenHints.moments(groups.map(\.representative))
+            // `more`: there is a next page (`ranked` is the pool's depth, not how many there are).
             var out: [String: Any] = ["results": rows(groups, backend: backend, scored: false, screen: screen),
-                                      "grouped": false, "offset": offset, "ranked": pool.count]
+                                      "grouped": false, "offset": offset, "ranked": pool.count,
+                                      "more": offset + groups.count < pool.count || pool.count >= deep && !groups.isEmpty]
             if pictures, let made = sheet(groups.map(\.representative), offset: offset, screen: screen) { out["sheet"] = made }
             return HTTPResponse.json(out)
         }
@@ -433,6 +435,11 @@ enum SearchAdapter {
         var pool = backend.groupedResults(hits, enabled: group, limit: deep)
         if sort == "date" { pool.sort { $0.representative.modified > $1.representative.modified } }
         let groups = offset < pool.count ? Array(pool[offset ..< min(pool.count, offset + topK)]) : []
+        // Weaker matches judged over the pool, as the tool's text marks them: over the page, a
+        // second page's rows were weak or not against that page's own best.
+        let poolWeak = VectorStore.weakFold(pool.map(\.representative))
+        let weaker = groups.indices.map { offset + $0 < poolWeak.count ? poolWeak[offset + $0] : false }
+        let deeper = sort != "date" && (pool.count >= deep || hits.count >= fetch)
         // `max_snippet`, as the MCP tool takes it: each text result's snippet becomes the part of
         // its chunk that matches, up to that many characters. Absent, the stored snippet as before.
         var passages: [Passage?] = []
@@ -440,8 +447,9 @@ enum SearchAdapter {
             passages = textPassages(groups.map(\.representative), query: query, vector: vector, width: min(width, 2000), backend: backend)
         }
         let screen = ScreenHints.moments(groups.map(\.representative))
-        var out: [String: Any] = ["query": query, "results": rows(groups, backend: backend, passages: passages, screen: screen),
-                                  "grouped": group, "offset": offset, "ranked": pool.count]
+        var out: [String: Any] = ["query": query, "results": rows(groups, backend: backend, passages: passages, screen: screen, weaker: weaker),
+                                  "grouped": group, "offset": offset, "ranked": pool.count,
+                                  "more": offset + groups.count < pool.count || deeper && !groups.isEmpty]
         if pictures, let made = sheet(groups.map(\.representative), offset: offset, screen: screen) { out["sheet"] = made }
         return HTTPResponse.json(out)
     }
@@ -459,23 +467,51 @@ enum SearchAdapter {
     /// This endpoint's own fields; the filters are SearchArgs.keys.
     static let fields: Set<String> = ["query", "top_k", "offset", "sort", "group_duplicates", "max_snippet", "filters", "include_images"]
 
+    /// Those fields as the `search` tool's schema declares them, for the tool's own check, with the
+    /// two ranges that are wider here. REFUSED, NOT CLAMPED: a caller that asked for 5000 and got
+    /// 200 read 200 as all there were, and offset 500 answered as offset 200. The filters are read
+    /// by SearchArgs, which takes a date as epoch seconds too and says so itself.
+    nonisolated(unsafe) private static let ownSchema: [String: Any] = {   // immutable
+        let tool = MCPAdapter.tools(withSources: false).first { $0["name"] as? String == "search" }
+        let all = (tool?["inputSchema"] as? [String: Any])?["properties"] as? [String: Any] ?? [:]
+        var props = all.filter { fields.contains($0.key) }
+        props["top_k"] = ["type": "integer", "minimum": 1, "maximum": 200]
+        props["offset"] = ["type": "integer", "minimum": 0, "maximum": 200]
+        return props
+    }()
+
     /// Each text hit's matching passage (ServingBackend.passages), nil for the rest. Shared with
     /// the MCP search tool.
     static func textPassages(_ reps: [SearchHit], query: String, vector: [Float]?, width: Int, backend: any ServingBackend) -> [Passage?] {
-        let textual = reps.indices.filter { reps[$0].fileKind == FileKind.text.rawValue }
         var out = [Passage?](repeating: nil, count: reps.count)
         guard width > 0 else { return out }
-        if !textual.isEmpty {
-            let found = backend.passages(for: textual.map { (reps[$0].path, reps[$0].chunkIndex, reps[$0].locator) },
-                                         query: query, vector: vector, width: width)
-            for (j, i) in textual.enumerated() { out[i] = found[j] }
+        // A DOCUMENT THAT WON BY A PAGE'S PICTURE (a slide, a Numbers sheet: kind scan) showed the
+        // picture's tags: "clubs, roster, tablename, referees, names" for the sheet that holds the
+        // rating asked for. It shows that page's words, as a picture with text does below: the best
+        // of the file's other rows at the same page, through the same passage step, and that row's
+        // stored opening where the step leaves it (its budget, a drawing put off). A page with no
+        // words keeps the tags.
+        var ask: [(i: Int, hit: (path: String, chunk: Int, locator: String), opening: String?)] = []
+        for i in reps.indices where reps[i].fileKind == FileKind.text.rawValue {
+            if reps[i].kind == FileKind.text.rawValue {
+                ask.append((i, (reps[i].path, reps[i].chunkIndex, reps[i].locator), nil))
+            } else if let vector, let words = backend.textChunk(of: reps[i].path, vector: vector, besides: reps[i].chunkIndex,
+                                                               at: reps[i].locator, among: 32) {
+                ask.append((i, (reps[i].path, words.chunkIndex, words.locator), words.snippet))
+            }
+        }
+        if !ask.isEmpty {
+            let found = backend.passages(for: ask.map(\.hit), query: query, vector: vector, width: width, waits: false)
+            for (j, a) in ask.enumerated() {
+                out[a.i] = found[j] ?? a.opening.map { Passage(text: String($0.prefix(width)), opensChunk: true) }
+            }
         }
         // A PICTURE THAT WON BY ITS PICTURE showed its tags ("instagram, tweeted, nueva"), which say
         // nothing of why it matched. A picture with text (a screenshot) shows its text chunk that
         // best fits the query instead; one with none keeps its tags.
         if let vector {
             for i in reps.indices where reps[i].fileKind == FileKind.image.rawValue && reps[i].kind == FileKind.image.rawValue {
-                guard let c = backend.textChunk(of: reps[i].path, vector: vector, besides: reps[i].chunkIndex) else { continue }
+                guard let c = backend.textChunk(of: reps[i].path, vector: vector, besides: reps[i].chunkIndex, at: "Text", among: 6) else { continue }
                 out[i] = Passage(text: String(c.snippet.prefix(width)), opensChunk: true, locator: c.locator.isEmpty ? nil : c.locator)
             }
         }
@@ -488,12 +524,15 @@ enum SearchAdapter {
     ///
     /// `scored` false for a listing, which ranks nothing: its rows carry no score. `screen` is the
     /// moment of each row that is a screenshot Omni took, when the caller already has it.
+    ///
+    /// `weaker`: each row's fold as the caller judged it over its whole pool; not given, over these rows.
     static func rows(_ groups: [ResultGroup], backend: any ServingBackend, passages: [Passage?] = [],
-                     scored: Bool = true, screen: [String: ScreenHints.Moment]? = nil) -> [[String: Any]] {
+                     scored: Bool = true, screen: [String: ScreenHints.Moment]? = nil, weaker given: [Bool]? = nil) -> [[String: Any]] {
         // Lockstep rule as duplicateChunks: only trust a key whose modified matches the hit's.
         let contentKeys = backend.contentKeys(paths: groups.map { $0.representative.path })
         // Present only on a weaker match (VectorStore.weakFold), so a strong row is unchanged.
-        let weaker = scored ? VectorStore.weakFold(groups.map(\.representative)) : groups.map { _ in false }
+        let weaker = !scored ? groups.map { _ in false }
+            : given?.count == groups.count ? given! : VectorStore.weakFold(groups.map(\.representative))
         let screen = screen ?? ScreenHints.moments(groups.map(\.representative))
         return groups.enumerated().map { i, g in
             let hit = g.representative
@@ -700,7 +739,12 @@ func pathIsInIndexedRoot(_ path: String) -> Bool {
         return String(cString: r)
     }
     let realRoots = roots.map { real($0) ?? $0 }
-    if let resolved = real(path) { return inside(resolved, roots) || inside(resolved, realRoots) }
+    // The clipboard history is a root of the index and no served surface's to read: `ocr` and
+    // `tag_image` open the file they are given, so they are refused it here, by its own path or
+    // a link's.
+    let held = AppModel.unsharedFolders.flatMap { [$0, real($0) ?? $0] }
+    if inside(path, held) { return false }
+    if let resolved = real(path) { return !inside(resolved, held) && (inside(resolved, roots) || inside(resolved, realRoots)) }
     // Nothing there to resolve, so the read that follows fails anyway. Judged as before.
     guard inside(path, roots) else { return false }
     let linked = URL(fileURLWithPath: path).resolvingSymlinksInPath().path

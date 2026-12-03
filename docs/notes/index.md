@@ -3873,3 +3873,524 @@ fit, so the tiles are as large as the count allows. One picture alone still come
   line wider than what is under it, one word on a page; and pictures cut ahead of the draw make
   the sheet that drawing them one after another makes.
 
+
+## The served surfaces, reviewed for an agent's use (2026-12-02)
+
+MCP, the `omni` CLI and REST read end to end against an isolated instance on a home of public
+files (265 files: this repository, 16 papers, 18 paintings, decks and workbooks, two films, a
+spoken note, a scan), each finding reproduced there on the build before and checked on the build
+after.
+
+- A PAGE SAID NOTHING OF THE NEXT ONE. The pool is cut at its depth, so a page that ended where the
+  pool did read "20 more" and then nothing, where a search by meaning ranks every file there is.
+  `poolSummary(deeper:)`: the count is a floor ("20+ more") and the next `offset` is named while
+  one is taken. `--json` and `/v1/search` carry `more` (`ranked` is the pool's depth, not how many
+  match).
+- `sort: date` PAGES WERE SORTED OUT OF DIFFERENT SETS. The pool grew with the offset (top_k +
+  offset), so offset 20 put the newest of 30 first and offset 30 the newest of 40: rows repeated
+  and went missing. `poolDepth`: a date sort orders the top `summaryPool` matches whatever the
+  page, for the tool and for `/v1/search`, and a page past the set says so.
+- WEAKER MATCHES WERE JUDGED PER PAGE in the JSON rows (the text judged them over the pool): a
+  second page's rows were weak or not against that page's own best. One fold over the pool, both.
+- A LINKED MAC ANSWERED EVERY PAGE WITH ITS TOP RESULTS, numbered from 1. It gets the same
+  `offset` into its own ranking, numbers on from it, and a Mac with nothing past the offset is
+  named ("No more results at offset N on: ..."). Linked Macs are asked beside this Mac's search,
+  not after it. `macs: ["none"]` is this Mac only, as `[]` is and as `omni search --macs none` sent.
+- `read_file` CUT A PAGE WITHOUT A WORD. `next` named the unit after, so the rest of a page or a
+  line longer than `max_chars` was skipped by an agent that read on. One page or line longer than
+  the default now comes whole (up to 20,000 characters); a `max_chars` the caller chose is kept to
+  and the cut is said, with where to read on ("page 3 is cut at 1,000 of 4,249 characters (max_chars
+  up to 20000 reads more of it)", `cut` in `--json`). `offset` with `page` or `line` is refused: it
+  was taken over them silently.
+- `search_inline` READ ITS PATHS AS TYPED: "~/Documents/a.pdf" and a path with ".." named no
+  indexed file and the answer was "no passages matched". Read as `read_file` reads a path; a
+  relative path is refused. A scope too wide to rank (`inlineScopeLimit`) is an error that says so,
+  not an empty answer (`rankChunksInScope`).
+- THE CLIPBOARD HISTORY ANSWERED BY PATH. `search` and `read_file` held it back; `file_status`,
+  the content keys, tags and pooled vectors answered for whatever path they were given, a
+  `search_inline` scope of `~` covered it, and `ocr` and `tag_image` opened a clip by its path.
+  Every by-path read goes through `EngineServingBackend.served`, the inline scope takes
+  `excluding:`, and `pathAllowed` refuses the folder.
+- A CALLER ON THE NETWORK LEARNED WHAT IS ON THE DISK. `file_status` answered "no such file", "a
+  folder" or "outside the folders" for any path, which between them say whether it exists. With
+  the server open to the network (not the local scope, not the CLI's socket) a path outside the
+  indexed folders is "NOT indexed: outside the folders Omni indexes" and nothing more.
+- `file_status` SAID "indexing now (16 of 16)" OF AN INDEX LONG FINISHED: the first request of a
+  burst was handed the snapshot the last burst left, minutes old. `RecentValue.maxAge` (5 s): past
+  it one caller waits for a fresh value and the rest of its burst get the old one meanwhile.
+- `list_sources` WALKED THE PHOTOS ALBUMS ON THE MAIN THREAD (1,042 of 1,096 samples of the call
+  inside `PhotoLibrary.albums()`). The folders and sources are read on the main actor, the albums
+  on `ServedWork` after it: the main thread idle in 1,520 of 1,522 samples, the call 30 ms as before.
+- REST: `offset` past 200 is a 400 (it was clamped, and offset 500 answered as offset 200); the
+  response is serialized on the handler's task (gzip over a sheet of pictures held the one network
+  queue of every connection); 202 and 403 have their reason phrases.
+- CLI: `--` ends the options (`omni search -- --force flag`; it was joined into the query); an
+  answer that is not a tool result (the server's own 400, an envelope with no result) exits 2 with
+  what the server said (it printed nothing and exited 0).
+- The descriptors are built once (`allTools`, `loadingTools`): every `tools/call` reads its tool's
+  schema to check the arguments, and made all eleven to read one. `ocr` pages carry `page` from 1
+  beside `index` from 0; a search of scans says that `ocr` reads their pages.
+- REST READ A VALUE OF THE WRONG TYPE AS ABSENT. `{"top_k": "3"}` answered with twenty results,
+  `{"group_duplicates": "false"}` grouped, `{"min_score": "high"}` searched with no floor and
+  `{"folder": 7}` with no scope, each a 200, where the tool refuses the same slip by its schema.
+  `/v1/search` checks its own fields by that schema and that check (`SearchAdapter.ownSchema`,
+  `MCPAdapter.invalidArgument`; `top_k` and `offset` keep their wider ranges here), and
+  `SearchArgs.filter` refuses a `min_score`, `folder` or `folders` of the wrong type on every
+  surface. `max_snippet` past 2,000 is a 400 as it is for the tool (it was cut to 2,000 unsaid). A
+  null is absent, a date is still epoch seconds or ISO 8601, `sort` in any case.
+- A DOCUMENT THAT WON BY A PAGE'S PICTURE SHOWED THE PICTURE'S TAGS: "clubs, roster, tablename,
+  referees, names" under the Numbers sheet that holds the rating asked for. It shows that page's
+  words, as a picture with text shows its text: the best of the file's other rows at the same
+  page (`textChunk(of:vector:besides:at:among:)`), through the passage step, and that row's stored
+  opening where the step leaves it. "chess rating of Lena Hofmann" now answers with "Club members
+  Name | Rating | Joined ... Lena Hofmann | 1655 | 2022". A page with no words (a slide that is
+  only a picture) keeps its tags. Served surfaces only; the window's rows are as they were.
+- Checked again on the final build, an isolated instance on the generated bed: eleven tools,
+  eleven `omni` commands; one query through MCP, `omni` and `/v1/search` gives the same files in
+  the same order, `omni`'s text the tool's text and `omni --json` the REST body (6 of 6 once each
+  had been asked once: a first ask can show less of a long chunk than a later one, the passage
+  budget); three pages of five are the page of fifteen on MCP and REST; every route answers a bad
+  call in the shape of the API it follows. `agenteval.py load`, 16 clients: 566 searches/s, p50
+  27 ms, p99 57, no errors, `initialize` 0.5 ms beside them.
+- Measured, the build before against this one, both launched fresh on the same files and asked
+  the same requests in turn (`ab.py`, 300 a case, p50 before / after): `search` of a query neither
+  has seen 10.9 / 9.9 ms (after is faster by 1.1 ms in the paired median of each of three runs;
+  p90 34-49 / 32-47, p99 106-158 / 104-157), of a repeated one 6.4 / 5.2, `/v1/search` 8.6 / 7.5,
+  `tools/list` 1.56 / 1.51, `initialize` 0.41 / 0.41, `file_status` 0.42 / 0.39, `search_inline`
+  34 / 34.
+- BOTH ARMS FROM THE SAME START, OR THE TAIL IS THE CACHE'S. The passage step keeps the windows it
+  has embedded, and an instance that had answered some ten thousand searches was compared with one
+  just launched: the new build read p90 47 ms against 14 and p99 136 against 50, in the passage
+  step alone (`passages ... total=` in the perf log: 0.3 windows a search against 0.9). Launched
+  together and asked the same unseen queries, the two logs' passage steps are the same line (p90
+  31 ms, p99 132, 1.35 windows a search). A fixed query list is also only new once: `SALT` makes
+  another.
+
+## The performance pass of 2026-12-02
+
+Han: "fix all the performance issue, make every thing runs 100x faster without compromising any
+features, quality, uiux or breaking anything". Reviewed: the store's write and search paths, the
+indexer's host work, the readers behind `read_file`, the served surfaces under load, the main
+thread. Each change below was measured against the committed build, arms in turn; what did not
+move is listed too. Nothing here changes what is indexed, ranked or shown.
+
+WHERE THE TIME IS. Indexing 265 files (4,695 texts) from nothing: 93.7 / 94.1 / 96.1 s before,
+91.7 / 93.7 s after (a third run of the new build beside the test suite read 106.0 s). The pass
+waits on the GPU: a sample of the process is the host parked on it, and the process's own GPU time
+(`gpuq.py`, what Activity Monitor reads) is 91.0 s of the 101.4 s from launch to the pass's end,
+89-98% in each ten seconds after the first (91.6 of 100.3 s on a second run). "The kernel
+review" put text at ~20 of the GPU's ~28 TFLOPS already. So no host fix moves it, and
+half of a new query's 10 ms is its embedding (the same query again is 5). The hundredfold is where
+work was being repeated, not where the model runs.
+
+- A DEBUG LEVER READ FOR EVERY VECTOR POSITION. `ProcessInfo.processInfo.environment` builds a
+  dictionary of the whole environment at each access, and `OMNI_FREE_AUDIT` was read that way each
+  time a position was handed out, with seven more levers a search or a write: 939 of 2,261 samples
+  of `replaceMany` in the old build were that getter. `VectorStore.env` is `getenv`. Writing the
+  benchmark's million-row store: 21,766 -> 38,504 chunks/s (43.5 -> 24.6 s; three rounds in turn,
+  21,408-21,994 against 37,582-38,529). Re-indexing changed files under a search every 50 ms:
+  1.64 -> 1.32 s, the searches' p95 21.6 -> 18.5 ms.
+- `read_file` READ THE WHOLE FILE AGAIN FOR EACH STRETCH. A deck or workbook was unzipped and
+  parsed, a Numbers document drawn by the helper, a PDF opened and its first page read to tell a
+  scan, a source file split into lines, per call. The last few are held (`RecentReads`: by path,
+  modified time and size; `HeldPDF` its page count and the pages read, `HeldText` its lines), a few
+  megabytes, let go after two minutes. The next page of a Numbers workbook 617-658 ms -> 0.78 ms,
+  of an xlsx 1.37 -> 0.62, of a pptx 0.90 -> 0.47; a PDF's pages read again 20.5 -> 1.2 ms; a
+  600 KB source file by line 15.0 -> 1.2 ms. A changed file is read again (TextSliceTests).
+- THE TOOL DESCRIPTORS WERE BUILT PER CALL (above), and gzip ran on the network queue: eight
+  keep-alive clients on one repeated query 413 -> 635 requests/s (p50 19.2 -> 12.5 ms, four
+  rounds); on a new query each time 148 against 160, which is the GPU's.
+- THE ORPHAN LIST WAS REBUILT THROUGH SETS on every write that touched a slot (a set of the whole
+  list to add one, a hash of every orphan to drop none). The list is ascending and unique: each
+  touched slot is looked up in it and one linear merge writes it, only when a slot really enters or
+  leaves. Not visible on the benchmark's store, which has no orphans; on the bench index's 3.77M
+  the merge was 40-49 ms after any write ("Heavy CRUD review"; not re-measured here: that index is
+  on a volume this Mac did not have).
+- TOMBSTONES AS A FLAT MASK in the two loops that visit every row (the per-file reduction, the
+  known-files pass): a hash probe a row from the first tombstone on. `knownFiles` reads each file's
+  facts once (one live row a file through the dense file-id mirror), not every row's.
+  VectorStoreReducerTests: no tombstoned row wins, 400 random trials against the old loop.
+- HEX BY TABLE (`StoreSchema.hex`) for chunk keys and content keys: 16 `String(format:)` a key.
+- A PDF's PAGE STARTS AS A RUNNING COUNT (`text.count` a page walked the text so far: quadratic in
+  pages), a flush sorted by lengths counted once (`sortByLength`: a count is a grapheme walk, and
+  the comparator made two a comparison), the mel filterbank summed over each row's own span (the
+  same bits: the terms left out are the +0.0 a zero weight gave; a non-finite spectrum takes every
+  bin as before), the row stamp handed its array (a copy of 56 bytes a row was made inside the
+  hold). Each is exact, by test where a test could tell (OfficeDocumentTests, TextSliceTests).
+- THE MAIN THREAD: a copied picture is encoded off it (`ClipboardMonitor.Reading`: a TIFF was
+  made a PNG there for every picture any app copied, and one that text wins over was read and
+  thrown away), `list_sources` walks Photos off it (above), the sidebar's folder symbols are
+  cached, and the served searches' history is saved at a pace set by what a save costs (20 times
+  the last write, 2 to 60 s).
+- A PASS OVER UNCHANGED PICTURES ASKED EACH ONE FOR ITS SCREENSHOT MARKER. A wave's pictures are
+  put screenshots first (`indexingOrder`), the marker is an extended attribute, and `getxattr` is
+  12 us a file whether the attribute is there or not (100,000 files: 1.2 s, where `lstat` is
+  1.0 us). It was asked of every picture in the wave before the pipeline found the file unchanged:
+  14.5 us a file of a pass with nothing to do, where text cost 3.8, at every launch and every
+  restart of a pass. `passbench` never saw it: its files were text. Now only a file with work is
+  asked (`passesOver`, the pipeline's own verdict, made once for the order and once in the
+  producer), and the work keeps the order it had (IndexingOrderTests: 200 random choices of the
+  files passed over against the old order). The same verdict is made BEFORE the decode estimate
+  and the byte budget, which a file passed over never uses: an extension read through NSString
+  and one more turn of the pipeline's lock a file, for every kind.
+  `omni-verify passbench <model> <n> [images|text] [passes]`, old and new in turn, twice:
+  20,000 pictures 0.29 0.29 -> 0.08 0.08 s by the order alone; 100,000 pictures 0.39 0.39 ->
+  0.25 0.25 s by the verdict's place (30 passes each, medians), so 1.45 -> 0.25 s in all, 14.5 ->
+  2.5 us a file; 20,000 text files 3.8 3.9 -> 2.2 2.2 us a file. A sample of what is left: the
+  walk itself (`open`, `getattrlistbulk`), the hand-off between the pipeline's two threads, and
+  path hashing, none of it over a few tenths of a microsecond a file.
+- A LAUNCH ASKED FOR ITS MODEL 230 MS AFTER IT COULD HAVE. The app's model is made 75-90 ms after
+  exec and asks for its load there, in a task on the main actor, which AppKit holds until it has
+  finished launching: `launch bootstrap` came at 300-350 ms (the main thread in `finishLaunching`,
+  under `_customizeMainMenu` and `_addTextInputMenuItems`, loading the Writing Tools library for the
+  Edit menu). Everything of the load began there. What the load is, from its own lines now in the
+  perf log (`engine-init weights ..., then ... for the tokenizer`, `engine-selftest ...`): the
+  weights 79-97 ms (1.9 GB, read and evaluated); the tokenizer 225-233 ms in a launching app and
+  185-196 alone in a warm process, all of it the tokenizers library deserializing tokenizer.json
+  (128,000 tokens, 280,000 merges; `ModelWrapper`'s untagged enum read twice), beside the weights
+  and so the longer of the two; then the media self-test, 295-327 ms: six tower forwards and the
+  first use of every kernel they need.
+  The load needs nothing of the app but its settings, so it begins when the model is made
+  (`OmniEngine.loadAhead`, registered before `AppModel.init` returns; `loadValidated` takes it once,
+  when it is asked for the same directory, towers and self-test, and waits out and lets go one
+  begun for anything else before loading its own: LoadAheadTests). Same load, same order inside,
+  same self-test and reload. A second copy of the app leaves at `willFinishLaunching` through
+  `finishQuit`'s `_exit`, now with the read under way: read off the quit path, which waits for
+  nothing of the engine, and not run (a second copy on one index is the installed app's case).
+  `Tools/agenteval/launch-probe.sh <bed> <new scratch> <renamed app>`, the first answered search
+  from exec, builds in turn (Nano, the eval bed's index, M4 Pro):
+      as released                        864 859 867 874 871 ms
+      the whole load begun ahead         660 659 655 655 660
+  (An earlier pairing, the tokenizer alone begun ahead against the whole load: 753 754 749 751 755
+  against 691 690 673 665 669.) The window is on screen 28 ms later for it (329 -> 357 ms, four
+  launches each) and the store's open 55 (326 -> 380): the weights are read while AppKit launches.
+  What is left is the tokenizer's 250 ms and the self-test's 300, and the store's open, which still
+  waits for the main actor (an index that opens in 20 ms, open at 380).
+  NOT DONE, the self-test after the app is ready: text never computes the cold-load NaN and
+  `recoverMediaPath` is the cure in place, so a launch could answer text 300 ms sooner with the
+  media paths held behind the probes. The order of a cold process's first forwards is what the
+  NaN's measurements were taken under (~1 process in 50, rates that swing between sessions), a
+  failed probe cannot be produced on demand, and a first query would wait behind a probe in the
+  gate all the same.
+  NOT DONE either, the self-test beside the tokenizer's parse instead of after it: the probes use
+  no token, but the engine exists only once it has its tokenizer, so this is an engine that waits
+  for its tokenizer at first use. ~135 ms by arithmetic (the load ends at the later of the parse,
+  225, and the read and the probes, 90 + 300), not measured, and it moves the probes' place among
+  a cold process's first forwards as well.
+
+NOT MOVED, with the same stores in both arms (three rounds, medians, 946,568 rows): bulk delete
+3.78 / 3.78 s (searches p50 10.9 / 9.4, p95 110 / 101), folder removal 1.14 / 1.15 s (p95 56 / 77,
+runs 55 86 56 against 68 77 94; worst search 99 / 103), kind removal 0.95 / 0.95 (p95 51 / 52),
+reclaim 1.35 / 1.34 (p95 49 / 48), idle search p50 9.8 / 9.9. What a search waits in those four
+is a slice at its budget (`bulkSliceBudget`, 100 ms: "Heavy CRUD review"): worst search 111-125 ms
+in the delete, 91-115 in the folder, 99-109 in the kind, on either build.
+`list_sources` is 29-31 ms a call where a search is 4: all of it PhotoKit, asked which albums
+could still be added (a fetch a collection for its count), with Photos access and no album to
+offer just the same. It runs off the main thread on one of the served queue's four slots, and a
+caller asks once a session, so a list a second old (`RecentValue`) would spare only a burst; left.
+
+THE ONE SLOW SEARCH OF A RE-INDEX WAS THE STAMP'S msync. Re-indexing 5,000 changed files under a
+search every 50 ms, one search of each run waited 63-143 ms on both builds (committed 82 126 87
+133, this pass 143 118 137 63: the first three rounds read as a regression, 87 against 137, and
+were not one). `OMNI_SEARCH_TIMING=1` names it. The new rows go into positions the old ones freed,
+inside the file's covered prefix, each owing its blob until the file is synced; two seconds after
+the write the coverage stamp syncs the whole mapping INSIDE its hold: "[stamp] msync 114.2ms +
+clear reuse 11.8ms (on the store queue)", and the search behind it logs a lock wait of 125.7 ms.
+The pages it writes are the pages the write dirtied, so the hold follows the input, which is the
+one rule the store's queue has.
+
+`flushVectorsAhead`: the stamp's caller, already inside the write gate and off the queue, syncs
+the mapping first, and the stamp's own sync then finds nothing to write (62-139 ms off the queue,
+1.9-3.6 ms on it). That sync stays where it was and is still what the blobs' drop answers to:
+what is known durable, and when, is unchanged. Made only with a reuse owed: rows new to the index
+reach the file inside the stamp (`extendFileCoverage`), where a flush ahead finds nothing of
+theirs. Three rounds in turn against the committed build, same packed store: the worst search of
+the re-index 79 73 89 -> 24 20 27 ms, p95 22 33 27 -> 16 16 23, the re-index itself 1.64 -> 1.29 s;
+the other cases as above. FreeListTests drives the timed stamp with a reuse owed (one flush
+ahead, the debt settled, a kill, the reopened index whole) and with nothing owed (no flush).
+Left as it is: the advancing stamp's hold for rows new to the index, 45-100 ms per 50,000 rows
+("[stamp] coverage 59.5ms covered=50000"), which a pass at the model's speed meets four times an
+hour and which already stands down for a search (`yieldToSearchLocked`).
+
+THE FIRST SEARCH OF A NEW INSTALL WAITED FOR METAL'S COMPILER. Seen as one search of 612 ms
+straight after a first pass, beside 15-22 ms for the next ones, in some runs and not others. Read
+from its stack (`sample` over the search): `reduceTopKGPULocked` -> `Scatter::eval_gpu` ->
+`Device::build_library_` -> `newLibraryWithSource`, waiting on the compiler's queue. MLX builds
+its kernels from source at first use in a process (indexing, sort, arange, the elementwise and
+copy kernels by type: `jit_kernels.cpp` is what the package compiles), and Metal keeps each result
+on disk under the app's bundle id, so a later launch reads them back in a millisecond or two.
+With the test copy's own cache moved aside, which is a Mac that never ran Omni, it is there
+every time: first search after the first pass 667 ms, the next 21, and 22 on the second launch.
+NOT ESTABLISHED: why it came and went between runs that shared a cache (3 slow of 11; the cache's
+file was rewritten during one of the slow ones). A kernel variant only some runs reach (the
+tombstone mask, say) and a cache entry lost between runs that were killed rather than quit would
+both read this way.
+
+Launch already warms the scan with one search of zeros, and on an empty index that search
+returns at its guard. `VectorStore.warmScan` is that search as a store function, shaped as a typed
+query is, and `warmScanOnFirstRows` owes it to an index too small at launch: made behind the
+first write that leaves two files, off the search's path (627 ms of compiling there, during the
+pass). THE SHAPE DECIDES WHAT IS COMPILED: a first version asked for ten results over the first
+sixteen rows, where the keyed selection is never evaluated (as many results as files), and left
+441-450 ms to the first real search; one result, with the media lift, leaves 113. What is left
+(a sample again: `get_sort_kernel` and a scatter) is MLX's sort kernel, which is compiled per
+size class of the array it sorts (128, 256, 512, 1,024 elements, then the multi-block set): a
+search after the file count has entered a new class waits some 60-100 ms once, on a Mac that has
+not seen that class. Not chased: it is five kernels in the life of a Mac.
+
+A SERVED SEARCH DREW A NUMBERS DOCUMENT TO FIND IT HAD NOTHING TO SHOW. Every eval query asked
+once of a fresh instance: 3 or 4 of 195 took 560-670 ms beside a p50 of 8. Not Metal (no compile
+in a sample of them, and the same with the cache kept): `passages hits=1 shown=0 windows=0
+total=595ms`. The hit was a Numbers sheet's PICTURE row (kind scan in a document, which
+`fileKind` shows as text); the passage step asked for its words, recovering a document's words
+reads the document, a Numbers document is read by drawing it (the helper and Quick Look), and no
+piece is filed under a picture's key. So the row was marked unrecoverable and the next picture
+row of the same document drew it again, once a row. A picture row also took the first place in
+the passage budget from the text hit after it.
+- `ChunkAnchor.kind`, read with the anchor (`chunk.kind`): only a text row is asked for its words,
+  in `PassageRecovery.anchors` and in `Indexer.recoverChunkTexts` itself. A deck's and a pictured
+  PDF page's rows were read the same way for nothing (a millisecond, and up to sixty pages cut
+  twice).
+- NO SERVED SEARCH WAITS FOR A DRAWING (`recoverLater`): a text row of a Numbers document nobody
+  holds keeps its stored opening this once, the document is read behind the request on one queue,
+  and the next request has the passage. `search_inline` waits, as it did: it was given the file.
+  A document's recovery goes through the reads `read_file` holds (`TextSlice.held`), so finding
+  one and then reading it draws it once.
+- Old and new in turn on one index, twice (195 searches each, `Tools/agenteval/cold-probe.sh`):
+  p50 8.4 8.5 -> 8.6 8.8 ms, p90 52 53 -> 39 42, the worst 651 638 -> 105 115, searches over
+  120 ms 3 3 -> 0 0. The new build with Metal's cache moved aside as well, a Mac that never ran
+  Omni: none over 120 ms, the worst 107. OfficeDocumentTests: a picture's anchor recovers
+  nothing and reads nothing, a served request for a sheet's words puts one reading off and the
+  next has every passage, a held document is read at once.
+
+QUALITY, MEASURED ON THIS MAC. The volume with the eval bed and the bench index was not mounted;
+the bed is generated (`omni-verify evalbed <dir>`: 239 files in 17 s), so the 155 queries ran
+here, the committed build against this one, each on an index it built itself: R@1 0.8323, R@5
+0.9484, R@10 0.9677, MRR 0.8913 on both, every tag's row equal (deck, deck-pic, sheet and numbers
+1.000), every query's rank equal and its top result the same. Below the top two indexes are not
+one list: 43 queries differ somewhere in their ten between two indexes this tree built, 26 and 33
+between the committed build's and each of those. So builds are compared by the scores, and by
+`searchreal` on clones of ONE index: the four digests equal between builds on an eval index
+(3,363 chunks: 42f9e33a94e00cf2 f4fe9697d0fe4c13 5eee0ba9bc5060cb c240aebe3f1984fd) and on the
+README's demo home (4,799: 5678b6c1b146a5d2 c0c5f2ca1a4803c1 d40bf055fa1a9b49 1e87fe0c9597be5a).
+Small and a store of the bench index's size were run afterwards: the next two paragraphs.
+
+SMALL, ON THIS MAC. The model was not here; the app's own download fetched it (`omni-verify
+fetchmodel small <new dir>`: the released merged export, 3.12 GB in 125 s, no `adapters/` beside
+it). Text parity against the fixtures: worst cosQ 0.99994, cosP 0.99992, every token id equal,
+the same on the committed build. The eval, each build on an index it built itself (264 s to index
+the bed's 239 files on either): R@1 0.85, R@5 0.97, R@10 0.99, MRR 0.911, file R@1 0.87 on both,
+every tag's row equal, every query's rank and top result equal (8 queries differ below the top
+between the two indexes, as two indexes of one build do). `searchreal` on clones of ONE Small
+index (3,384 chunks): af229d981396acc4 72c8996530da0ba9 0ce2358d9928acdb 7becf8d1b3ab0c3f on both.
+A launch to its first answered search (`MODEL=<small> VARIANT=small launch-probe.sh`, builds in
+turn, a copy's first launch left out):
+    as released                        1302 1301 1306 1312 1308 ms
+    the whole load begun ahead         1060 1061 1059 1062 1057
+SMALL'S SELF-TEST IS 662 ms OF THAT, twice Nano's, and all of it is the probes' own forwards.
+`omni-verify firstforward <model> [text|media]` (new: an engine with no self-test, a cold process
+an order, three processes each) reads a first query at 15 ms (Nano) and 18 (Small), 3 to 13
+after, whichever comes first; a picture 75 then 49-56 ms (Nano), 173 then 163 (Small); a sound
+50 then 34, 76 then 43. Three pictures and three sounds are the 300 and the 660: nothing is
+read late and no first forward pays for the rest. So text could answer 300 / 660 ms sooner with
+the probes behind it, as "NOT DONE" above says, and the reason it is not done stands: the probes
+would move among a cold process's first forwards, and the fault they catch cannot be made to
+happen. Looked for here, `nansweep` over 160 cold Nano processes (150 of 8 pictures, texts and
+sounds each, 10 of 30): none non-finite, so there was no caught process to prove a new order
+against. `--tag` on `omni-verify eval` is a FILTER on the queries' tags, not a label for the
+run: `--tag small-new` scored no query and printed an empty table after 264 s of indexing.
+
+AT 9.5M ROWS, ON A STORE WRITTEN FOR IT. The bench index is on a volume this Mac does not have,
+and `omni-verify bench` stops at scale 1 (250,000 files). `omni-verify benchstore <new dir>
+[scale]` (new) writes the benchmark's store at any scale through the store's own writes
+(`replaceMany` 2,048 files a call, content keys recorded, coverage run to its end, packed,
+audited) and leaves `index.sqlite` for `mutbench` and `searchreal`. Scale 10: 2,500,000 files,
+9,470,938 rows in 360 s (26,300 rows/s), 19 GB (vectors 14.5, SQLite 3.2, the 1-bit replica 0.9,
+rows 0.6), open 1.4 s. `mutbench --crud`, a new clone an op, the committed build then this tree,
+a search every 50 ms throughout (the op; searches p50 / p99, and how many of them over 250 ms):
+
+  | op                              | committed                  | this tree                  |
+  |---------------------------------|----------------------------|----------------------------|
+  | probes only (`idle`)            | - ; 82.3 / 98 ms           | - ; 35.7 / 53              |
+  | 5,000 files re-indexed          | 11.9 s; 30.5 / 183         | 8.2 s; 29.2 / 90           |
+  | 2,000 files renamed             | 7.0 s; 69.2 / 205          | 5.1 s; 30.1 / 61           |
+  | 100,000 files deleted, one call | 30.3 s; 26.6 / 223 (1)     | 29.5 s; 21.7 / 146         |
+  | the same, 5,000 a call          | 49.5 s; 30.9 / 304 (12)    | 37.8 s; 22.6 / 160         |
+  | a folder of 312,500 files out   | 33.1 s; 35.1 / 318 (7)     | 30.8 s; 29.4 / 127         |
+  | a folder of 39,000 files out    | 4.3 s; 82.2 / 200          | 4.1 s; 32.0 / 82           |
+  | pictures turned off (312,500)   | 23.7 s; 32.7 / 224 (1)     | 20.4 s; 28.2 / 122         |
+  | .json turned off (625,000)      | 50.5 s; 81.3 / 258 (6)     | 44.2 s; 39.0 / 147 (2)     |
+  | `knownFiles`, three times       | 0.27 s                     | 0.10 s                     |
+
+  Every run's audit clean (three rounds, the last shown). A round before the two changes below
+  had the builds level on every row but the last (idle 84.5 / 82.3 ms, the re-index 12.9 / 11.5 s,
+  the 100,000 deleted 30.4 / 31.6 s, .json off 50.9 / 49.2 s): at this size the difference in
+  the table is the vector file read ahead, for a search's candidates and for a delete's kept
+  vectors. The probe asks for 10 hits; the list's 120 are below.
+  `delfolder` picks "the largest folder" by a path's first four parts, which on `/bench/tN/sM/f`
+  is one file: name the folder (`--crud delfolder /bench/t3`).
+
+THE GATHER ON COLD PAGES. An idle search of that store read 82-85 ms on either build where the
+same search under a long write read 26-30. `OMNI_SEARCH_TIMING=1`: 57 of the 78 ms are `gather`,
+the exact rescore's 2,048 candidate rows copied out of the mapped vector file. The probe's 64
+queries come round again inside a long op and find their rows in the page cache (gather 1.0 ms);
+a query not asked before finds none, and each row is a fault that waits for the disk. "Search
+while long files stream" and "Heavy CRUD review" met it as a cold clone's cost (63 and ~75 ms)
+and read the file first; the app reads it at launch too (`prefetchVectorFile`). So this is every
+new query on a Mac whose memory does not hold the vector file, the searches before a launch's
+read ends, and every tool on a clone. The copy ran on `min(8, C / 512)` threads, four here: four
+reads in flight on a disk that answers hundreds. The gather of one search, a new clone a run,
+median of 63 new queries, then of ~170 repeated ones:
+
+      4 threads copying (as it was)                 57.6 ms cold    1.0 ms warm
+      8                                             31.0
+      14, every core                                22.0            1.0-1.1
+      reads started first (F_RDADVISE), one thread  13.5            2.9 (1.7 of it the calls)
+      started from every core, behind a sample      14.0            1.1
+
+  NOW (`Vec16Buffer.readAhead`): sixteen of the candidates' pages are looked up (`mincore`); where
+  one is not resident, every candidate's read is started with F_RDADVISE from every core, one
+  call a run of adjacent pages; and the copy runs in blocks of 128 rows on every core, as the
+  CPU's scan already read them (`OmniCompute.bf16Scores`). A resident sample starts nothing: a
+  call for a resident page is 0.8 us, 1.7 ms a warm search for 2,040. The 14 ms left is the disk,
+  2,040 reads of 16 KB at about 150,000 a second. MADV_WILLNEED is not this call: on Darwin it
+  reads its range before it returns (the mapping's own comment). The host reducer's rerank
+  (`rerankLocked`) copies its rows on one thread as before: it is the fallback for a mask that
+  could not be built, and a search scoped to a folder, a kind or a date takes the candidate path
+  above (`MUT_FOLDER=/bench/t3` on the probe, 120 hits, a new query: 90 -> 51 ms; repeated 32 on
+  both).
+  A whole search on a new clone: 85 -> 40 ms for a new query (coarse 14-16, gather 14, the
+  snippets' own cold reads 8), 22-24 ms repeated on both builds. AT THE APP'S 120 HITS
+  (`MUT_TOPK=120`, new on the probe: 7,680 candidates and twelve times the snippets): a new query
+  163 -> 105 ms (coarse 23-25, gather 90.5 -> 31, snippets 44), repeated 32-33 on both (coarse
+  16-20, gather 3-4, snippets 3.4). Digests equal on five indexes,
+  the 9.5M-row store among them (7b87f1164e8e9d53 50c36069ec328699 312025895de2c237
+  af64150ec5259f4a; `searchreal` repeats ten queries, so its p50 there, 7.7-7.8 ms on both, is the
+  warm one). VectorReadAheadTests: a new clone of a 96 MB file is cold, its reads arrive without
+  being waited for, a resident sample starts nothing; with the F_RDADVISE call taken out the test
+  fails on both counts.
+  THE VECTORS A DELETE KEEPS were the same reads, one at a time, inside the hold. A delete handed
+  over 5,000 files a call put 11-15 searches of ~500 past 250 ms (worst 370) on both builds, where
+  one call of 100,000 had none or one. `[delslice]` under `OMNI_SEARCH_TIMING=1`: a call's first
+  slices cost 0.2 ms a file, some 0.4-0.6 (`contents=286ms` for 511 files, a slice sized from a
+  cheaper one), and its later ones 0.04. `keepReleasedLocked` keeps up to a cache's worth of the
+  vectors a call releases (16 MB, 10,900 of them: a content that comes back is not embedded
+  again) and copied each from the mapped file as its row came, a fault a vector, in every call.
+  Now the rows are read first, their vectors' reads begun together (`readAhead`), then copied.
+  Committed against this tree, the op and the searches meanwhile (p50 / p99 / worst):
+
+      100,000 deleted, 5,000 a call   49.6 s; 31.6 / 306 / 352 ms, 13 over 250    38.5 s; 22.4 / 142 / 177, none
+      20,000 deleted, 500 a call      17.6 s; 28.3 / 175 / 177                     13.2 s; 25.8 /  60 /  71
+      100,000 deleted, one call       30.9 s; 25.6 / 171 / 208                     29.3 s; 23.9 / 164 / 242
+      5,000 files re-indexed          11.7 s; 30.6 / 155 / 169                      7.9 s; 29.3 /  88 /  99
+      2,000 files renamed              7.0 s; 75.0 / 152 / 190                      5.1 s; 30.3 /  61 /  63
+
+  THE REUSE LOOKUP (`vectorsForContentKeys`: a flush's unique chunks asked of the store before
+  they are embedded) had two such waits inside its hold, a key after a key: the key in SQLite
+  (the key index's leaf, then the content's row), then its vector. `mutbench --crud reuseread
+  120 256` (new: 120 calls of 256 stored keys from all over the file, 20 ms apart; `MUT_NOPROBE=1`
+  for the calls with nothing else on the queue; `[reuse]` under `OMNI_SEARCH_TIMING=1` splits a
+  call), a new clone a run, the committed build then this tree:
+
+      a call alone                     46.5 ms, all of it the hold    10.8 (6.4 off the queue, hold 4.1)
+      the same batches again            1.49                           1.57 (0.15 off the queue, hold 1.41)
+      the 120 calls under the probes    9.2 s; searches p90 87, p99 97, worst 106 ms    2.2 s; 43, 53, 54
+
+  By arm, a call's p50: as it was 46.7 ms, the keys warmed 34.0, the vectors read ahead 20.7,
+  both 10.6; so 17 ms of keys and 30 of vectors, now 5-6 (off the queue) and 4. NOW the keys'
+  pages are read first, off the queue, on the warmer's four lanes (`PageWarmer.warm(contentKeys:)`:
+  a prefetch; the lookup itself is the same statement on the queue), and the found vectors'
+  reads are begun together before the copies (`readAhead`). The warm reads a sample of eight
+  keys on one lane and stops there when they came back at the resident speed (under 25 us a
+  key; one read from this SSD is 60 and up): every call's keys on the lanes cost 0.7 ms a call
+  at rest, the sample 0.15 with the keys' hex decoded once where it was twice. ReuseLookupTests:
+  the same answers warmed or not (stored, absent, empty and repeated keys; after a rewrite and a
+  delete), the lanes run when the sample reads cold and only then; control: the lookup given
+  its neighbour's key fails it.
+  NOT A FILE'S OWN VECTORS (`chunkVectors`, a duplicate file's rows). `--crud longfile 1250` (new:
+  a file of 1,250 chunks written, the index cloned again, its vectors read back as an edit reads
+  them): 4.9-5.1 ms cold on the committed build, 5.0-5.5 with the read-ahead, 1.13 / 1.17 at rest.
+  A file's vectors sit together and are read as a run. Tried, measured, taken out.
+
+  THE SNIPPETS OF A SEARCH'S HITS were one statement a hit on the queue's connection: its
+  directory, file, occurrence, content and snippet rows, 120 times for the list. 44 ms of a new
+  query's 105 on a cold database at 9.5M rows, 3.4 warm, and 2.4 of the 5.2 ms a 120-hit search
+  takes on a store of 18,961 rows. NOW `SnippetLanes`: four read-only connections read a list's
+  worth at once, one read transaction a lane, from 24 hits: the list asks the store for 120 and
+  a served search for 90 or more (its pool, three deep for grouping); under 24 the two read
+  within 0.1 ms of each other (a 120,000-row store, a search by hits, own statement / lanes:
+  4 hits 1.35 / 1.33 ms, 16 1.04 / 0.93, 24 1.14 / 0.99, 60 2.06 / 1.67, 120 3.30 / 2.45). The
+  store reads the hits itself when a transaction of its own is open (`sqlite3_get_autocommit`),
+  when the lanes are busy, shut or could not open, and any hit a lane does not find: a lane can
+  cost speed and never an answer. 120 hits, committed against this tree, the gather included:
+
+      9.5M rows, a new query    162 ms (coarse 24, gather 90, snippets 44)    67 (15, 31, 13)
+      9.5M rows, repeated        33 (snippets 3.4)                             30-31 (2.0)
+      18,961 rows                5.2 (snippets 2.4)                            4.1 (1.3)
+
+  SnippetLaneTests: every hit's snippet and locator the same read both ways (text with quotes
+  and a newline, pictures named by their file, a name in two Unicode spellings), again after
+  writes made once the lanes were open (a file written again, new files, a delete), a lane
+  asked for a row that is not there, a lane after its close. Control: a lane made to return
+  other text fails the both-ways test, so the search under test does read through the lanes.
+  IN THE APP, the build before the lanes and this one, each serving a clone of the eval bed's
+  index: the 155 queries asked 868 ways (MCP at 10 and 50 hits and a second page, ungrouped,
+  by date, pictures only; REST at 20 and 200). Every REST answer equal. 21 MCP answers differ,
+  all in which weaker match shows a computed passage and which its stored snippet: the passage
+  step works to a time budget, and two runs of ONE build differ the same way (17 and 37 of the
+  868). With the passage lines taken out, none differs.
+
+  THE FOUR CHANGES READ BY A SECOND READER (the read-ahead and its three callers, the lanes, the
+  key warm, the lookup's new body against the committed one): no input found that answers
+  differently, no race, nothing left open at close. Two things taken from it. A lane whose COMMIT
+  failed would stay inside its read and hold the log's checkpoints back until the store closed
+  (every answer still right, read by the store's own statement): a lane found inside a
+  transaction is rolled out of it before its next read, here and in the warmer. And the tests
+  could pass with the lanes answering nothing, so they count now: a search over the floor is
+  answered by the lanes hit for hit and one under it by none (`laneAnswersForTest`), the warm's
+  count is of keys a lane's statement stepped, and the contents a rewrite and a delete let go
+  are asserted to come back from the kept vectors. Descriptors, which the lanes add to (two a
+  connection): an instance serving the eval bed holds 42 after launch, 68 once every lane has
+  opened, 84 with 16 keep-alive clients searching, of a GUI process's 256; a release build in
+  use for hours holds 65.
+  The final build against the one released, each from its own copy, in turn: a launch to its
+  first answered search 888 890 897 898 -> 658 661 661 670 ms (Small 1,278-1,287 -> 1,047-1,056);
+  a new instance's first 195 searches p50 8.2 ms, none over 120; the sixteen digests equal; the
+  whole suite, both models, 1,171 run, none failed.
+
+THE FIRST FIVE RUNS OF THAT EVAL HAD NO HELPER, AND SAID SO NOWHERE. `omni-pages` was not built
+beside `omni-verify` in either tree, so the bed's Numbers documents had no words and its decks
+no pictures: 0.7935 / 0.9226 / 0.9355 / 0.8532 on all five, `numbers` and `deck-pic` 0, equal
+between builds and so read as a clean comparison. It is the trap "Decks and workbooks" records,
+met again; it showed when the served probe, which runs in the app with its helper, found the
+Numbers documents the eval had not. `omni-verify eval` now refuses to run without the helper
+(`DocumentPictures.helperIsThere`). The probe against the eval on the final build: R@1 0.826 /
+0.832, the same file for every query, the place different for three: two `long` queries whose
+passage starts at the foot of the page before the fact's (the passage carries the page it starts
+on: "Page 99" for a sentence on page 100; `search_inline` with `exact` says 100), and one `csv`
+row the served passage places and the chunk's locator does not.
+
+THE BENCHMARK'S STORE WAS WHATEVER A TIMER LEFT. The first comparison read bulk deletes 33%
+slower on the new build (4.34 -> 5.79 s) and opens' row count 164 -> 378 ms. The engine was not
+slower: the store was 2,762 MB against 2,026. Coverage's completion owes one repack, spent five
+seconds later; on the old build that fell inside the write (the rows written after it stayed
+unpacked), and the faster write closed the store before it fell at all. `store_build` now packs
+the store before its close (`compact(minFreeRatio: 0)`), 1,950 MB on both, and every case
+downstream measures the same store whatever the write's speed. Rows of `store_build` and of the
+cases on its store from before this date were measured on the partly packed one.
+
+LEADS, measured or read and not taken: the coverage stamp's cadence under a long write; the stale
+sweep by path id; the split drop for files new to the index; a long PDF read twice (once for its
+text, once for its pages' pictures: PDFKit's 2.4 ms a page beside minutes of embedding). And
+COPIES OF MEDIA ARE STORED A FILE AT A TIME: a first pass over 100,000 pictures that are copies of
+64 (`passbench ... images`, no model time after the 64) is 25.4-26.8 s, 0.26 ms a file, the
+consumer in `replace` (two transactions a file and their statements compiled each time: `exec`
+654 of its 3,102 busy samples, `persistSlotsLocked` 389, `upsertFileLocked` 263,
+`prepareChunkInsertLocked` 206, `fileIDLocked` 171). The text lane writes its copies 256 to a
+transaction (`stageStore`); the picture, audio and video lanes call `storeChunks`. Not moved
+over: a hundred copies cost 26 ms as it is, a real picture's 0.2 ms of store is beside a tower
+call of about a second for sixteen, and a staged write of pictures is written after a cancel
+that the per-file write came before (`flushImages` drops its vectors on a cancel that shrinks
+the index for that reason). And a
+drift to decide: a Numbers sheet is embedded as a picture since 5796e67, where "Decks and
+workbooks" says sheets get none.

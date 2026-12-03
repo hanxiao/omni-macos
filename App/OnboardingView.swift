@@ -86,8 +86,8 @@ struct OnboardingView: View {
     /// of empty pill past anything either of them said, and every narrower guess clipped whichever
     /// title was longest.
     private static let choices: [(title: String, size: String)] = [
-        ("Download embedding model", "~1.9 GB"),
-        ("Download OCR model", "Optional, ~4.5 GB"),
+        ("Download Embedding Model", "~1.9 GB"),
+        ("Download OCR Model", "Optional, ~4.5 GB"),
     ]
 
     @ViewBuilder private func downloadButton(_ choice: Int, prominent: Bool,
