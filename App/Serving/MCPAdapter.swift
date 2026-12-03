@@ -41,7 +41,7 @@ enum MCPAdapter {
     static let defaultSnippet = Indexer.defaultSnippetLength
 
     /// Longest edge of the one picture an answer with a single image result carries (matches
-    /// jina-ai/MCP's image handling). Two or more come as one sheet (`sheet`).
+    /// jina-ai/MCP's image handling). Two or more come as one sheet (`sheets`).
     private static let inlineImageMaxEdge = 800
     /// A listing counts the screenshots it left out up to this many.
     static let shotsLeftOutCap = 1000
@@ -286,7 +286,7 @@ enum MCPAdapter {
                     ],
                     "include_images": [
                         "type": "boolean",
-                        "description": "The image and scan results as one picture: a sheet of them, each under its result's number and its name, cut to what it shows (a single one comes as itself). To see what was found before reading any of it; read_file shows one whole. On by itself when every result is an image; false turns that off."
+                        "description": "The image and scan results as one picture: a sheet of them, each under its result's number and its name, cut to what it shows (a single one comes as itself; more than a sheet shows clearly, as two to four sheets). To see what was found before reading any of it; read_file shows an image whole, ocr reads a scan's page. On by itself when half the results or more are images or scans; false turns that off."
                     ],
                     "kinds": [
                         "type": "array",
@@ -378,7 +378,7 @@ enum MCPAdapter {
         // Ranges are checked against the schema before any tool runs (invalidArgument).
         let topK = (args["top_k"] as? Int) ?? 10
         let maxSnippet = (args["max_snippet"] as? Int) ?? Self.defaultSnippet
-        // Not given: pictures come by themselves when every result is one (see `sheet`).
+        // Not given: pictures come by themselves when half the results or more are (see `sheets`).
         let includeImages = args["include_images"] as? Bool
         let (parsed, err) = SearchArgs.filter(args)
         if let err { return toolError(id: id, "search failed: \(err)") }
@@ -504,10 +504,10 @@ enum MCPAdapter {
             content.append(diagnostic(text))
         } else {
             // THE PICTURES AS ONE SHEET (ContactSheet; notes/index.md, "A sheet of the pictures").
-            // Asked for with include_images, and by itself when every result is a picture: an agent
-            // that searches pictures mostly does not know what is there, and their names and tags do
-            // not show it. Two or more come as one sheet, each tile numbered as its row is; one alone
-            // comes as itself.
+            // Asked for with include_images, and by itself when half the results or more are
+            // pictures: an agent that searches pictures mostly does not know what is there, and
+            // their names and tags do not show it. Two or more come as one sheet (more than five
+            // columns hold, as several), each tile numbered as its row is; one alone comes as itself.
             let (wantsPictures, media) = ContactSheet.plan(reps, wanted: includeImages)
             let onSheet = !media.isEmpty
             for (i, h) in reps.enumerated() {
@@ -547,12 +547,17 @@ enum MCPAdapter {
                     content.append(["type": "image", "data": b64, "mimeType": "image/jpeg", pictureMark: screen[h.path]?.link ?? h.path])
                 }
             }
-            if onSheet, let made = sheet(of: media.map { (offset + $0 + 1, reps[$0], passages[$0]?.locator ?? reps[$0].locator) }, screen: screen) {
+            let made = onSheet ? sheets(of: media.map { (offset + $0 + 1, reps[$0], passages[$0]?.locator ?? reps[$0].locator) }, screen: screen) : []
+            if !made.isEmpty {
                 // read_file shows an image; a scanned PDF it refuses, and names ocr.
                 let scans = media.contains { reps[$0].fileKind == FileKind.scan.rawValue }
-                content.append(["type": "text", "text": "The \(media.count) pictures on one sheet, numbered as above, each cut to what it shows. "
-                    + (cli ? "omni read_file <path>" : "read_file") + (scans ? " shows an image whole; ocr reads a scan's pages." : " shows one whole.")])
-                content.append(["type": "image", "data": made.jpeg, "mimeType": "image/jpeg", pictureMark: "sheet"])
+                content.append(["type": "text", "text": Self.sheetLine(pictures: media.count, sheets: made.count, scans: scans, cli: cli)])
+                for (k, one) in made.enumerated() {
+                    if made.count > 1, let first = one.numbers.first, let last = one.numbers.last {
+                        content.append(["type": "text", "text": "Sheet \(k + 1) of \(made.count): results \(first) to \(last)."])
+                    }
+                    content.append(["type": "image", "data": one.jpeg, "mimeType": "image/jpeg", pictureMark: made.count > 1 ? "sheet \(k + 1)" : "sheet"])
+                }
             }
             let roots = snap?.sources.filter { $0.kind == "folder" }.map(\.key) ?? []
             for line in ScreenHints.sessionLines(reps, screen, offset: offset, cli: cli) {
@@ -1357,6 +1362,15 @@ enum MCPAdapter {
 
     // MARK: - Inline thumbnails
 
+    /// What is said over an answer's sheets: how many pictures on how many, and how to see one
+    /// whole. `read_file` shows an image and refuses a scanned PDF, whose page `ocr` reads: said
+    /// only when there is a scan, by the page its tile names.
+    static func sheetLine(pictures: Int, sheets: Int, scans: Bool, cli: Bool) -> String {
+        let read = cli ? "omni read_file <path>" : "read_file", ocr = cli ? "omni ocr <path> --pages <n>" : "ocr with that as `pages`"
+        return "The \(pictures) pictures on \(sheets == 1 ? "one sheet" : "\(sheets) sheets"), numbered as above, each cut to what it shows. "
+            + (scans ? "\(read) shows an image whole; a scan's tile names its page, and \(ocr) reads it." : "\(read) shows one whole.")
+    }
+
     /// `work(0 ..< count)`, four at a time, in order. Four threads and no more: as many pictures
     /// as the window decodes at once, and as many readers as the screen history keeps.
     static func fourAtATime<T>(_ count: Int, _ work: @escaping @Sendable (Int) -> T) -> [T] {
@@ -1372,22 +1386,24 @@ enum MCPAdapter {
         return (0 ..< count).map { slots[$0]! }
     }
 
-    /// The media results of an answer as one sheet (ContactSheet), a base64 JPEG. Each tile: the
-    /// result's number, and under it a name and a line of what it is (a file's name, its date and
-    /// size; a screenshot's window and moment; a scan's page). Each picture is made once, four at
-    /// a time, and what is blank round its content found while it is in hand (`content(of:)`):
-    /// the tile shows the content and has its shape. nil when the sheet cannot be drawn.
+    /// The media results of an answer as sheets (ContactSheet), each a base64 JPEG: one while five
+    /// columns hold them, more when not (`ContactSheet.sheets`). Each tile: the result's number,
+    /// and under it a name and a line of what it is (a file's name, its date and size; a
+    /// screenshot's window and moment; a scan's page). Each picture is made once, four at a time,
+    /// and what is blank round its content found while it is in hand (`content(of:)`): the tile
+    /// shows the content and has its shape. `numbers`: the results on a sheet, in its order.
+    /// Empty when nothing could be drawn.
     ///
     /// FOR AN AGENT, NEVER FOR THE WINDOW (Han, 2026-11-30): MCP, the command line and REST answer
     /// with it; the app's own results are tiles a person scrolls.
-    static func sheet(of results: [(number: Int, hit: SearchHit, locator: String)],
-                      screen: [String: ScreenHints.Moment]) -> (jpeg: String, width: Int, height: Int)? {
+    static func sheets(of results: [(number: Int, hit: SearchHit, locator: String)],
+                       screen: [String: ScreenHints.Moment]) -> [(jpeg: String, width: Int, height: Int, numbers: [Int])] {
         let edge = ContactSheet.pictureEdge(count: results.count)
         struct Made: @unchecked Sendable { let picture: CGImage; let content: CGRect }
         let made = fourAtATime(results.count) { i -> Made? in
             let h = results[i].hit
             let picture = h.kind == FileKind.scan.rawValue ? pdfPage(path: h.path, pageIndex: pageIndex(from: h.locator), maxEdge: edge)
-                                                           : image(path: h.path, maxEdge: edge, tile: true)
+                : image(path: h.path, maxEdge: ContactSheet.pictureEdge(count: results.count, width: h.width, height: h.height), tile: true)
             return picture.map { Made(picture: $0, content: ContactSheet.content(of: $0)) }
         }
         let tiles = results.enumerated().map { i, r -> ContactSheet.Tile in
@@ -1409,19 +1425,42 @@ enum MCPAdapter {
             }
             // The tile's shape is the shape of what the picture shows; one that could not be made
             // keeps the shape the index knows it by.
-            return ContactSheet.Tile(number: r.number, width: made[i]?.picture.width ?? h.width, height: made[i]?.picture.height ?? h.height,
+            let picture = made[i]?.picture
+            return ContactSheet.Tile(number: r.number, width: picture?.width ?? h.width, height: picture?.height ?? h.height,
+                                     ownWidth: ownWidth(of: h, made: picture, edge: edge),
                                      content: made[i]?.content ?? CGRect(x: 0, y: 0, width: 1, height: 1), name: name, place: place,
                                      detail: detail.filter { !$0.isEmpty }.joined(separator: "  "), nameIsFile: shot == nil)
         }
-        let layout = ContactSheet.layout(tiles)
         // Each picture scaled to its tile in the same lanes: done in the one draw, one after
         // another, it was 40-65 ms of a sheet.
+        let sheets = ContactSheet.sheets(tiles)
+        var frames = [CGRect](repeating: .zero, count: tiles.count)
+        for sheet in sheets { for (k, i) in sheet.tiles.enumerated() { frames[i] = sheet.layout.frames[k] } }
         struct Cut: @unchecked Sendable { let picture: CGImage }
-        let cuts = fourAtATime(results.count) { i in
-            made[i].flatMap { ContactSheet.cut($0.picture, for: tiles[i], frame: layout.frames[i]) }.map(Cut.init)
+        let cuts = fourAtATime(results.count) { [frames] i in
+            made[i].flatMap { ContactSheet.cut($0.picture, for: tiles[i], frame: frames[i]) }.map(Cut.init)
         }
-        guard let drawn = ContactSheet.draw(tiles, layout: layout, cut: { cuts[$0]?.picture }), let jpeg = jpegBase64(drawn) else { return nil }
-        return (jpeg, drawn.width, drawn.height)
+        return sheets.compactMap { sheet in
+            let first = sheet.tiles.lowerBound
+            guard let drawn = ContactSheet.draw(Array(tiles[sheet.tiles]), layout: sheet.layout, cut: { cuts[first + $0]?.picture }),
+                  let jpeg = jpegBase64(drawn) else { return nil }
+            return (jpeg, drawn.width, drawn.height, sheet.tiles.map { results[$0].number })
+        }
+    }
+
+    /// A picture's own width in pixels, for the most a tile enlarges it (`ContactSheet.enlarged`):
+    /// the index's, the way up the picture is shown (the index may hold a photograph's sides as
+    /// the camera stored them). The picture as it was made when the index has none and it came
+    /// smaller than asked: nothing made it smaller, so that is its size. 0 for a PDF's page,
+    /// drawn at any size.
+    private static func ownWidth(of hit: SearchHit, made: CGImage?, edge: Int) -> Int {
+        guard hit.kind != FileKind.scan.rawValue else { return 0 }
+        guard hit.width > 0, hit.height > 0 else {
+            guard let made, max(made.width, made.height) < edge else { return 0 }
+            return made.width
+        }
+        guard let made else { return hit.width }
+        return made.width >= made.height ? max(hit.width, hit.height) : min(hit.width, hit.height)
     }
 
     /// A base64 JPEG thumbnail for a media hit, longest edge `inlineImageMaxEdge`. Image hits

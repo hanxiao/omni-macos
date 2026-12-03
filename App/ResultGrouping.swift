@@ -34,6 +34,8 @@ struct ResultGroup: Identifiable, Equatable {
 ///           `sizeTolerance`. The size guard is load-bearing, not cosmetic: a document and its
 ///           later draft sit at 0.98+ by construction, so without it seven append-only session
 ///           checkpoints (4 MB -> 18 MB) collapse into one stack and six real files vanish.
+///           BETWEEN TWO PICTURES the cosine alone: how many bytes a picture is, and in which
+///           format, is how it was saved and not what it shows (`pictures`, below).
 ///
 /// Clustering is greedy from the top of the ranking: each unclaimed hit becomes an anchor and takes
 /// everything that matches IT. Not connected components - those chain (a~b, b~c, a≁c) and merge
@@ -71,6 +73,16 @@ enum ResultGrouping {
         // Once per hit, not once per PAIR: inside the loop below it bridged and lowercased two
         // paths for each of the n^2/2 pairs - 14,000 for 120 hits, every keystroke.
         let exts = nearEnabled ? hits.map { ext($0.path) } : []
+        // PICTURES ARE NEAR-IDENTICAL BY WHAT THEY SHOW. The same picture saved again as a JPEG
+        // is another extension and a third of the bytes; a frame of the screen history is as many
+        // bytes as the video's codec gave it. Under the guards a document needs, 8 of 89 pictures
+        // stacked with their own copy at the same pixels, and six frames of one window ten
+        // seconds apart filled six of an agent's nine results. By the cosine alone: 80 of the 89,
+        // the six frames one stack, and of 3,916 pairs of different pictures none but those
+        // frames and a window in light and in dark (notes/index.md, "The sheet, after three
+        // agents used it": `omni-verify picturevecs`). A screenshot found by its words is a
+        // picture too: the file's kind, not the kind of the passage that matched.
+        let pictures = nearEnabled ? hits.map { $0.fileKind == FileKind.image.rawValue } : []
         let n = hits.count
         var claimed = [Bool](repeating: false, count: n)
         var groups: [ResultGroup] = []
@@ -86,16 +98,15 @@ enum ResultGrouping {
                     if reason == .single { reason = .exact }
                     continue
                 }
-                guard nearEnabled, let sim,
-                      hits[i].kind == hits[j].kind,
-                      // Same EXTENSION, not merely the same kind. Both are "text", but a .jsonl
-                      // session log that quotes an .html page scores 0.98+ against it while being
-                      // a completely different artifact - observed live, three real .html files
-                      // hidden behind a log that merely contained them. Costs the .jpg/.png pair
-                      // of one image, which is the cheaper mistake.
-                      exts[i] == exts[j],
-                      sizesComparable(hits[i].size, hits[j].size),
-                      sim[i * n + j] >= threshold else { continue }
+                guard nearEnabled, let sim, sim[i * n + j] >= threshold else { continue }
+                guard pictures[i] && pictures[j]
+                        || hits[i].kind == hits[j].kind
+                        // Same EXTENSION, not merely the same kind. Both are "text", but a .jsonl
+                        // session log that quotes an .html page scores 0.98+ against it while being
+                        // a completely different artifact - observed live, three real .html files
+                        // hidden behind a log that merely contained them.
+                        && exts[i] == exts[j]
+                        && sizesComparable(hits[i].size, hits[j].size) else { continue }
                 claimed[j] = true; members.append(hits[j])
                 reason = .near        // a stack with any near member is described as near
             }

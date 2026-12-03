@@ -99,7 +99,7 @@ codebase were already measured there, and many were rejected.
   `./Scripts/sync-metallib.sh`: SwiftPM does not compile Metal, so omni-verify, ocr-verify and the
   test bundle load a COPY of the app's kernels, which goes stale whenever MLX moves.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
-  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,171 tests). A
+  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,175 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -188,6 +188,11 @@ codebase were already measured there, and many were rejected.
 - Search on the CPU (Neural Engine mode): `OMNI_COMPUTE=neuralEngine omni-verify bench <nano> --only
   store_build,queries` with `OMNI_SEARCH_TIMING=1` for the phases (index.md, "Search on the CPU").
 - Image indexing end to end on a scratch store: `omni-verify imgindex <model> <imageDir>`.
+- The sheet of pictures an agent's search gets (index.md, "A sheet of the pictures", "The sheet,
+  after three agents used it"): `omni-verify sheet <out.jpg> [--whole] [--boxes] <pictures, PDFs or
+  folders>` draws it from files (columns, sheets, tokens by tier). Which pictures stack as
+  near-identical: `omni-verify picturevecs <model> <out.json> <folder>`, each file's pooled vector
+  as `ResultGrouping` compares them, indexed as the app indexes.
 - A pass with nothing to do (every launch, every restart of a pass): `omni-verify passbench <model>
   [files] [images|text] [passes]`. Current: 2.2 us a file (text), 2.5 (pictures; 14.5 before 2026-12-02).
 - Model-free probes for MLX regressions: `ocr-verify x --probe-qmm | --probe-gather |
@@ -385,7 +390,10 @@ codebase were already measured there, and many were rejected.
   the screenshot marker asked of every unchanged picture, the load begun ahead of AppKit's launch,
   the eval on a generated bed and without its helper, Small on this Mac, a store of the bench
   index's size written here, the gather on cold pages, the vectors a delete keeps, the reuse
-  lookup's keys warmed off the queue, a list's snippets on four connections).
+  lookup's keys warmed off the queue, a list's snippets on four connections), and the sheet of
+  pictures for agents and what three of them said of it (by itself at half the results, five
+  columns then several sheets, a small picture at twice its pixels, pictures stacked by the cosine
+  alone; resized copies and a crop round the matched words measured and not done).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,

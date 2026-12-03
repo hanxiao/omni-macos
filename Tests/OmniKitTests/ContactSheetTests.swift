@@ -17,23 +17,30 @@ final class ContactSheetTests: XCTestCase {
         return tiles((0 ..< n).map { kinds[($0 * 5 + $0 / 3) % kinds.count] })
     }
 
-    func testEveryTileIsOnTheSheetAndNoneOverAnother() {
+    func testEveryTileIsOnASheetAndNoneOverAnother() {
         for n in [1, 2, 3, 5, 10, 24, 37, 50] {
-            let layout = ContactSheet.layout(mixed(n))
-            XCTAssertEqual(layout.frames.count, n)
-            XCTAssertEqual(layout.width, ContactSheet.width)
-            XCTAssertLessThanOrEqual(layout.height, ContactSheet.width, "\(n) pictures: no taller than wide")
-            let whole = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
-            // A tile is its label and the picture under it.
-            let label = CGFloat(layout.labelHeight)
-            XCTAssertGreaterThan(label, 0)
-            let boxes = layout.frames.map { CGRect(x: $0.minX, y: $0.minY - label, width: $0.width, height: $0.height + label) }
-            for (i, box) in boxes.enumerated() {
-                XCTAssertTrue(whole.contains(box), "\(n) pictures: tile \(i + 1) is on the sheet")
-                XCTAssertEqual(Int(box.width), layout.tileWidth)
-                let shape = layout.frames[i].height / layout.frames[i].width
-                XCTAssertGreaterThanOrEqual(shape, 0.49); XCTAssertLessThanOrEqual(shape, 1.51)
-                for j in boxes.indices where j < i { XCTAssertFalse(box.intersects(boxes[j]), "\(n) pictures: tiles \(j + 1) and \(i + 1)") }
+            let set = mixed(n)
+            let sheets = ContactSheet.sheets(set)
+            // Every tile once, in its order, a sheet's tiles one stretch of them.
+            XCTAssertEqual(sheets.flatMap { Array($0.tiles) }, Array(0 ..< n), "\(n) pictures")
+            for sheet in sheets {
+                let layout = sheet.layout
+                XCTAssertEqual(layout.frames.count, sheet.tiles.count)
+                XCTAssertEqual(layout.width, ContactSheet.width)
+                XCTAssertLessThanOrEqual(layout.height, ContactSheet.width, "\(n) pictures: no taller than wide")
+                XCTAssertLessThanOrEqual(layout.columns, ContactSheet.mostColumns)
+                let whole = CGRect(x: 0, y: 0, width: layout.width, height: layout.height)
+                // A tile is its label, as wide as its column, and the picture under it.
+                let label = CGFloat(layout.labelHeight)
+                XCTAssertGreaterThan(label, 0)
+                let boxes = layout.frames.map { CGRect(x: $0.minX, y: $0.minY - label, width: CGFloat(layout.tileWidth), height: $0.height + label) }
+                for (i, box) in boxes.enumerated() {
+                    XCTAssertTrue(whole.contains(box), "\(n) pictures: tile \(i + 1) is on the sheet")
+                    XCTAssertEqual(Int(layout.frames[i].width), layout.tileWidth, "a picture with pixels enough is as wide as its column")
+                    let shape = layout.frames[i].height / layout.frames[i].width
+                    XCTAssertGreaterThanOrEqual(shape, 0.24); XCTAssertLessThanOrEqual(shape, 1.51)
+                    for j in boxes.indices where j < i { XCTAssertFalse(box.intersects(boxes[j]), "\(n) pictures: tiles \(j + 1) and \(i + 1)") }
+                }
             }
         }
     }
@@ -42,10 +49,11 @@ final class ContactSheetTests: XCTestCase {
     func testAsFewColumnsAsFit() {
         XCTAssertEqual(ContactSheet.layout(tiles([(1920, 1080), (1920, 1080)])).columns, 2)
         XCTAssertEqual(ContactSheet.layout(tiles(Array(repeating: (1920, 1080), count: 4))).columns, 2)
-        for n in [9, 24, 50] {
+        for n in [9, 12, 20] {
             let set = tiles(Array(repeating: (512, 512), count: n))
             let layout = ContactSheet.layout(set)
             XCTAssertGreaterThan(layout.columns, 2)
+            XCTAssertLessThanOrEqual(layout.height, ContactSheet.width)
             // The same pictures a column narrower, laid out with no limit, are taller than the sheet may be.
             let rows = Int((Double(n) / Double(layout.columns - 1)).rounded(.up))
             let wider = (ContactSheet.width - layout.columns * ContactSheet.gap) / (layout.columns - 1)
@@ -62,12 +70,54 @@ final class ContactSheetTests: XCTestCase {
         }
     }
 
-    /// Fifty pages as tall as a phone's scrolled screen: cut shorter, and still one sheet.
-    func testFiftyTallPicturesAreCutToFit() {
-        let layout = ContactSheet.layout(tiles(Array(repeating: (1170, 6000), count: 50)))
-        XCTAssertEqual(layout.columns, ContactSheet.maxColumns)
-        XCTAssertLessThanOrEqual(layout.height, ContactSheet.width)
-        XCTAssertEqual(layout.frames.count, 50)
+    /// WHAT FIVE COLUMNS CANNOT HOLD GOES ON THE NEXT SHEET, as many on one as on the next: no
+    /// tile is narrower than 304 however many pictures there are, and no sheet is added that the
+    /// pictures do not need.
+    func testMoreThanASheetHoldsGoesOnSeveral() {
+        // Thirty squares: twenty to a sheet (four rows of five), so two sheets of fifteen.
+        let thirty = ContactSheet.sheets(tiles(Array(repeating: (512, 512), count: 30)))
+        XCTAssertEqual(thirty.map(\.tiles), [0 ..< 15, 15 ..< 30])
+        XCTAssertEqual(thirty.map(\.layout.columns), [5, 5])
+        XCTAssertGreaterThan(ContactSheet.layout(tiles(Array(repeating: (512, 512), count: 30))).height, ContactSheet.width, "one sheet would not hold them")
+        // Twenty fit one, and stay on one.
+        XCTAssertEqual(ContactSheet.sheets(tiles(Array(repeating: (512, 512), count: 20))).count, 1)
+        // Fifty pages as tall as a phone's scrolled screen, the tallest tiles there are: three
+        // rows of five to a sheet, so four sheets, and never more for fifty pictures.
+        let fifty = ContactSheet.sheets(tiles(Array(repeating: (1170, 6000), count: 50)))
+        XCTAssertEqual(fifty.map(\.tiles.count), [13, 13, 12, 12])
+        for sheet in fifty {
+            XCTAssertLessThanOrEqual(sheet.layout.height, ContactSheet.width)
+            XCTAssertEqual(sheet.layout.tileWidth, 304)
+        }
+        // Thirty screens are short enough for one.
+        XCTAssertEqual(ContactSheet.sheets(tiles(Array(repeating: (1920, 1080), count: 30))).count, 1)
+    }
+
+    /// A PICTURE OF A FEW DOZEN PIXELS IS NOT DRAWN ACROSS A COLUMN: at no more than twice its own
+    /// pixels, its tile as short as that leaves it and its label still as wide as the column.
+    func testASmallPictureIsDrawnAtNoMoreThanTwiceItsPixels() throws {
+        func tile(_ n: Int, _ w: Int, _ h: Int) -> ContactSheet.Tile { .init(number: n, width: w, height: h, ownWidth: w, name: "picture \(n).png") }
+        let set = [tile(1, 4032, 3024), tile(2, 52, 36), tile(3, 72, 72), tile(4, 128, 32), tile(5, 1920, 1080), tile(6, 168, 2400)]
+        let layout = ContactSheet.layout(set)
+        XCTAssertEqual(layout.frames.map { Int($0.width) }, [layout.tileWidth, 104, 144, 256, layout.tileWidth, 336])
+        XCTAssertEqual(layout.frames.map { Int($0.height) }[1 ... 3], [72, 144, 64], "each its own shape, the word mark's four to one")
+        XCTAssertEqual(Int(layout.frames[5].height), 504, "a long page: one and a half times as tall as wide")
+        // A part of a picture is that many of its pixels.
+        let part = ContactSheet.Tile(number: 1, width: 300, height: 300, ownWidth: 300, content: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))
+        XCTAssertEqual(part.widest, 300)
+        // Nothing but small ones: a row of them, not two columns of white with a mark at the head of each.
+        let marks = ContactSheet.layout((1 ... 6).map { tile($0, 52, 36) })
+        XCTAssertEqual(marks.columns, ContactSheet.mostColumns)
+        XCTAssertEqual(marks.frames.prefix(5).map { Int($0.minX) }, (0 ..< 5).map { ContactSheet.gap + $0 * (marks.tileWidth + ContactSheet.gap) }, "the first row along, before any is under another")
+        XCTAssertEqual(Int(marks.frames[5].minX), ContactSheet.gap)
+        XCTAssertEqual(marks.height, ContactSheet.gap + 2 * (marks.labelHeight + 72 + ContactSheet.gap), "two rows of marks, each as tall as its mark")
+        // The label is the column's: the name is written past a picture 104 pixels wide.
+        let sheet = try XCTUnwrap(ContactSheet.render(set, layout: layout) { _ in nil })
+        let bytes = try samples(sheet)
+        let f = layout.frames[1], y = Int(f.minY) - layout.labelHeight / 2
+        XCTAssertTrue((Int(f.maxX) + 8 ..< Int(f.minX) + layout.tileWidth).contains { bytes[(y * sheet.width + $0) * 4] < 120 }, "the name runs on past the picture")
+        // No size known (a PDF's page, drawn at any size): the column's width.
+        XCTAssertEqual(Int(ContactSheet.layout([.init(number: 1, width: 52, height: 36), .init(number: 2, width: 52, height: 36)]).frames[0].width), 772)
     }
 
     // MARK: Which results
@@ -76,22 +126,29 @@ final class ContactSheetTests: XCTestCase {
         SearchHit(path: path, score: 0.5, snippet: "", kind: kind.rawValue, chunkIndex: 0, modified: 0)
     }
 
-    /// Not asked either way: the sheet comes by itself only when every result is a picture.
-    /// Asked for: the pictures among the results, at their own places. Refused: never. And one
-    /// picture is not a sheet.
+    /// Not asked either way: the sheet comes by itself when half the results or more are
+    /// pictures. Asked for: the pictures among the results, at their own places. Refused: never.
+    /// And one picture is not a sheet.
     func testWhichResultsGoOnTheSheet() {
         let pictures = [hit("/a.heic", .image), hit("/b.pdf", .scan), hit("/c.png", .image)]
-        let mixed = [hit("/a.heic", .image), hit("/notes.md", .text), hit("/c.png", .image), hit("/talk.m4a", .audio)]
+        let half = [hit("/a.heic", .image), hit("/notes.md", .text), hit("/c.png", .image), hit("/talk.m4a", .audio)]
+        let few = [hit("/a.heic", .image), hit("/notes.md", .text), hit("/c.png", .image), hit("/talk.m4a", .audio), hit("/log.jsonl", .text)]
         XCTAssertEqual(ContactSheet.plan(pictures, wanted: nil).onSheet, [0, 1, 2])
         XCTAssertTrue(ContactSheet.plan(pictures, wanted: nil).pictures)
-        XCTAssertEqual(ContactSheet.plan(mixed, wanted: nil).onSheet, [])
-        XCTAssertFalse(ContactSheet.plan(mixed, wanted: nil).pictures)
-        XCTAssertEqual(ContactSheet.plan(mixed, wanted: true).onSheet, [0, 2])
+        // Seven pictures and three chat logs: a search for a picture by someone who gave no kind.
+        let receipts = (0 ..< 10).map { [2, 5, 8].contains($0) ? hit("/chat \($0).jsonl", .text) : hit("/\($0).png", .image) }
+        XCTAssertEqual(ContactSheet.plan(receipts, wanted: nil).onSheet, [0, 1, 3, 4, 6, 7, 9])
+        XCTAssertEqual(ContactSheet.plan(half, wanted: nil).onSheet, [0, 2], "half of them")
+        XCTAssertEqual(ContactSheet.plan(few, wanted: nil).onSheet, [], "two of five: a search of documents")
+        XCTAssertFalse(ContactSheet.plan(few, wanted: nil).pictures)
+        XCTAssertEqual(ContactSheet.plan(few, wanted: true).onSheet, [0, 2])
         XCTAssertEqual(ContactSheet.plan(pictures, wanted: false).onSheet, [])
         XCTAssertFalse(ContactSheet.plan(pictures, wanted: false).pictures)
+        XCTAssertFalse(ContactSheet.plan(receipts, wanted: false).pictures)
         let one = ContactSheet.plan([hit("/a.heic", .image)], wanted: nil)
         XCTAssertTrue(one.pictures); XCTAssertEqual(one.onSheet, [])
         XCTAssertFalse(ContactSheet.plan([], wanted: nil).pictures)
+        XCTAssertFalse(ContactSheet.plan([hit("/notes.md", .text), hit("/log.txt", .text)], wanted: nil).pictures)
         // A screenshot found by its text is a picture still; a deck found by a slide's picture is a document.
         XCTAssertTrue(ContactSheet.isPicture(hit("/shot.png", .text)))
         XCTAssertFalse(ContactSheet.isPicture(hit("/deck.pptx", .scan)))
@@ -336,6 +393,65 @@ final class ContactSheetTests: XCTestCase {
         XCTAssertEqual([long.minX, long.minY, long.width, long.height], [0, 0, 1170, 1755])
     }
 
+    /// A PICTURE THAT IS A STRIP KEEPS ITS SIDES: a word mark of 128 x 32 was cut to the middle of
+    /// its word for a tile a third as tall as wide. Its tile is the strip. Only one thinner than a
+    /// sixteenth is cut, at its middle.
+    func testAStripIsShownWholeInATileOfItsShape() {
+        let mark = ContactSheet.Tile(number: 1, width: 128, height: 32)
+        XCTAssertEqual(mark.shape, 0.25)
+        XCTAssertEqual(ContactSheet.part(of: mark, in: CGSize(width: 128, height: 32), tall: mark.shape), CGRect(x: 0, y: 0, width: 128, height: 32))
+        let panorama = ContactSheet.Tile(number: 2, width: 6000, height: 1500)
+        XCTAssertEqual(ContactSheet.part(of: panorama, in: CGSize(width: 6000, height: 1500), tall: panorama.shape), CGRect(x: 0, y: 0, width: 6000, height: 1500))
+        // A line at the top of a page still takes the page under it, as far as a third.
+        let line = ContactSheet.Tile(number: 3, width: 1000, height: 1400, content: CGRect(x: 0.1, y: 0.05, width: 0.8, height: 0.03))
+        XCTAssertEqual(line.shape, ContactSheet.shortest)
+        // And a strip whose words are narrower than it is the words, at the strip's height.
+        let narrow = ContactSheet.Tile(number: 4, width: 400, height: 100, content: CGRect(x: 0.25, y: 0, width: 0.5, height: 1))
+        XCTAssertEqual(narrow.shape, 0.5)
+        let rule = ContactSheet.Tile(number: 5, width: 4000, height: 40)
+        XCTAssertEqual(rule.shape, ContactSheet.thinnest)
+        let shown = ContactSheet.part(of: rule, in: CGSize(width: 4000, height: 40), tall: rule.shape)
+        XCTAssertEqual([shown.midX, shown.width, shown.height], [2000, 640, 40])
+    }
+
+    /// WHERE THE CONTENT GOES ON PAST THE TILE, THE TILE FADES: under a scrolled page's top, beside
+    /// a rule's middle. Margins left out fade nothing, and a picture shown whole has every edge.
+    func testACutEdgeFadesAndAWholeOneDoesNot() throws {
+        func red(_ image: CGImage, _ x: Int, _ y: Int) throws -> Int {
+            let bytes = try samples(image)
+            return Int(bytes[(y * image.width + x) * 4])
+        }
+        let dark = solid(0.2, width: 200, height: 1000)
+        let page = ContactSheet.Tile(number: 1, width: 200, height: 1000)
+        let cut = try XCTUnwrap(ContactSheet.cut(dark, for: page, frame: CGRect(x: 0, y: 0, width: 300, height: 450)))
+        XCTAssertEqual(try red(cut, 150, 10), 51, accuracy: 2, "its top as it is")
+        XCTAssertEqual(try red(cut, 150, 400), 51, accuracy: 2)
+        XCTAssertGreaterThan(try red(cut, 150, 448), 200, "its foot fades: the page goes on")
+        XCTAssertEqual(try red(cut, 2, 200), 51, accuracy: 2, "its sides are its own")
+        let rule = ContactSheet.Tile(number: 2, width: 4000, height: 40)
+        let ends = try XCTUnwrap(ContactSheet.cut(solid(0.2, width: 4000, height: 40), for: rule, frame: CGRect(x: 0, y: 0, width: 320, height: 20)))
+        XCTAssertGreaterThan(try red(ends, 0, 10), 200); XCTAssertGreaterThan(try red(ends, 319, 10), 200)
+        XCTAssertEqual(try red(ends, 160, 10), 51, accuracy: 2)
+        // Whole: a photograph in a tile of its shape, and a window cut to its content.
+        let whole = try XCTUnwrap(ContactSheet.cut(solid(0.2, width: 400, height: 300), for: .init(number: 3, width: 400, height: 300), frame: CGRect(x: 0, y: 0, width: 200, height: 150)))
+        for (x, y) in [(1, 1), (198, 1), (1, 148), (198, 148)] { XCTAssertEqual(try red(whole, x, y), 51, accuracy: 2) }
+        let window = ContactSheet.Tile(number: 4, width: 400, height: 400, content: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))
+        let inside = try XCTUnwrap(ContactSheet.cut(solid(0.2, width: 400, height: 400), for: window, frame: CGRect(x: 0, y: 0, width: 200, height: 200)))
+        for (x, y) in [(1, 1), (198, 1), (1, 198), (198, 198)] { XCTAssertEqual(try red(inside, x, y), 51, accuracy: 2) }
+    }
+
+    /// A picture taller than a tile shows is made with the width its tile needs: its long edge is
+    /// the side that is cut.
+    func testATallPictureIsMadeWideEnoughForItsTile() {
+        XCTAssertEqual(ContactSheet.pictureEdge(count: 30), 768)
+        XCTAssertEqual(ContactSheet.pictureEdge(count: 50), 768, "no tile is narrower past thirty")
+        XCTAssertEqual(ContactSheet.pictureEdge(count: 30, width: 4032, height: 3024), 768)
+        XCTAssertEqual(ContactSheet.pictureEdge(count: 30, width: 3024, height: 4032), 768)
+        XCTAssertEqual(ContactSheet.pictureEdge(count: 30, width: 1000, height: 3000), 1536, "twice as tall as a tile shows")
+        XCTAssertEqual(ContactSheet.pictureEdge(count: 30, width: 168, height: 24_000), 3072, "and no more than four times")
+        XCTAssertEqual(ContactSheet.pictureEdge(count: 30, width: 0, height: 0), 768)
+    }
+
     /// The red samples of a drawn sheet, its top row first.
     private func samples(_ sheet: CGImage) throws -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: sheet.width * sheet.height * 4)
@@ -352,8 +468,8 @@ final class ContactSheetTests: XCTestCase {
     func testAPageStaysInTheLabelOfANarrowTile() throws {
         let long = "Minutes of the annual general meeting of the Riverside Sports Club 2026.pdf"
         func sheet(place: String, detail: String) throws -> (CGImage, ContactSheet.Layout) {
-            let tiles = (1 ... 40).map { ContactSheet.Tile(number: $0, width: 800, height: 800, name: long, place: place, detail: detail) }
-            let layout = ContactSheet.layout(tiles)
+            let tiles = (1 ... 10).map { ContactSheet.Tile(number: $0, width: 800, height: 800, name: long, place: place, detail: detail) }
+            let layout = ContactSheet.layout(tiles, width: 1000, maxHeight: 700)
             return (try XCTUnwrap(ContactSheet.render(tiles, layout: layout) { _ in nil }), layout)
         }
         let (plain, layout) = try sheet(place: "", detail: "")
@@ -416,8 +532,10 @@ final class ContactSheetTests: XCTestCase {
         func gray(_ x: CGFloat, _ y: CGFloat) -> Int { Int(bytes[(Int(y) * sheet.width + Int(x)) * 4]) }
         let label = CGFloat(layout.labelHeight)
         for (i, f) in layout.frames.enumerated() {
-            // The picture, every corner of it: nothing is set on it.
-            for (x, y) in [(f.minX + 4, f.minY + 4), (f.maxX - 4, f.minY + 4), (f.midX, f.midY), (f.minX + 4, f.maxY - 4)] {
+            // The picture, every corner of it: nothing is set on it. (A scrolled page is cut at
+            // its foot, which fades: testACutEdgeFadesAndAWholeOneDoesNot.)
+            let foot: CGFloat = set[i].height > set[i].width * 2 ? 60 : 4
+            for (x, y) in [(f.minX + 4, f.minY + 4), (f.maxX - 4, f.minY + 4), (f.midX, f.midY), (f.minX + 4, f.maxY - foot)] {
                 if i == 6 { XCTAssertEqual(gray(x, y), 230, accuracy: 3, "an empty tile") }
                 else { XCTAssertEqual(gray(x, y), Int((grays[i] * 255).rounded()), accuracy: 3, "tile \(i + 1) holds its own picture") }
             }

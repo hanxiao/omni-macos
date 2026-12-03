@@ -181,7 +181,7 @@ for agents.
 
 | Tool | Function |
 | --- | --- |
-| `search` | Ranks indexed files by meaning, with filters, paging and one sheet of the picture results |
+| `search` | Ranks indexed files by meaning, with filters, paging and a sheet of the picture results |
 | `search_inline` | Ranks passages within given files or folders |
 | `read_file` | Reads an indexed file by page, line or offset, and returns an image as a picture |
 | `file_status` | Reports whether files are indexed and current |

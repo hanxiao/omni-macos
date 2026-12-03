@@ -7,12 +7,12 @@ import OmniKit
 #endif
 
 /// `omni-verify sheet <out.jpg> [--plain] [--whole] [--boxes] [--count N] [--width W] <pictures, PDFs or folders...>`:
-/// the pictures (a PDF's pages) as one sheet (ContactSheet), as a served search of pictures answers
+/// the pictures (a PDF's pages) as a sheet (ContactSheet), as a served search of pictures answers
 /// with it: numbered in the order given, each under its number, its name, its date and its size
 /// (`--plain`: the numbers alone), each cut to what it shows (`--whole`: margins and all;
-/// `--boxes`: where each one's content was found). Prints the sheet's size, its bytes as a JPEG,
-/// what it took, and what it costs a model to look at (28 x 28 pixel patches, after the scaling
-/// each resolution tier applies).
+/// `--boxes`: where each one's content was found). More than a sheet holds: `<out>-1.jpg`,
+/// `<out>-2.jpg`... Prints each sheet's size, its bytes as a JPEG, what it took, and what it costs
+/// a model to look at (28 x 28 pixel patches, after the scaling each resolution tier applies).
 enum SheetTool {
     static func run(_ args: [String]) {
         guard args.count >= 2 else { print("usage: sheet <out.jpg> [--plain] [--whole] [--boxes] [--count N] [--width W] <pictures, PDFs or folders...>"); return }
@@ -62,8 +62,11 @@ enum SheetTool {
         let pictures: [CGImage?] = pages.map { url, page in
             if page > 0 { return pdfPage(url, page, edge: edge) }
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let size = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
             let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                            kCGImageSourceThumbnailMaxPixelSize: edge]
+                                            kCGImageSourceThumbnailMaxPixelSize: ContactSheet.pictureEdge(
+                                                count: files.count, width: (size?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0,
+                                                height: (size?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0)]
             return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
         }
         var cut = 0, reading = 0.0
@@ -87,35 +90,26 @@ enum SheetTool {
                 print(String(format: "  %2d  x %.3f  y %.3f  w %.3f  h %.3f  %@", n + 1, content.minX, content.minY, content.width, content.height,
                              url.lastPathComponent + (pages[n].page > 0 ? " p\(pages[n].page)" : "")))
             }
-            return ContactSheet.Tile(number: n + 1, width: pictures[n]?.width ?? w, height: pictures[n]?.height ?? h, content: content,
+            return ContactSheet.Tile(number: n + 1, width: pictures[n]?.width ?? w, height: pictures[n]?.height ?? h, ownWidth: w, content: content,
                                      name: plain ? "" : url.lastPathComponent, place: plain || pages[n].page == 0 ? "" : "Page \(pages[n].page)",
                                      detail: plain ? "" : detail)
         }
         let made = -t0.timeIntervalSinceNow * 1000
-        let layout = ContactSheet.layout(tiles, width: width, maxHeight: width)
-        // As the app does it: each picture scaled to its tile four at a time, then the one draw.
+        let sheets = ContactSheet.sheets(tiles, width: width, maxHeight: width)
+        // As the app does it: each picture scaled to its tile four at a time, then the one draw a sheet.
         let t1 = Date()
+        var frames = [CGRect](repeating: .zero, count: tiles.count)
+        for sheet in sheets { for (k, i) in sheet.tiles.enumerated() { frames[i] = sheet.layout.frames[k] } }
         final class Cuts: @unchecked Sendable { var all: [CGImage?]; init(_ n: Int) { all = .init(repeating: nil, count: n) } }
-        struct Shared: @unchecked Sendable { let pictures: [CGImage?]; let tiles: [ContactSheet.Tile]; let layout: ContactSheet.Layout }
-        let cuts = Cuts(tiles.count), shared = Shared(pictures: pictures, tiles: tiles, layout: layout), lock = NSLock()
+        struct Shared: @unchecked Sendable { let pictures: [CGImage?]; let tiles: [ContactSheet.Tile]; let frames: [CGRect] }
+        let cuts = Cuts(tiles.count), shared = Shared(pictures: pictures, tiles: tiles, frames: frames), lock = NSLock()
         DispatchQueue.concurrentPerform(iterations: min(4, tiles.count)) { lane in
             for i in stride(from: lane, to: shared.tiles.count, by: 4) {
-                let made = shared.pictures[i].flatMap { ContactSheet.cut($0, for: shared.tiles[i], frame: shared.layout.frames[i]) }
+                let made = shared.pictures[i].flatMap { ContactSheet.cut($0, for: shared.tiles[i], frame: shared.frames[i]) }
                 lock.lock(); cuts.all[i] = made; lock.unlock()
             }
         }
         let scaled = -t1.timeIntervalSinceNow * 1000
-        let sheet = ContactSheet.draw(tiles, layout: layout, cut: { cuts.all[$0] })
-        guard let sheet else { print("sheet: could not be drawn"); return }
-        let drawn = -t1.timeIntervalSinceNow * 1000 - scaled
-        let t2 = Date()
-        let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return }
-        CGImageDestinationAddImage(dest, sheet, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
-        CGImageDestinationFinalize(dest)
-        let written = -t2.timeIntervalSinceNow * 1000
-        try? (data as Data).write(to: URL(fileURLWithPath: out))
-        let ms = -t0.timeIntervalSinceNow * 1000
         func tokens(_ w: Int, _ h: Int, edge: Int, cap: Int) -> (Int, Int, Int) {
             var (w, h) = (Double(w), Double(h))
             let long = max(w, h)
@@ -124,12 +118,31 @@ enum SheetTool {
             while count(w, h) > cap { w *= 0.99; h *= 0.99 }
             return (Int(w.rounded()), Int(h.rounded()), count(w, h))
         }
-        let std = tokens(sheet.width, sheet.height, edge: 1568, cap: 1568), high = tokens(sheet.width, sheet.height, edge: 2576, cap: 4784)
-        print("sheet: \(tiles.count) pictures (\(cut) cut to their content, found in \(String(format: "%.1f", reading)) ms) in \(layout.columns) columns, tiles \(layout.tileWidth) wide, \(sheet.width) x \(sheet.height), \(data.length / 1024) KB, \(Int(ms)) ms")
-        print("  as a model sees it: \(std.0) x \(std.1), \(std.2) tokens (1,568 tier); \(high.0) x \(high.1), \(high.2) tokens (2,576 tier)")
+        var drawn = 0.0, written = 0.0, standard = 0, high = 0
+        for (k, sheet) in sheets.enumerated() {
+            let t2 = Date()
+            let first = sheet.tiles.lowerBound
+            guard let picture = ContactSheet.draw(Array(tiles[sheet.tiles]), layout: sheet.layout, cut: { cuts.all[first + $0] }) else { print("sheet: could not be drawn"); return }
+            drawn -= t2.timeIntervalSinceNow * 1000
+            let t3 = Date()
+            let data = NSMutableData()
+            guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(dest, picture, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+            CGImageDestinationFinalize(dest)
+            written -= t3.timeIntervalSinceNow * 1000
+            let path = sheets.count == 1 ? out : (out as NSString).deletingPathExtension + "-\(k + 1)." + (out as NSString).pathExtension
+            try? (data as Data).write(to: URL(fileURLWithPath: path))
+            let std = tokens(picture.width, picture.height, edge: 1568, cap: 1568), hi = tokens(picture.width, picture.height, edge: 2576, cap: 4784)
+            standard += std.2; high += hi.2
+            let enlarged = sheet.tiles.filter { Int(frames[$0].width) < sheet.layout.tileWidth }.count
+            print("sheet\(sheets.count == 1 ? "" : " \(k + 1) of \(sheets.count)"): \(sheet.tiles.count) pictures (\(tiles[sheet.tiles.lowerBound].number) to \(tiles[sheet.tiles.upperBound - 1].number)) in \(sheet.layout.columns) columns, tiles \(sheet.layout.tileWidth) wide\(enlarged > 0 ? " (\(enlarged) narrower: too few pixels)" : ""), \(picture.width) x \(picture.height), \(data.length / 1024) KB")
+            print("  as a model sees it: \(std.0) x \(std.1), \(std.2) tokens (1,568 tier); \(hi.0) x \(hi.1), \(hi.2) tokens (2,576 tier)")
+        }
+        let ms = -t0.timeIntervalSinceNow * 1000
+        print("sheets: \(sheets.count) for \(tiles.count) pictures (\(cut) cut to their content, found in \(String(format: "%.1f", reading)) ms), \(standard) tokens (1,568 tier), \(high) (2,576 tier), \(String(format: "%.0f", ms)) ms")
         let each = tokens(800, 450, edge: 1568, cap: 1568).2
         print("  ten separate 800 x 450 pictures: \(each * 10) tokens, ten images")
-        print(String(format: "  pictures made and read %.0f ms, scaled to their tiles (four at a time) %.0f ms, sheet drawn %.0f ms, JPEG %.0f ms", made, scaled, drawn, written))
+        print(String(format: "  pictures made and read %.0f ms, scaled to their tiles (four at a time) %.0f ms, sheets drawn %.0f ms, JPEG %.0f ms", made, scaled, drawn, written))
     }
 
     /// A PDF's page (from 1) on white, its long edge `edge`.

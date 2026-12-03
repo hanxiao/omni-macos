@@ -415,7 +415,7 @@ enum SearchAdapter {
         // of one ranking. Cut to top_k + offset, a small top_k fetched fewer name matches
         // (fuseLexical) and tied copies reordered from page to page. A date sort's is fixed.
         let deep = MCPAdapter.poolDepth(topK: topK, offset: offset, byDate: sort == "date", cap: 400)
-        // The pictures among the results as one sheet, as the MCP tool draws them (MCPAdapter.sheet).
+        // The pictures among the results on sheets, as the MCP tool draws them (MCPAdapter.sheets).
         // ONLY WHEN ASKED FOR here: this answer is JSON a program reads, or an agent's curl prints
         // into its own context, and a megabyte of base64 nobody asked for is a picture to neither.
         let pictures = (body["include_images"] as? Bool) ?? false
@@ -427,7 +427,7 @@ enum SearchAdapter {
             var out: [String: Any] = ["results": rows(groups, backend: backend, scored: false, screen: screen),
                                       "grouped": false, "offset": offset, "ranked": pool.count,
                                       "more": offset + groups.count < pool.count || pool.count >= deep && !groups.isEmpty]
-            if pictures, let made = sheet(groups.map(\.representative), offset: offset, screen: screen) { out["sheet"] = made }
+            if pictures, let made = sheets(groups.map(\.representative), offset: offset, screen: screen) { out["sheets"] = made }
             return HTTPResponse.json(out)
         }
         let fetch = group ? min(deep * 3, 600) : deep
@@ -450,18 +450,21 @@ enum SearchAdapter {
         var out: [String: Any] = ["query": query, "results": rows(groups, backend: backend, passages: passages, screen: screen, weaker: weaker),
                                   "grouped": group, "offset": offset, "ranked": pool.count,
                                   "more": offset + groups.count < pool.count || deeper && !groups.isEmpty]
-        if pictures, let made = sheet(groups.map(\.representative), offset: offset, screen: screen) { out["sheet"] = made }
+        if pictures, let made = sheets(groups.map(\.representative), offset: offset, screen: screen) { out["sheets"] = made }
         return HTTPResponse.json(out)
     }
 
-    /// `sheet`, with `include_images`: the pictures among a page's results as one JPEG, each tile
-    /// numbered by its result's place (`results`: those places, counted from 1 across pages). Two
-    /// pictures at least; one alone has its path.
-    private static func sheet(_ reps: [SearchHit], offset: Int, screen: [String: ScreenHints.Moment]) -> [String: Any]? {
+    /// `sheets`, with `include_images`: the pictures among a page's results as JPEGs of them all,
+    /// one while a sheet holds them and more when not, each tile numbered by its result's place
+    /// (`results`: the places on that sheet, counted from 1 across pages). Two pictures at
+    /// least; one alone has its path. (`sheet`, one object, in 0.20.8: a page of fifty did not
+    /// fit one.)
+    private static func sheets(_ reps: [SearchHit], offset: Int, screen: [String: ScreenHints.Moment]) -> [[String: Any]]? {
         let on = ContactSheet.plan(reps, wanted: true).onSheet
-        guard !on.isEmpty, let made = MCPAdapter.sheet(of: on.map { (offset + $0 + 1, reps[$0], reps[$0].locator) }, screen: screen) else { return nil }
-        return ["mime_type": "image/jpeg", "data": made.jpeg, "width": made.width, "height": made.height,
-                "results": on.map { offset + $0 + 1 }]
+        guard !on.isEmpty else { return nil }
+        let made = MCPAdapter.sheets(of: on.map { (offset + $0 + 1, reps[$0], reps[$0].locator) }, screen: screen)
+        guard !made.isEmpty else { return nil }
+        return made.map { ["mime_type": "image/jpeg", "data": $0.jpeg, "width": $0.width, "height": $0.height, "results": $0.numbers] }
     }
 
     /// This endpoint's own fields; the filters are SearchArgs.keys.

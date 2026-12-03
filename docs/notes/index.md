@@ -3758,25 +3758,28 @@ What an image-only answer said before: a path and five tags a result. For the ev
 "pigeon, whale, puppy, snork, elk". `include_images` added up to ten separate 800-pixel JPEGs, ten
 images in the agent's context for the first ten results and nothing for the rest.
 
-NOW (`ContactSheet` in OmniKit, `MCPAdapter.sheet`): when an answer's page holds two or more
+NOW (`ContactSheet` in OmniKit, `MCPAdapter.sheets`): when an answer's page holds two or more
 image or scan results and pictures are wanted, they come as ONE sheet after the rows. Tiles in
 columns, each under the leftmost of the short columns (so the numbers run along and down). Over
 each tile, from its top left corner, its label: the result's number on a dark plate (the number
 its row has); a name (a file's, a screenshot's window); what the name gives way to (a scan's
 "Page 3"; a screenshot's time of day, sixteen shots of one window having one name); and what it
 is while there is room (a date, a size). Over the picture and not on it: a number set on a corner
-hides what is there, and a picture cut to its content begins at its corner. 1,568 wide and no taller while eight columns can hold the page: as few columns as
-fit, so the tiles are as large as the count allows. One picture alone still comes as itself.
+hides what is there, and a picture cut to its content begins at its corner. 1,568 wide and no
+taller, in as few columns as fit, so the tiles are as large as the count allows (five columns at
+most since 2026-12-03, and a page they cannot hold goes on several sheets: the next section;
+eight columns and one sheet in 0.20.8). One picture alone still comes as itself.
 
 - FOR AN AGENT, NEVER FOR THE WINDOW. The sheet is made by the served adapters and by nothing
   else (`grep ContactSheet App`: MCPAdapter, SchemaAdapters); the app's results are tiles a person
   scrolls.
   - MCP and the command line: `include_images: true` gives the pictures among the results, mixed
-    or not (numbered 1, 2, 3, 6, 8... as their rows are). Not given: by itself when EVERY result
-    of the page is a picture, which is the search Han means. `false`: never. On the command line
-    the sheet is one saved file under the rows (`picture: <path>`).
-  - REST `/v1/search`: `"include_images": true` adds `sheet` to the answer (`mime_type`, `data`
-    as base64, `width`, `height`, `results`: the places of the results on it). ONLY WHEN ASKED:
+    or not (numbered 1, 2, 3, 6, 8... as their rows are). Not given: by itself when half the
+    results of the page or more are pictures (EVERY one in 0.20.8: the next section). `false`:
+    never. On the command line a sheet is a saved file under the rows (`picture: <path>`).
+  - REST `/v1/search`: `"include_images": true` adds `sheets` to the answer, an array (each
+    `mime_type`, `data` as base64, `width`, `height`, `results`: the places of the results on it;
+    one object, `sheet`, in 0.20.8). ONLY WHEN ASKED:
     this answer is JSON a program reads, or that an agent's `curl` prints into its own context,
     and a megabyte of base64 nobody asked for is a picture to neither. `ContactSheet.plan` is the
     one rule for which results go on it (ContactSheetTests).
@@ -3834,7 +3837,8 @@ fit, so the tiles are as large as the count allows. One picture alone still come
   | 16 full-screen frames (all cut) | 4, 382 px | 1568 x 1140 | 1,564 / 2,296 |
   | ten separate 800 x 450 pictures | | | 4,930, as ten images |
 
-  The content is found in 1.2-1.7 ms a picture.
+  The content is found in 1.2-1.7 ms a picture. The rows of six columns and more are 0.20.8's;
+  what those pages are now is in the next section's table.
 - WHAT IT COSTS OMNI (isolated renamed copy, Nano, the bed's 46 pictures and 4 scan pages, 41
   fed shots at 1920 x 1080; MCP over HTTP, nine rounds, each search with its sheet and with
   `include_images: false` turn about, medians):
@@ -3864,8 +3868,8 @@ fit, so the tiles are as large as the count allows. One picture alone still come
 - GONE WITH IT: the ten separate pictures and their cap (`maxInlineImages`, "N more image results
   not inlined").
 - NOT ON THE SHEET: a linked Mac's pictures (its results had no inline pictures before either).
-- ContactSheetTests (19): every tile on the sheet and none over another for 1 to 50 mixed shapes,
-  as few columns as fit, numbers along the rows, fifty tall pages cut to fit, each picture in its
+- ContactSheetTests (19 then, 23 with the next section's): every tile on the sheet and none over
+  another for 1 to 50 mixed shapes, as few columns as fit, numbers along the rows, each picture in its
   own tile under its number's plate with its name written and nothing set on the picture, a page
   kept in a narrow tile's label; which results go on it; and the cut: a window on an empty desktop
   and on a soft one, a screen under a menu bar, bars over and under a picture, a photograph, a
@@ -4394,3 +4398,133 @@ that the per-file write came before (`flushImages` drops its vectors on a cancel
 the index for that reason). And a
 drift to decide: a Numbers sheet is embedded as a picture since 5796e67, where "Decks and
 workbooks" says sheets get none.
+
+
+## The sheet, after three agents used it (2026-12-03)
+
+Han gave 0.20.8's sheet to three agents and brought back what they said. Each point was
+reproduced first, on a folder made for it (578 files: 89 pictures each saved five more ways, at
+JPEG quality 80 and 40, at half size as PNG and as JPEG, at a third; a 52 x 36, a 72 x 72 and a
+128 x 32 mark and a 168 x 2400 page; seven receipts beside three chat logs that quote them and a
+scanned PDF of six; ten fed shots, six of one window five seconds apart) through a renamed copy
+of the 0.20.8 release and then through this tree, MCP over HTTP, Nano:
+
+| asked | 0.20.8 | now |
+|---|---|---|
+| "invoice receipt Seoul hotel", 10: nine pictures and a chat log | no sheet | the nine on a sheet, by itself |
+| "logo mark", 10 pictures | the 52 x 36 mark across a 382-pixel column, "PORSCHE" as "ORSCHE" | each mark at twice its pixels, whole |
+| "photo", 30 pictures | one sheet, 6 columns of 252 | two sheets of 15, 4 columns of 382 |
+| "photo", 50 pictures | one sheet, 8 columns of 187; a column reads 1, 9, 17, 26, 34, 46 | three sheets (17, 17, 16), 4 or 5 columns |
+| "benchmark chart GPU throughput" in the screenshots, 9 | 9 results, five of them one window | 5 results, that window once ("6 near-identical files") |
+| different pictures among those 30 and 50 | 11 and 15 | 14 and 19 |
+
+- BY ITSELF AT HALF THE RESULTS (`ContactSheet.plan`). Every result a picture was the rule, and
+  one chat log that quotes a receipt took the sheet from nine receipts: whoever looks for a
+  picture mostly does not say `kinds`. Half or more are pictures, not any: a page of documents
+  with a picture or two among them is a text answer, and a sheet is 0.3-1.8 MB nobody asked for.
+  `include_images` given either way still decides. The schema said "every result is an image" and
+  nothing of scans.
+- THE LINE UNDER IT names both ways to see one whole: `read_file` shows an image and refuses a
+  scanned PDF, so with a scan among them "a scan's tile names its page, and ocr with that as
+  `pages` reads it" (`sheetLine`; the command line spells both as commands).
+- FIVE COLUMNS AT MOST, THEN ANOTHER SHEET (`mostColumns`, `ContactSheet.sheets`). 0.20.8 went
+  to eight columns and then cut every tile shorter. At 252 pixels two frames of one window could
+  not be told apart, at 215 a picture with words in it could not be read; all three said so. What
+  five columns of 304 cannot hold at 1,568 high goes on as few sheets as hold it, the answer's
+  numbers in their order and as many on one sheet as on the next, each sheet under its own line
+  ("Sheet 2 of 3: results 18 to 34."; REST `sheets`, each with its `results`; the command line a
+  `picture:` line a sheet). Fifteen tiles at the least fit a sheet, so fifty pictures are four
+  sheets at most. NOT a limit on how many go on it: the results a sheet left out would be names
+  and five tags again, which is what the sheet was made to replace. And not fewer, larger tiles
+  for a page that fits: nine full screens are 4 columns of 382 as before, and no tile of a sheet
+  reads a 1920-pixel screen's body text (2 columns of 772 do not either). The row has the words
+  that matched; `read_file` with `region` has the pixels.
+  What an answer costs a model (`omni-verify sheet`, the eval bed's photographs; standard tier /
+  high-resolution tier):
+
+  | pictures | 0.20.8 | now |
+  |---|---|---|
+  | 12 | 4 columns of 382, 1,548 / 2,632 tokens | the same |
+  | 30 | 6 of 252, 1,558 / 2,968 | 2 sheets of 15 in 5 of 304, 3,087 / 4,312 |
+  | 45 | 8 of 187, 1,548 / 2,632 | 3 sheets, 4,607 / 7,336 |
+
+  An agent that asks for fifty results pays for three pictures of them; the sheets are numbered
+  runs, so it can also ask for ten and page.
+- THE NUMBERS RUN ALONG THE ROWS AGAIN. The waterfall stays (Han's design: each tile under the
+  leftmost column about as short as the shortest). In eight columns of uneven tiles a column read
+  1, 9, 17, 26, 34, 46; in four of fifteen tiles it reads 1, 5, 9, 13. A column with nothing in
+  it is taken before any other: under a mark 36 pixels tall the first column was still "about as
+  short", and 2 went under 1 beside empty columns.
+- A SMALL PICTURE AT NO MORE THAN TWICE ITS PIXELS (`Tile.ownWidth`, `enlarged`; 32 pixels at
+  the least). A 52 x 36 mark filled its column at seven times itself, a blur the size of a
+  photograph beside it. The tile is as wide as that allows and the label over it keeps the
+  column's width; a sheet has no more column width than its widest picture can fill (six marks
+  are one row of 1568 x 185 and 392 tokens, where they were two rows of 512-pixel blurs). A PDF's
+  page has no pixels of its own and fills its tile.
+- A STRIP SHOWN WHOLE. A tile was no shorter than a third of its width, so a 128 x 32 mark (a
+  quarter) was cut at both ends to fill it. A picture whose WHOLE shape is shorter than a third
+  keeps its shape, down to a sixteenth; the floor is for a page cut to its first lines, which
+  has the page under them to show.
+- A CUT EDGE FADES (`cut`). Where the content goes on past the tile (a page taller than one and
+  a half times its width, a strip longer than sixteen) the edge fades to white over at most 40
+  pixels and never over more than was cut, so a tile that shows a part says so. An edge that is
+  the picture's own, or its content's, stays sharp (ContactSheetTests).
+- A TALL PICTURE STILL GETS ONE AND A HALF TIMES ITS WIDTH. Asked for: cut at two thirds, the
+  top. A scanned page and an upright photograph are 1.3 to 1.5 and would show their top half.
+  What a tall screenshot got wrong was its pixels: made at the tile's plain long edge, a
+  168 x 2400 page came 84 wide for a tile of 210 (`pictureEdge(count:width:height:)` makes its
+  width what the tile needs, up to four times the edge).
+- PICTURES STACK BY WHAT THEY SHOW (`ResultGrouping`, which the app's list shares: a JPEG and a
+  PNG of one picture stack there too now). Near-identical was cosine 0.98 on the pooled vectors
+  AND the same extension AND sizes within 10%, the guards a document needs (a draft and its next
+  draft sit at 0.98). For a picture both are how it was saved: a frame of the screen history is
+  as many bytes as the codec gave it (1.4 KB to 157 KB here for one window). Between two files of
+  kind image the cosine alone. `omni-verify picturevecs` (the folder indexed as the app indexes
+  it, a screenshot with its text; 549 pictures, 142 s):
+  - A copy against its source, of 89: quality 80 at the same pixels 80 stack (8 under the
+    guards); quality 40, 48; half size 23; half size as JPEG 20; a third 3.
+  - Different pictures, 3,916 pairs: 20 at 0.98 or over, every one a frame of one window
+    (0.997-0.9995) or a window in light and in dark (0.983-0.994). The highest pair that is two
+    things, two terminals, 0.956.
+  - Look-alikes: a diagram with one label changed 0.896, with a box added 0.894; a terminal
+    scrolled 1, 5, 17, 33 lines 0.986, 0.983, 0.980, 0.978; one filling from 10 lines to 11, 12,
+    15, 20, 30: 0.992, 0.991, 0.980, 0.974, 0.967.
+  - The picture's vector alone instead of the pooled one: 83 and 22 for quality 80 and half
+    size, 21 different pairs. No better; the pooled one is what the store already hands over.
+  The threshold stays 0.98: 0.97 merged distinct figures on the 212k-file index when it was
+  chosen, and that index is not on this Mac to ask again.
+- NOT DONE, A COPY AT ANOTHER SIZE. "eagle", 10 results: three pictures in 0.20.8 and three
+  now (four of the ten rows are stacks). The vector moves with the picture's size more than with
+  what it shows: median cosine between two copies of one picture, by how each was saved,
+
+  | | q80 | q40 | half | half JPEG | third |
+  |---|---|---|---|---|---|
+  | source | 0.994 | 0.982 | 0.966 | 0.962 | 0.947 |
+  | half | 0.966 | 0.964 | | 0.983 | 0.964 |
+
+  and of 534 files 46 have another picture nearer than any copy of themselves. Of all 1,335
+  pairs of copies 31% are at 0.98, 51% at 0.97, 72% at 0.95: no threshold folds them that does
+  not fold two terminals. Embedding the larger at the smaller's size would be a forward a pair
+  on every search and still meets the JPEG's 0.98. What the agent asked for, a signature of the
+  pixels, is the instrument that fits; it is not an embedding (Principles) and is a column
+  written at index time (one migration). Han's to decide; nothing was built.
+- NOT DONE, A TILE CUT ROUND THE WORDS THAT MATCHED. The text read from a screenshot is kept as
+  lines, with no boxes; finding the line again is Vision on every tile of a served answer.
+- WHAT IT COSTS OMNI (medians of nine, each search with its sheet and with
+  `include_images: false` turn about; 0.20.8 / now):
+
+  | answer | with its sheets | without | the answer |
+  |---|---|---|---|
+  | 9 pictures among 10 results | 58 / 56 ms | 6 / 5 ms | 0.37 MB |
+  | 10 pictures | 41 / 40 ms | 6 / 5 ms | 0.53 / 0.53 MB |
+  | 30 pictures | 60 / 81 ms | 7 / 5 ms | 0.74 / 1.36 MB |
+  | 50 pictures | 67 / 114 ms | 9 / 7 ms | 0.80 / 1.81 MB |
+  | 9 screenshots (5 now) | 122 / 89 ms | 4 / 3 ms | 0.50 / 0.48 MB |
+
+  The first sheet of a new instance: 136 ms. REST, 30 pictures: 92 ms against 5.
+- `omni-verify sheet` draws as many sheets as the adapters would (`<out>-1.jpg`, ...).
+  ContactSheetTests (23): thirty squares on two sheets of fifteen and fifty tall pages on four of
+  thirteen and twelve, each a run of the numbers; a small picture at twice its pixels; a strip
+  whole in a tile of its shape; a cut edge fading and a whole one not; a tall picture made wide
+  enough for its tile; seven pictures and three chat logs get the sheet. `ResultGrouping` is the
+  app target's and has no unit test: its change was read through the served answers above.
