@@ -9,16 +9,13 @@
 Omni embeds text, code, PDFs, slides, spreadsheets, images, audio and video into the same representation space.<br>
 A query in any language finds files of every kind, and all computation stays on the Mac.
 
-[![Release](https://img.shields.io/github/v/release/hanxiao/omni-macos?label=release&color=111111)](https://github.com/hanxiao/omni-macos/releases/latest) ![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-111111?logo=apple&logoColor=white) ![Apple silicon](https://img.shields.io/badge/Apple%20silicon-111111) [![License](https://img.shields.io/badge/license-Apache%202.0-111111)](LICENSE) [![arXiv](https://img.shields.io/badge/arXiv-2608.05543-b31b1b)](https://arxiv.org/abs/2608.05543)
-
-**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Film](https://hanxiao.io/omni/assets/omni-intro.mp4)** &nbsp;·&nbsp; **[Command line](docs/CLI.md)** &nbsp;·&nbsp; **[Releases](https://github.com/hanxiao/omni-macos/releases)**
+**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Command line](docs/CLI.md)** &nbsp;·&nbsp; **[Releases](https://github.com/hanxiao/omni-macos/releases)**
 
 <br>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/search-dark.webp">
-  <img src="docs/assets/readme/search-light.webp" width="900" alt="The Omni window: one query answered by a scanned page, papers at their pages, a video, a recording and source files at their lines">
-</picture>
+<a href="https://hanxiao.io/omni/assets/omni-intro.mp4?v=06b4ad11">
+  <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-poster-play.jpg?raw=true&v=285be582" alt="Omni launch film" width="720">
+</a>
 
 </div>
 
@@ -41,6 +38,11 @@ We ported `jina-embeddings-v5-omni-nano` to MLX-Swift and run it in-process on t
 written in natural language ranks files of every kind in one list, and the list updates while the
 query is typed. The index follows the file system: additions, edits, renames and deletions are
 indexed as they happen.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/search-dark.webp">
+  <img src="docs/assets/readme/search-light.webp" alt="The Omni window: one query answered by a scanned page, papers at their pages, a video, a recording and source files at their lines">
+</picture>
 
 | Kind | Formats |
 | --- | --- |
