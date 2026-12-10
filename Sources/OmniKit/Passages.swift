@@ -18,15 +18,16 @@ import PDFKit
 /// are kept (`WindowVectors`): a chunk another query already windowed costs dot products.
 public enum PassageWindow {
 
-    /// Character ranges tiling `text`: about `width` each, back to back, the last ending at the end.
-    static func tiles(_ chars: [Character], width: Int) -> [Range<Int>] {
-        let n = chars.count
-        guard width > 0, n > width else { return [0 ..< n] }
+    /// Character ranges tiling `text`, or `part` of it: about `width` each, back to back, the last
+    /// ending at the end.
+    static func tiles(_ chars: [Character], width: Int, in part: Range<Int>? = nil) -> [Range<Int>] {
+        let start = part?.lowerBound ?? 0, n = part?.upperBound ?? chars.count
+        guard width > 0, n - start > width else { return [start ..< n] }
         let slack = Swift.max(1, width / 5)
         var out: [Range<Int>] = []
-        var pos = 0
+        var pos = start
         while pos < n {
-            if n - pos <= width { out.append(snapped(chars, Swift.max(0, n - width), n, slack)); break }
+            if n - pos <= width { out.append(snapped(chars, n - width, n, slack)); break }
             var end = pos + width
             for k in stride(from: end, to: Swift.max(pos + 1, end - slack), by: -1) where chars[k].isWhitespace { end = k; break }
             out.append(pos ..< end)
@@ -44,11 +45,24 @@ public enum PassageWindow {
     }
 
     /// The tiles as text - what a single pass embeds.
-    public static func windows(_ text: String, width: Int) -> [String] {
+    public static func windows(_ text: String, width: Int, pages: [Range<Int>] = []) -> [String] {
         let chars = Array(text)
-        let ws = tiles(chars, width: width).map { String(chars[$0]).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let ws = tiles(chars, width: width, in: pages.first).map { String(chars[$0]).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return ws.isEmpty ? [text] : ws
+    }
+
+    /// What `best` would embed of a text that `cache` does not hold, in characters, before the
+    /// windows straddling its winner. The page is known once every share of it is held; until then
+    /// the tiles counted are the longest share's.
+    static func unembedded(_ text: String, pages: [Range<Int>], width: Int, query: [Float], cache: WindowVectors) -> Int {
+        func cost(_ ws: [String]) -> Int { ws.filter { cache.get($0) == nil }.reduce(0) { $0 + $1.count } }
+        guard pages.count > 1 else { return text.count > width ? cost(windows(text, width: width, pages: pages)) : 0 }
+        let chars = Array(text)
+        let shares = pages.map { String(chars[$0]).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let held = shares.compactMap { cache.get($0) }
+        let part = held.count == shares.count ? pages[closest(held[...], query)] : pages.max { $0.count < $1.count }!
+        return cost(shares) + (part.count > width ? cost(windows(text, width: width, pages: [part])) : 0)
     }
 
     /// For each text, its best window for `query`. Two batched embeds for all of them at most - the
@@ -56,15 +70,23 @@ public enum PassageWindow {
     /// that fits `width` is returned whole and costs nothing.
     public static func best(_ texts: [String], width: Int, query: [Float], cache: WindowVectors? = nil,
                             embed: ([String]) -> [[Float]]) -> [String] {
+        best(texts, pages: texts.map { _ in [] }, width: width, query: query, cache: cache, embed: embed).map(\.text)
+    }
+
+    /// The same for texts that run over a document's pages: `pages` is each text's characters page by
+    /// page (empty: not paged), and the answer says which of them its window starts on.
+    ///
+    /// THE PAGE FIRST, THEN THE WINDOW ON IT. A ~1,800-character chunk of a slide deck or a report full
+    /// of charts covers two to twenty pages. Tiled across the breaks, its best window named the page it
+    /// started on, as often as not the one before the page it was about, and was right no more often
+    /// than the chunk's own page. So each page's share of the text is embedded, the closest one is the
+    /// page, and only that share is tiled, a third embed (index.md, "The page an answer is on").
+    static func best(_ texts: [String], pages: [[Range<Int>]], width: Int, query: [Float], cache: WindowVectors? = nil,
+                     embed: ([String]) -> [[Float]]) -> [(text: String, page: Int)] {
         let chars = texts.map { Array($0) }
-        let tileSets = chars.map { tiles($0, width: width) }
+        let parts = texts.indices.map { pages[$0].isEmpty ? [0 ..< chars[$0].count] : pages[$0] }
         func text(_ i: Int, _ r: Range<Int>) -> String {
             String(chars[i][r]).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        func score(_ v: [Float]) -> Float {
-            var s: Float = 0
-            for k in 0 ..< Swift.min(v.count, query.count) { s += v[k] * query[k] }
-            return s
         }
         // Embed the windows not cached, in one call; nil when the embedder gave up (superseded).
         func vectors(_ ws: [String]) -> [[Float]]? {
@@ -78,39 +100,70 @@ public enum PassageWindow {
             }
             return out.map { $0! }
         }
-        // Round 1: every tile of every text that does not fit.
-        var round1: [(i: Int, r: Range<Int>, w: String)] = []
-        for i in texts.indices where tileSets[i].count > 1 {
-            for r in tileSets[i] { let w = text(i, r); if !w.isEmpty { round1.append((i, r, w)) } }
-        }
-        guard !round1.isEmpty, let v1 = vectors(round1.map(\.w)) else { return texts.map { windows($0, width: width)[0] } }
+        typealias Window = (i: Int, r: Range<Int>, w: String)
+        var page = [Int](repeating: 0, count: texts.count)
         var bestR = [Range<Int>?](repeating: nil, count: texts.count)
         var bestS = [Float](repeating: -.infinity, count: texts.count)
-        for (k, c) in round1.enumerated() {
-            let s = score(v1[k])
-            if s > bestS[c.i] { bestS[c.i] = s; bestR[c.i] = c.r }
-        }
-        // Round 2: the windows straddling the winner's two edges.
-        var round2: [(i: Int, r: Range<Int>, w: String)] = []
-        for i in texts.indices {
-            guard let r = bestR[i] else { continue }
-            let n = chars[i].count, half = width / 2
-            for lo in [r.lowerBound - half, r.lowerBound + half] {
-                let a = Swift.max(0, Swift.min(lo, n - width))
-                let shifted = snapped(chars[i], a, Swift.min(n, a + width), Swift.max(1, width / 5))
-                if shifted != r, shifted.count > width / 2 { round2.append((i, shifted, text(i, shifted))) }
-            }
-        }
-        if !round2.isEmpty, let v2 = vectors(round2.map(\.w)) {
-            for (k, c) in round2.enumerated() {
-                let s = score(v2[k])
+        func take(_ ws: [Window], _ vs: ArraySlice<[Float]>) {
+            for (c, v) in zip(ws, vs) {
+                let s = score(v, query)
                 if s > bestS[c.i] { bestS[c.i] = s; bestR[c.i] = c.r }
             }
         }
-        return texts.indices.map { i in
-            guard tileSets[i].count > 1, let r = bestR[i] else { return texts[i] }
-            return text(i, r)
+        // The tiles of a text on its page; none when that fits.
+        func tiled(_ i: Int) -> [Window] {
+            let part = parts[i][page[i]]
+            guard part.count > width else { return [] }
+            return tiles(chars[i], width: width, in: part).map { (i, $0, text(i, $0)) }.filter { !$0.w.isEmpty }
         }
+        // Round 1: each page's share of a text on several, and every tile of the rest.
+        let several = texts.indices.filter { parts[$0].count > 1 }
+        let shares = several.map { i in parts[i].map { text(i, $0) } }
+        let round1 = texts.indices.filter { parts[$0].count == 1 }.flatMap(tiled)
+        guard let v1 = vectors(shares.flatMap { $0 } + round1.map(\.w)) else {
+            return texts.indices.map { (windows(texts[$0], width: width, pages: pages[$0])[0], 0) }
+        }
+        var at = 0
+        for (k, i) in several.enumerated() {
+            page[i] = closest(v1[at ..< at + shares[k].count], query)
+            at += shares[k].count
+        }
+        take(round1, v1[at...])
+        // Then the tiles of the page picked, and the windows straddling each winner's two edges.
+        let picked = several.flatMap(tiled)
+        if !picked.isEmpty, let v = vectors(picked.map(\.w)) { take(picked, v[...]) }
+        var round2: [Window] = []
+        for i in texts.indices {
+            guard let r = bestR[i] else { continue }
+            let part = parts[i][page[i]], half = width / 2
+            for lo in [r.lowerBound - half, r.lowerBound + half] {
+                let a = Swift.max(part.lowerBound, Swift.min(lo, part.upperBound - width))
+                let end = Swift.min(part.upperBound, a + width)
+                let shifted = a > part.lowerBound ? snapped(chars[i], a, end, Swift.max(1, width / 5)) : a ..< end
+                if shifted != r, shifted.count > width / 2 { round2.append((i, shifted, text(i, shifted))) }
+            }
+        }
+        if !round2.isEmpty, let v = vectors(round2.map(\.w)) { take(round2, v[...]) }
+        return texts.indices.map { i in
+            if let r = bestR[i] { return (text(i, r), page[i]) }
+            if pages[i].isEmpty { return (texts[i], 0) }
+            // A page with less of the text than `width` runs on into the next: it starts on its own.
+            let start = parts[i][page[i]].lowerBound
+            return (text(i, tiles(chars[i], width: width, in: start ..< chars[i].count)[0]), page[i])
+        }
+    }
+
+    static func score(_ v: [Float], _ query: [Float]) -> Float {
+        var s: Float = 0
+        for k in 0 ..< Swift.min(v.count, query.count) { s += v[k] * query[k] }
+        return s
+    }
+
+    /// Which of `vs` is closest to `query`, the first on a tie.
+    static func closest(_ vs: ArraySlice<[Float]>, _ query: [Float]) -> Int {
+        var best = 0, top = -Float.infinity
+        for (k, v) in vs.enumerated() { let s = score(v, query); if s > top { top = s; best = k } }
+        return best
     }
 }
 
@@ -197,8 +250,11 @@ public final class PassageRecovery: @unchecked Sendable {
     /// `embed` returns nil to abandon the work (a newer search superseded it).
     /// `drawnLater`: a document whose words must be drawn first (`recoverLater`) keeps its stored
     /// snippet this time and has its passage for the next request.
+    /// `pinned`: the items whose page is known (a PDF page's picture matched, and these are that
+    /// page's words): the passage is the chunk's text on the page its locator names.
     public func passages(_ items: [(path: String, chunk: Int, locator: String)], query: [Float], width: Int,
-                         budgetMs: Double, shed: Bool, drawnLater: Bool = false, embed: ([String]) -> [[Float]]?) -> [Passage?] {
+                         budgetMs: Double, shed: Bool, drawnLater: Bool = false, pinned: Set<Int> = [],
+                         embed: ([String]) -> [[Float]]?) -> [Passage?] {
         guard !items.isEmpty, width > 0 else { return items.map { _ in nil } }
         lock.lock()
         if shed, inFlight >= Self.maxInFlight { lock.unlock(); return items.map { _ in nil } }
@@ -214,7 +270,7 @@ public final class PassageRecovery: @unchecked Sendable {
         for i in items.indices where anchors[i] != nil {
             // Nothing later fits either: every item costs its two straddling windows at least.
             if !chosen.isEmpty, spent + Double(2 * width) > budget { break }
-            let cost = Double(unembedded(anchors[i]?.key, width: width) ?? chunkChars) + Double(2 * width)
+            let cost = Double(unembedded(items[i], anchors[i], query: query, width: width, pinned: pinned.contains(i)) ?? chunkChars) + Double(2 * width)
             if !chosen.isEmpty, spent + cost > budget { continue }
             chosen.append(i); spent += cost
         }
@@ -228,7 +284,10 @@ public final class PassageRecovery: @unchecked Sendable {
         }
         guard !long.isEmpty else { return located(out, items) }
         var abandoned = false
-        let best = PassageWindow.best(long.map(\.text), width: width, query: query, cache: windowVectors) { ws in
+        let pages = long.map { l in
+            onPages(pagesOf(l.text, items[l.i], anchors[l.i]), items[l.i].locator, pinned: pinned.contains(l.i))
+        }
+        let best = PassageWindow.best(long.map(\.text), pages: pages.map { $0.map(\.range) }, width: width, query: query, cache: windowVectors) { ws in
             let t0 = Date()
             guard let v = embed(ws) else { abandoned = true; return [] }
             let ms = -t0.timeIntervalSinceNow * 1000, chars = Double(ws.reduce(0) { $0 + $1.count })
@@ -236,26 +295,124 @@ public final class PassageRecovery: @unchecked Sendable {
             return v
         }
         guard !abandoned else { return items.map { _ in nil } }
-        for (k, l) in long.enumerated() { out[l.i] = Passage(text: best[k], opensChunk: l.text.hasPrefix(best[k])) }
+        for (k, l) in long.enumerated() {
+            out[l.i] = Passage(text: best[k].text, opensChunk: l.text.hasPrefix(best[k].text),
+                               locator: pages[k].isEmpty ? nil : "Page \(pages[k][best[k].page].page)")
+        }
         return located(out, items)
     }
 
-    /// Each PDF passage with the page it starts on (`PagePhrase.page`), which need not be its
-    /// chunk's: a chunk's locator is the page holding most of it, and the sentence that matched at
-    /// the foot of page 238 of a 300-page book was shown, served and opened as "Page 239" (full test
-    /// 2026-11-03). Pages near the chunk's own are read; a few documents stay open, and an answer is
+    /// A PDF chunk's text on one page: the page, and its characters there.
+    struct OnPage: Equatable { let page: Int; let range: Range<Int> }
+
+    /// A pinned item keeps to the page its locator names; the rest go wherever their text is.
+    private func onPages(_ pages: [OnPage], _ locator: String, pinned: Bool) -> [OnPage] {
+        guard pinned else { return pages }
+        let own = pages.filter { "Page \($0.page)" == locator }
+        return own.isEmpty ? pages : own
+    }
+
+    /// WHICH PAGES A PDF CHUNK IS ON, AND WHICH OF ITS CHARACTERS ARE ON EACH. Its text is the pages'
+    /// own, back to back, as the index read them, so it is found there byte for byte, from its locator's
+    /// page outward. Pages with nothing of it but blank space are left out. Empty when it is no PDF or
+    /// the pages do not hold it (the passage is then looked up by its words, `located`).
+    func pagesOf(_ text: String, _ item: (path: String, chunk: Int, locator: String), _ anchor: ChunkAnchor?) -> [OnPage] {
+        guard let anchor, let n = Self.pdfPage(item) else { return [] }
+        let key = Self.pagesKey(item, anchor)
+        if let held = lock.withLock({ pagesOfChunk[key] }) { return held }
+        guard let found = reading(item.path, { Self.pages(of: text, in: $0, near: n) }) else { return [] }
+        lock.withLock {
+            if pagesOfChunk.count > 8192 { pagesOfChunk.removeAll(keepingCapacity: true) }
+            pagesOfChunk[key] = found
+        }
+        return found
+    }
+    private var pagesOfChunk: [String: [OnPage]] = [:]
+
+    private static func pagesKey(_ item: (path: String, chunk: Int, locator: String), _ anchor: ChunkAnchor) -> String {
+        "\(item.path)|\(item.locator)|\(anchor.key)"
+    }
+
+    /// The 1-based page a PDF item's locator names.
+    private static func pdfPage(_ item: (path: String, chunk: Int, locator: String)) -> Int? {
+        FileExtractor.pdfExtensions.contains((item.path as NSString).pathExtension.lowercased()) ? PDFPagePick.pageNumber(item.locator) : nil
+    }
+
+    /// Pages read either side of a chunk's own for where its text runs to: a deck with a few words a
+    /// slide puts one chunk on twenty. Past this it is looked up by its words instead.
+    static let pagesEachSide = 32
+
+    static func pages(of text: String, in doc: PDFDocument, near n: Int) -> [OnPage] {
+        let want = Array(text.utf8), count = doc.pageCount
+        guard !want.isEmpty, n >= 1, n <= count else { return [] }
+        func read(_ p: Int) -> [UInt8] {
+            var s = autoreleasepool { doc.page(at: p - 1)?.string ?? "" }
+            if !s.hasSuffix("\n") { s += "\n" }
+            return Array(s.utf8)
+        }
+        var lo = n, held = [read(n)]
+        while true {
+            let hi = lo + held.count - 1
+            let all = Array(held.joined())
+            var starts = [0]
+            for b in held { starts.append(starts.last! + b.count) }
+            // Every place it occurs here; the one that has most of it on the locator's page (a page
+            // of boilerplate repeats), else the first.
+            var first: [OnPage]?
+            var from = 0
+            while let at = find(want, in: all, from: from) {
+                var out: [OnPage] = [], most = n, mostCount = -1, chars = 0
+                for k in held.indices {
+                    let a = Swift.max(at, starts[k]), b = Swift.min(at + want.count, starts[k + 1])
+                    guard a < b else { continue }
+                    let piece = String(decoding: all[a ..< b], as: UTF8.self)
+                    let c = piece.count
+                    if c > mostCount { mostCount = c; most = lo + k }
+                    if !piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(OnPage(page: lo + k, range: chars ..< chars + c)) }
+                    chars += c
+                }
+                if most == n { return out }
+                first = first ?? out
+                from = at + 1
+            }
+            if let first { return first }
+            // Further out on the side whose end of it is not here yet; on both when that tells nothing.
+            let end = Swift.min(48, want.count)
+            var back = find(Array(want.prefix(end)), in: all, from: 0) == nil, on = find(Array(want.suffix(end)), in: all, from: 0) == nil
+            if !back, !on { back = true; on = true }
+            // No further than the text is long: past that it is not here (the file has changed since).
+            back = back && lo > Swift.max(1, n - pagesEachSide) && starts[n - lo] < want.count
+            on = on && hi < Swift.min(count, n + pagesEachSide) && all.count - starts[n - lo + 1] < want.count
+            guard back || on else { return [] }
+            if back { lo -= 1; held.insert(read(lo), at: 0) }
+            if on { held.append(read(hi + 1)) }
+        }
+    }
+
+    /// Where `needle` next occurs in `bytes`.
+    private static func find(_ needle: [UInt8], in bytes: [UInt8], from: Int) -> Int? {
+        guard from < bytes.count else { return nil }
+        return bytes.withUnsafeBytes { h in
+            needle.withUnsafeBytes { w in
+                memmem(h.baseAddress! + from, h.count - from, w.baseAddress!, w.count).map { UnsafeRawPointer($0) - h.baseAddress! }
+            }
+        }
+    }
+
+    /// Each PDF passage that is its chunk whole, or whose pages were not found (`pagesOf`), with the
+    /// page it starts on (`PagePhrase.page`), which need not be its chunk's: a chunk's locator is the
+    /// page holding most of it, and the sentence that matched at the foot of page 238 of a 300-page
+    /// book was shown, served and opened as "Page 239" (full test 2026-11-03). Pages near the chunk's own are read; a few documents stay open, and an answer is
     /// kept by chunk and window, since both are fixed by their text.
     private func located(_ found: [Passage?], _ items: [(path: String, chunk: Int, locator: String)]) -> [Passage?] {
         var out = found
         for i in items.indices {
-            guard let p = out[i], items[i].locator.hasPrefix("Page "), let n = Int(items[i].locator.dropFirst(5)),
-                  FileExtractor.pdfExtensions.contains((items[i].path as NSString).pathExtension.lowercased()) else { continue }
+            guard let p = out[i], p.locator == nil, let n = Self.pdfPage(items[i]) else { continue }
             let key = "\(items[i].path)|\(items[i].locator)|\(p.text.prefix(80))"
             let cached = lock.withLock { pageOfWindow[key] }
             if let cached { out[i]?.locator = cached; continue }
-            guard let doc = pdf(items[i].path) else { continue }
-            // One reader at a time: a PDFDocument is not to be read from two threads at once.
-            let at = pdfLock.withLock { PagePhrase.page(of: p.text, in: doc, near: n) }.map { "Page \($0)" } ?? items[i].locator
+            guard let found = reading(items[i].path, { PagePhrase.page(of: p.text, in: $0, near: n) }) else { continue }
+            let at = found.map { "Page \($0)" } ?? items[i].locator
             lock.withLock {
                 if pageOfWindow.count > 8192 { pageOfWindow.removeAll(keepingCapacity: true) }
                 pageOfWindow[key] = at
@@ -265,31 +422,64 @@ public final class PassageRecovery: @unchecked Sendable {
         return out
     }
     private var pageOfWindow: [String: String] = [:]
-    private let pdfLock = NSLock()
-    private var openPDFs: [(key: String, doc: PDFDocument)] = []
 
-    /// The document, opened at most once among the last four asked for (by path and version).
-    private func pdf(_ path: String) -> PDFDocument? {
+    /// A PDF that counts its pages handed out: PDFKit keeps the text layout of each one read.
+    private final class CountedPDF: PDFDocument {
+        private(set) var read: Set<Int> = []
+        override func page(at index: Int) -> PDFPage? { read.insert(index); return super.page(at: index) }
+    }
+
+    /// A PDF held open, read by one thread at a time (a PDFDocument is not to be read from two).
+    private final class OpenPDF: @unchecked Sendable {
+        let key: String
+        let doc: CountedPDF
+        let lock = NSLock()
+        var pages = 0       // read of it so far; under the recovery's lock
+        init(_ key: String, _ doc: CountedPDF) { self.key = key; self.doc = doc }
+    }
+    private var openPDFs: [OpenPDF] = []    // the last used first
+
+    /// PDFs held open, and the pages read of them. PDFKit keeps 0.1 to 1.5 MB a page read (135 public
+    /// PDFs), so an agent going through four annual reports held 200 MB of layout without a bound.
+    static let heldPDFs = 4, heldPages = 64
+
+    /// `body` with the document, opened at most once among the last few asked for (by path and
+    /// version); nil when it does not open. PDFKit keeps the text of a page it has read, so where a
+    /// passage's pages are read again - its chunk recovered, then its page found - the second
+    /// reading is free: each used to open the document and read them for itself.
+    private func reading<T>(_ path: String, _ body: (PDFDocument) -> T) -> T? {
         guard !FileExtractor.isDataless(path),
               let m = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return nil }
         let key = "\(path)|\(m.timeIntervalSince1970)"
-        if let d = lock.withLock({ openPDFs.first { $0.key == key }?.doc }) { return d }
-        guard let d = PDFDocument(url: URL(fileURLWithPath: path)) else { return nil }
-        lock.withLock {
-            openPDFs.removeAll { $0.key == key }
-            openPDFs.insert((key, d), at: 0)
-            if openPDFs.count > 4 { openPDFs.removeLast() }
+        let held: OpenPDF
+        if let o = lock.withLock({ openPDFs.first { $0.key == key } }) {
+            held = o
+        } else {
+            guard let d = CountedPDF(url: URL(fileURLWithPath: path)) else { return nil }
+            held = OpenPDF(key, d)
         }
-        return d
+        let (out, pages) = held.lock.withLock { (body(held.doc), held.doc.read.count) }
+        lock.withLock {
+            held.pages = pages
+            openPDFs.removeAll { $0.key == key }
+            openPDFs.insert(held, at: 0)
+            while openPDFs.count > Self.heldPDFs || openPDFs.reduce(0, { $0 + $1.pages }) > Self.heldPages { openPDFs.removeLast() }
+        }
+        return out
     }
+    /// Pages of PDFs held in memory now (tests).
+    var pagesHeld: Int { lock.withLock { openPDFs.reduce(0) { $0 + $1.pages } } }
 
-    /// Characters of a held chunk's tiles not yet embedded; nil when its text is not held.
-    private func unembedded(_ key: String?, width: Int) -> Int? {
-        guard let key else { return nil }
-        lock.lock(); let text = cache[key]; lock.unlock()
+    /// Characters of a held chunk not yet embedded (`PassageWindow.unembedded`); nil when its text
+    /// is not held.
+    private func unembedded(_ item: (path: String, chunk: Int, locator: String), _ anchor: ChunkAnchor?, query: [Float],
+                            width: Int, pinned: Bool) -> Int? {
+        guard let anchor else { return nil }
+        lock.lock(); let text = cache[anchor.key], pages = pagesOfChunk[Self.pagesKey(item, anchor)] ?? []; lock.unlock()
         guard let text else { return nil }
         guard text.count > width else { return 0 }
-        return PassageWindow.windows(text, width: width).filter { windowVectors.get($0) == nil }.reduce(0) { $0 + $1.count }
+        return PassageWindow.unembedded(text, pages: onPages(pages, item.locator, pinned: pinned).map(\.range), width: width,
+                                        query: query, cache: windowVectors)
     }
 
     private func anchors(_ items: [(path: String, chunk: Int, locator: String)]) -> [ChunkAnchor?] {
@@ -354,7 +544,12 @@ public final class PassageRecovery: @unchecked Sendable {
         let indexer = self.indexer
         DispatchQueue.concurrentPerform(iterations: groups.count) { g in
             let wantedHere = Array(Set(groups[g].compactMap { anchors[$0] }))
-            found[g] = indexer.recoverChunkTexts(path: items[groups[g][0]].path, anchors: wantedHere, settings: s)
+            let path = items[groups[g][0]].path
+            if FileExtractor.pdfExtensions.contains((path as NSString).pathExtension.lowercased()) {
+                found[g] = reading(path) { indexer.recoverChunkTexts(path: path, anchors: wantedHere, settings: s, doc: $0) } ?? [:]
+            } else {
+                found[g] = indexer.recoverChunkTexts(path: path, anchors: wantedHere, settings: s)
+            }
         }
         lock.lock()
         for (g, idxs) in groups.enumerated() {

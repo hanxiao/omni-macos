@@ -111,10 +111,10 @@ public enum ANEProgram {
     /// (`q`), or a per-head norm weight tiled over the heads (`tile`, scaled for q) and permuted as
     /// the rotated channels see it (`tileP`). Computed in fp32 and rounded once, as numpy does in
     /// Tools/ane/extract_recipe.py; the SHA-256 check proves it.
+    /// Read from the tensor's own memory (ANEBlocks.floats): an MLX cast here ran on the GPU, ~75
+    /// ms of it at the start of every one-time build in Neural Engine mode.
     static func transformed(_ t: MLXArray, _ b: Recipe.Blob, headDim: Int) -> [UInt16] {
-        let f = t.asType(.float32)
-        eval(f)
-        var v = f.asArray(Float.self)
+        var v = ANEBlocks.floats(t)
         let scale = Float(1 / Double(headDim).squareRoot())
         let half = headDim / 2
         switch b.op {

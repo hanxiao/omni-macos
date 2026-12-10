@@ -37,10 +37,14 @@
         ],
         "name" : "F1",
         "mlProgramOperationTypeHistogram" : {
+          "Ios18.mul" : 1,
+          "Pad" : 2,
+          "Ios18.concat" : 2,
+          "Ios18.matmul" : 2,
           "Ios18.gelu" : 2,
+          "Ios18.sliceByIndex" : 6,
           "Ios18.add" : 3,
-          "Ios18.conv" : 2,
-          "Ios18.mul" : 1
+          "Ios18.reshape" : 4
         },
         "inputSchema" : [
           {
@@ -77,9 +81,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 128 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 384)",
             "shortDescription" : "",
-            "shape" : "[1280, 128, 1, 3]",
+            "shape" : "[1280, 384]",
             "name" : "w1",
             "type" : "MultiArray"
           },
@@ -97,9 +101,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 1280 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 3840)",
             "shortDescription" : "",
-            "shape" : "[1280, 1280, 1, 3]",
+            "shape" : "[1280, 3840]",
             "name" : "w2",
             "type" : "MultiArray"
           },
@@ -424,10 +428,14 @@
         ],
         "name" : "F2",
         "mlProgramOperationTypeHistogram" : {
+          "Ios18.mul" : 1,
+          "Pad" : 2,
+          "Ios18.concat" : 2,
+          "Ios18.matmul" : 2,
           "Ios18.gelu" : 2,
+          "Ios18.sliceByIndex" : 6,
           "Ios18.add" : 3,
-          "Ios18.conv" : 2,
-          "Ios18.mul" : 1
+          "Ios18.reshape" : 4
         },
         "inputSchema" : [
           {
@@ -464,9 +472,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 128 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 384)",
             "shortDescription" : "",
-            "shape" : "[1280, 128, 1, 3]",
+            "shape" : "[1280, 384]",
             "name" : "w1",
             "type" : "MultiArray"
           },
@@ -484,9 +492,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 1280 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 3840)",
             "shortDescription" : "",
-            "shape" : "[1280, 1280, 1, 3]",
+            "shape" : "[1280, 3840]",
             "name" : "w2",
             "type" : "MultiArray"
           },
@@ -811,10 +819,14 @@
         ],
         "name" : "F4",
         "mlProgramOperationTypeHistogram" : {
+          "Ios18.mul" : 1,
+          "Pad" : 2,
+          "Ios18.concat" : 2,
+          "Ios18.matmul" : 2,
           "Ios18.gelu" : 2,
+          "Ios18.sliceByIndex" : 6,
           "Ios18.add" : 3,
-          "Ios18.conv" : 2,
-          "Ios18.mul" : 1
+          "Ios18.reshape" : 4
         },
         "inputSchema" : [
           {
@@ -851,9 +863,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 128 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 384)",
             "shortDescription" : "",
-            "shape" : "[1280, 128, 1, 3]",
+            "shape" : "[1280, 384]",
             "name" : "w1",
             "type" : "MultiArray"
           },
@@ -871,9 +883,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 1280 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 3840)",
             "shortDescription" : "",
-            "shape" : "[1280, 1280, 1, 3]",
+            "shape" : "[1280, 3840]",
             "name" : "w2",
             "type" : "MultiArray"
           },
@@ -1198,10 +1210,14 @@
         ],
         "name" : "F8",
         "mlProgramOperationTypeHistogram" : {
+          "Ios18.mul" : 1,
+          "Pad" : 2,
+          "Ios18.concat" : 2,
+          "Ios18.matmul" : 2,
           "Ios18.gelu" : 2,
+          "Ios18.sliceByIndex" : 6,
           "Ios18.add" : 3,
-          "Ios18.conv" : 2,
-          "Ios18.mul" : 1
+          "Ios18.reshape" : 4
         },
         "inputSchema" : [
           {
@@ -1238,9 +1254,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 128 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 384)",
             "shortDescription" : "",
-            "shape" : "[1280, 128, 1, 3]",
+            "shape" : "[1280, 384]",
             "name" : "w1",
             "type" : "MultiArray"
           },
@@ -1258,9 +1274,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 1280 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 3840)",
             "shortDescription" : "",
-            "shape" : "[1280, 1280, 1, 3]",
+            "shape" : "[1280, 3840]",
             "name" : "w2",
             "type" : "MultiArray"
           },
@@ -1585,10 +1601,14 @@
         ],
         "name" : "F16",
         "mlProgramOperationTypeHistogram" : {
+          "Ios18.mul" : 1,
+          "Pad" : 2,
+          "Ios18.concat" : 2,
+          "Ios18.matmul" : 2,
           "Ios18.gelu" : 2,
+          "Ios18.sliceByIndex" : 6,
           "Ios18.add" : 3,
-          "Ios18.conv" : 2,
-          "Ios18.mul" : 1
+          "Ios18.reshape" : 4
         },
         "inputSchema" : [
           {
@@ -1625,9 +1645,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 128 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 384)",
             "shortDescription" : "",
-            "shape" : "[1280, 128, 1, 3]",
+            "shape" : "[1280, 384]",
             "name" : "w1",
             "type" : "MultiArray"
           },
@@ -1645,9 +1665,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 1280 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 3840)",
             "shortDescription" : "",
-            "shape" : "[1280, 1280, 1, 3]",
+            "shape" : "[1280, 3840]",
             "name" : "w2",
             "type" : "MultiArray"
           },
@@ -1972,10 +1992,14 @@
         ],
         "name" : "F32",
         "mlProgramOperationTypeHistogram" : {
+          "Ios18.mul" : 1,
+          "Pad" : 2,
+          "Ios18.concat" : 2,
+          "Ios18.matmul" : 2,
           "Ios18.gelu" : 2,
+          "Ios18.sliceByIndex" : 6,
           "Ios18.add" : 3,
-          "Ios18.conv" : 2,
-          "Ios18.mul" : 1
+          "Ios18.reshape" : 4
         },
         "inputSchema" : [
           {
@@ -2012,9 +2036,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 128 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 384)",
             "shortDescription" : "",
-            "shape" : "[1280, 128, 1, 3]",
+            "shape" : "[1280, 384]",
             "name" : "w1",
             "type" : "MultiArray"
           },
@@ -2032,9 +2056,9 @@
             "hasShapeFlexibility" : "0",
             "isOptional" : "0",
             "dataType" : "Float16",
-            "formattedType" : "MultiArray (Float16 1280 × 1280 × 1 × 3)",
+            "formattedType" : "MultiArray (Float16 1280 × 3840)",
             "shortDescription" : "",
-            "shape" : "[1280, 1280, 1, 3]",
+            "shape" : "[1280, 3840]",
             "name" : "w2",
             "type" : "MultiArray"
           },

@@ -62,7 +62,7 @@ enum MCPAdapter {
 
     /// What `initialize` tells a client about the whole server. Also the body of SKILL.md
     /// (AgentSkill), so it is written for an agent reading it cold.
-    static let instructions = "Search the user's local files by meaning. Files of every kind - text, code, PDFs, images, audio, video - share one embedding space, so describe the CONTENT you want in natural language (any language). `search` finds files across the whole index; `search_inline` ranks the best passages WITHIN a specific set of files or folders you already know; `read_file` reads an indexed file's text by page, line or offset, including formats you cannot open, and returns an indexed image as a picture to look at; `file_status` reports whether given files are indexed and whether the index is still fresh for them. `ocr` transcribes a scanned PDF or an image to Markdown, page by page. Results are file paths with scores, the passage that matched and media metadata; a search ends with how many more there are (`offset` pages) and where the top matches are.\n\nIf the user has Omni record screenshots, what was on their screen is found like any picture. A screenshot result is an omni:// link (its digits are the time in UTC), not a file: read_file returns its picture, and region zooms into part of it at full resolution. Read what is on it from the picture; its snippet is text Omni read for search and can drop characters. It gives the time it was taken, and under the results the stretch of work around it: when it ran and which apps and windows were in front. To find what they were working on then, call `search` with that range as `modified_after` and `modified_before` and no query: it lists the files last modified in it, newest first. A linked Mac's screenshots are found the same way, and their line names the Mac to pass as `macs` for the files changed on it.\n\nOmni only finds what it has indexed. If a search comes back empty for something the user says is on their Mac, check `list_sources` before concluding the file is not there - the folder may simply not be a source yet. Linked Macs (other Macs running Omni that this one is linked with) are searched too, and their results are listed under each Mac's name: get_linked_file copies one here to read. `add_source` adds a folder (or the Apple Photos library, whole or by album) and indexing starts immediately; `pause_source` stops work on one without losing what it already indexed; `remove_source` drops it and its rows. These change what the user sees in the app, so treat add and especially remove as actions to take on request rather than on your own initiative."
+    static let instructions = "Search the user's local files by meaning. Files of every kind - text, code, PDFs, images, audio, video - share one embedding space, so describe the CONTENT you want in natural language (any language). `search` finds files across the whole index; `search_inline` ranks the best passages WITHIN a specific set of files or folders you already know; `read_file` reads an indexed file's text by page, line or offset, including formats you cannot open, and returns an indexed image, or a PDF page with region, as a picture to look at; `file_status` reports whether given files are indexed and whether the index is still fresh for them. `ocr` transcribes a scanned PDF or an image to Markdown, page by page. Results are file paths with scores, the passage that matched and media metadata; a search ends with how many more there are (`offset` pages) and where the top matches are.\n\nIf the user has Omni record screenshots, what was on their screen is found like any picture. A screenshot result is an omni:// link (its digits are the time in UTC), not a file: read_file returns its picture, and region zooms into part of it at full resolution. Read what is on it from the picture; its snippet is text Omni read for search and can drop characters. It gives the time it was taken, and under the results the stretch of work around it: when it ran and which apps and windows were in front. To find what they were working on then, call `search` with that range as `modified_after` and `modified_before` and no query: it lists the files last modified in it, newest first. A linked Mac's screenshots are found the same way, and their line names the Mac to pass as `macs` for the files changed on it.\n\nOmni only finds what it has indexed. If a search comes back empty for something the user says is on their Mac, check `list_sources` before concluding the file is not there - the folder may simply not be a source yet. Linked Macs (other Macs running Omni that this one is linked with) are searched too, and their results are listed under each Mac's name: get_linked_file copies one here to read. `add_source` adds a folder (or the Apple Photos library, whole or by album) and indexing starts immediately; `pause_source` stops work on one without losing what it already indexed; `remove_source` drops it and its rows. These change what the user sees in the app, so treat add and especially remove as actions to take on request rather than on your own initiative."
 
     /// Every tool, as `tools/list` returns them - and as the `omni` command line and SKILL.md
     /// present them. The source tools are only advertised once the app has wired the control:
@@ -115,7 +115,8 @@ enum MCPAdapter {
         ],
         "search_inline": [["query": "termination clause", "paths": ["/Users/me/Documents/contract.pdf"]]],
         "read_file": [["path": "/Users/me/Documents/contract.pdf", "page": 7], ["path": "/Users/me/Projects/app/server.log", "line": 1200],
-                      ["path": "/Users/me/Documents/proposal.docx", "offset": 4000], ["path": "/Users/me/Pictures/whiteboard.heic"]],
+                      ["path": "/Users/me/Documents/proposal.docx", "offset": 4000], ["path": "/Users/me/Pictures/whiteboard.heic"],
+                      ["path": "/Users/me/Documents/report.pdf", "page": 12, "region": [0, 0, 1, 0.5]]],
         "file_status": [["paths": ["/Users/me/Documents/report.pdf", "/Users/me/Desktop/notes.md"]]],
         "tag_image": [["paths": ["/Users/me/Pictures/IMG_0001.jpg"]]],
         "ocr": [["path": "/Users/me/Downloads/scan.pdf"], ["path": "/Users/me/Downloads/scan.pdf", "pages": "11-20"]],
@@ -731,7 +732,8 @@ enum MCPAdapter {
         // Each passage is the chunk's own text now, not its stored 220-character opening: the
         // whole chunk when it fits `max_snippet`, else the window of it that matches the query.
         if maxSnippet > 0 {
-            let found = backend.passages(for: hits.map { ($0.path, $0.chunkIndex, $0.locator) }, query: query, vector: nil, width: maxSnippet, waits: true)
+            let found = backend.passages(for: hits.map { ($0.path, $0.chunkIndex, $0.locator) }, query: query, vector: nil, width: maxSnippet, waits: true,
+                                         pinned: [])
             for i in hits.indices {
                 guard let p = found[i] else { continue }
                 hits[i].snippet = p.text
@@ -806,17 +808,17 @@ enum MCPAdapter {
         [
             "name": "read_file",
             "title": "Read an indexed file",
-            "description": "The text Omni read from an indexed text, code, PDF, Word, Pages, RTF, Keynote, PowerPoint, Excel or Numbers file, a stretch at a time (pages, lines, or characters; a slide or a sheet is a page): for reading past a search result in formats you may not open yourself. An indexed IMAGE comes back as a picture to look at, a JPEG whatever the file is (HEIC, a screenshot Omni took, a photo in Apple Photos); a screenshot also says when it was taken and what was in front. Read what is on a screenshot from its picture, with region to zoom into small text; the text search shows of it was read for finding and can drop or merge characters. Reads a copy get_linked_file made too. Audio and video have nothing to read; scans: use ocr.",
+            "description": "The text Omni read from an indexed text, code, PDF, Word, Pages, RTF, Keynote, PowerPoint, Excel or Numbers file, a stretch at a time (pages, lines, or characters; a slide or a sheet is a page): for reading past a search result in formats you may not open yourself. An indexed IMAGE comes back as a picture to look at, a JPEG whatever the file is (HEIC, a screenshot Omni took, a photo in Apple Photos); a screenshot also says when it was taken and what was in front. A PDF PAGE comes as a picture when region is given ([0, 0, 1, 1] for all of it): for a chart, a table, a form or a scan its text does not give. Read what is on a screenshot from its picture, with region to zoom into small text; the text search shows of it was read for finding and can drop or merge characters. Reads a copy get_linked_file made too. Audio and video have nothing to read; scans: use ocr.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
                     "path": ["type": "string", "description": "Absolute path of a file Omni has indexed, or a screenshot's omni:// link, as search listed it."],
-                    "page": ["type": "integer", "minimum": 1, "description": "PDF, deck or workbook: first page, slide or sheet (default 1)."],
+                    "page": ["type": "integer", "minimum": 1, "description": "PDF, deck or workbook: first page, slide or sheet (default 1); with region, the page to see."],
                     "line": ["type": "integer", "minimum": 1, "description": "Text and code: first line (default 1). A workbook: first row of the sheet `page` names (a hit's \"Stock A508:D518\" is row 508)."],
                     "offset": ["type": "integer", "minimum": 0, "description": "First character, for documents (default 0)."],
-                    "max_edge": ["type": "integer", "minimum": 256, "maximum": pictureEdgeLimit, "description": "An image: the longest edge of the picture, in pixels (default \(pictureMaxEdge)). Ask for more to read small text; a screenshot goes up to the display's own size."],
+                    "max_edge": ["type": "integer", "minimum": 256, "maximum": pictureEdgeLimit, "description": "An image, or a PDF page with region: the longest edge of the picture, in pixels (default \(pictureMaxEdge)). Ask for more to read small text; a screenshot goes up to the display's own size."],
                     "region": ["type": "array", "items": ["type": "number"], "minItems": 4, "maxItems": 4,
-                               "description": "An image: [left, top, right, bottom] of the part to see, in the picture's pixels or as fractions (0-1), cut at full resolution. For small text."],
+                               "description": "An image or a PDF page: [left, top, right, bottom] of the part to see, in the picture's pixels or as fractions (0-1), at full resolution. For small text."],
                     "max_chars": ["type": "integer", "minimum": 100, "maximum": 20000, "description": "Default 4000; one page or line longer than that still comes whole."]
                 ] as [String: Any],
                 "required": ["path"]
@@ -849,6 +851,13 @@ enum MCPAdapter {
             return readPicture(id: id, path: path, maxEdge: args["max_edge"] as? Int,
                                region: (args["region"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }, cli: cli)
         }
+        if let region = args["region"] as? [Any], FileExtractor.pdfExtensions.contains((path as NSString).pathExtension.lowercased()) {
+            if args["offset"] != nil || args["line"] != nil {
+                return toolError(id: id, "read_file failed: 'region' shows a PDF page as a picture: give 'page' with it, not 'offset' or 'line'")
+            }
+            return readPage(id: id, path: path, page: (args["page"] as? Int) ?? 1, maxEdge: args["max_edge"] as? Int,
+                            region: region.compactMap { ($0 as? NSNumber)?.doubleValue }, cli: cli)
+        }
         let maxChars = (args["max_chars"] as? Int) ?? 4000
         // `offset` reads by character from the start of the file, and was taken over `page` and
         // `line` without a word when both were given.
@@ -862,7 +871,7 @@ enum MCPAdapter {
                                      wholeUnitUpTo: args["max_chars"] == nil ? 20000 : nil)
         switch outcome {
         case .scanned(let n):
-            return toolError(id: id, "read_file: \(path) is a scanned PDF (\(n) page\(n == 1 ? "" : "s")) with no text layer. Use ocr with this path and the pages you want, e.g. pages \"1-3\".")
+            return toolError(id: id, "read_file: \(path) is a scanned PDF (\(n) page\(n == 1 ? "" : "s")) with no text layer. Use ocr with this path and the pages you want, e.g. pages \"1-3\", or look at one: page and region [0, 0, 1, 1].")
         case .media(let kind):
             return toolError(id: id, "read_file: \(path) is \(kind == "audio" ? "audio" : "a video"); Omni searches it by meaning but keeps no text of it to read.")
         case .unreadable(let why):
@@ -923,33 +932,28 @@ enum MCPAdapter {
         guard var image = image ?? Self.image(path: path, maxEdge: sourceEdge) else {
             return toolError(id: id, "read_file failed: the image could not be opened (\(shown)).")
         }
-        var cut: [Int]?
+        var cut: CGRect?
         if let raw {
             let whole = size ?? (image.width, image.height)
-            guard raw.count == 4, raw.allSatisfy(\.isFinite) else {
-                return toolError(id: id, "read_file: 'region' takes four numbers, [left, top, right, bottom], in the picture's pixels or as fractions of it (0-1).")
+            let asked: CGRect
+            switch Self.region(raw, of: whole) {
+            case .success(let r): asked = r
+            case .failure(let why): return toolError(id: id, why.message)
             }
-            let (w, h) = (Double(whole.width), Double(whole.height))
-            let r = raw.allSatisfy { $0 >= 0 && $0 <= 1 } ? [raw[0] * w, raw[1] * h, raw[2] * w, raw[3] * h] : raw
-            let x0 = max(0, min(r[0], r[2])), x1 = min(w, max(r[0], r[2]))
-            let y0 = max(0, min(r[1], r[3])), y1 = min(h, max(r[1], r[3]))
-            guard x1 - x0 >= 8, y1 - y0 >= 8 else {
-                return toolError(id: id, "read_file: 'region' is outside the picture (\(whole.width) x \(whole.height) pixels) or under 8 pixels across.")
-            }
-            let sx = Double(image.width) / w, sy = Double(image.height) / h
-            let rect = CGRect(x: x0 * sx, y: y0 * sy, width: (x1 - x0) * sx, height: (y1 - y0) * sy).integral
+            let sx = CGFloat(image.width) / CGFloat(whole.width), sy = CGFloat(image.height) / CGFloat(whole.height)
+            let rect = CGRect(x: asked.minX * sx, y: asked.minY * sy, width: asked.width * sx, height: asked.height * sy).integral
             guard let part = image.cropping(to: rect) else {
                 return toolError(id: id, "read_file failed: the region could not be cut (\(shown)).")
             }
             image = Self.fitted(part, maxEdge: edge)
-            cut = [Int(x0.rounded()), Int(y0.rounded()), Int(x1.rounded()), Int(y1.rounded())]
+            cut = asked
         }
         guard let data = jpegBase64(image, quality: 0.8) else {
             return toolError(id: id, "read_file failed: the image could not be opened (\(shown)).")
         }
         var head = "\(shown): image"
         if let size { head += ", \(size.width) x \(size.height) pixels" }
-        if let cut { head += ", region \(cut[0]),\(cut[1]) to \(cut[2]),\(cut[3])" }
+        if let cut { head += ", region \(Self.corners(cut))" }
         let full = cut == nil && size.map { image.width == $0.width && image.height == $0.height } == true
         if !full || cut != nil { head += ", shown at \(image.width) x \(image.height)" }
         var shot: [String: Any]?
@@ -964,11 +968,67 @@ enum MCPAdapter {
         return answer(id: id, [cli ? diagnostic(head) : ["type": "text", "text": head], picture], cli: cli) {
             var out: [String: Any] = ["path": shown, "kind": "image", "shown_width": image.width, "shown_height": image.height]
             if let size { out["width"] = size.width; out["height"] = size.height }
-            if let cut { out["region"] = cut }
+            if let cut { out["region"] = Self.numbers(cut) }
             if let shot { out["screenshot"] = shot }
             return out
         }
     }
+
+    /// A PDF's page, or the part of it asked for, as a picture: what its text does not give (a
+    /// chart, a form, a scan), seen by the model that asked. No model of Omni's runs.
+    private static func readPage(id: Any, path: String, page n: Int, maxEdge: Int?, region raw: [Double], cli: Bool) -> HTTPResponse {
+        guard let doc = PDFDocument(url: URL(fileURLWithPath: path)), !doc.isLocked, doc.pageCount > 0 else {
+            return toolError(id: id, "read_file failed: the PDF could not be opened (\(path)).")
+        }
+        let total = doc.pageCount
+        guard n <= total, let page = doc.page(at: n - 1) else {
+            return toolError(id: id, "read_file failed: page \(n) is past the end (\(total) page\(total == 1 ? "" : "s")) (\(path)).")
+        }
+        // A page has no pixels of its own: a region counts in the page as it comes whole by default.
+        let points = FileExtractor.shownSize(page)
+        let k = CGFloat(pictureMaxEdge) / max(points.width, points.height, 1)
+        let size = (width: Int((points.width * k).rounded()), height: Int((points.height * k).rounded()))
+        let part: CGRect
+        switch region(raw, of: size) {
+        case .success(let r): part = r
+        case .failure(let why): return toolError(id: id, why.message)
+        }
+        let edge = min(max(maxEdge ?? pictureMaxEdge, 256), pictureEdgeLimit)
+        guard let image = FileExtractor.picture(of: page, part: CGRect(x: part.minX / k, y: part.minY / k, width: part.width / k, height: part.height / k), maxEdge: edge),
+              let data = jpegBase64(image, quality: 0.8) else {
+            return toolError(id: id, "read_file failed: the page could not be drawn (\(path)).")
+        }
+        let whole = Int(part.width.rounded()) >= size.width && Int(part.height.rounded()) >= size.height
+        let head = "\(path): page \(n) of \(total), \(size.width) x \(size.height) pixels"
+            + (whole ? "" : ", region \(corners(part))") + (whole && image.width == size.width ? "" : ", shown at \(image.width) x \(image.height)")
+        return answer(id: id, [cli ? diagnostic(head) : ["type": "text", "text": head],
+                               ["type": "image", "data": data, "mimeType": "image/jpeg", pictureMark: path]], cli: cli) {
+            var out: [String: Any] = ["path": path, "kind": "page", "page": n, "total": total, "width": size.width, "height": size.height,
+                                      "shown_width": image.width, "shown_height": image.height]
+            if !whole { out["region"] = numbers(part) }
+            return out
+        }
+    }
+
+    private struct RegionError: Error { let message: String }
+
+    /// `region` as read_file takes it - four numbers in the picture's pixels, or fractions of it - in
+    /// pixels, its corners in order and inside the picture.
+    private static func region(_ raw: [Double], of size: (width: Int, height: Int)) -> Result<CGRect, RegionError> {
+        guard raw.count == 4, raw.allSatisfy(\.isFinite) else {
+            return .failure(RegionError(message: "read_file: 'region' takes four numbers, [left, top, right, bottom], in the picture's pixels or as fractions of it (0-1)."))
+        }
+        let (w, h) = (Double(size.width), Double(size.height))
+        let r = raw.allSatisfy { $0 >= 0 && $0 <= 1 } ? [raw[0] * w, raw[1] * h, raw[2] * w, raw[3] * h] : raw
+        let x0 = max(0, min(r[0], r[2])), x1 = min(w, max(r[0], r[2]))
+        let y0 = max(0, min(r[1], r[3])), y1 = min(h, max(r[1], r[3]))
+        guard x1 - x0 >= 8, y1 - y0 >= 8 else {
+            return .failure(RegionError(message: "read_file: 'region' is outside the picture (\(size.width) x \(size.height) pixels) or under 8 pixels across."))
+        }
+        return .success(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0))
+    }
+    private static func numbers(_ r: CGRect) -> [Int] { [r.minX, r.minY, r.maxX, r.maxY].map { Int($0.rounded()) } }
+    private static func corners(_ r: CGRect) -> String { let n = numbers(r); return "\(n[0]),\(n[1]) to \(n[2]),\(n[3])" }
 
     /// A picture no longer than `maxEdge` on its long side; never enlarged.
     private static func fitted(_ image: CGImage, maxEdge: Int) -> CGImage {

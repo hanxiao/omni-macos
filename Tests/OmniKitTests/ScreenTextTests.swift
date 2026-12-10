@@ -35,6 +35,50 @@ final class ScreenTextTests: XCTestCase {
         XCTAssertTrue(CGImageDestinationFinalize(dst))
     }
 
+    /// This process's GPU time, every queue of every client it opened (ioreg's AppUsage, what Activity
+    /// Monitor reads), after the counter has caught up.
+    static func gpuNanos() -> Int {
+        Thread.sleep(forTimeInterval: 2)
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/ioreg")
+        p.arguments = ["-l", "-w0", "-c", "AGXDeviceUserClient"]
+        p.standardOutput = pipe
+        guard (try? p.run()) != nil else { return 0 }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let me = "\"IOUserClientCreator\" = \"pid \(ProcessInfo.processInfo.processIdentifier),"
+        var total = 0, usage: [Int]?
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+            if line.contains("+-o ") { usage = nil }
+            if line.contains("\"AppUsage\" = (") {
+                usage = line.components(separatedBy: "\"accumulatedGPUTime\"=").dropFirst().compactMap { Int($0.prefix { $0.isNumber }) }
+            }
+            if line.contains(me), let u = usage { total += u.reduce(0, +); usage = nil }   // a record once
+        }
+        return total
+    }
+
+    /// Neural Engine mode keeps Vision off the GPU: handed a CGImage, Vision converts it there before
+    /// reading, whatever unit the request runs on. The positive control is the GPU mode's read of the
+    /// same screenshot, which must show GPU time, or a zero below proves nothing.
+    func testNeuralEngineModeReadsAScreenshotWithoutTheGPU() throws {
+        let url = dir.appendingPathComponent("shot.png")
+        try Self.desktop(["Invoice INV-2041 due 2026-12-31", "Booking reference QX7-114"], width: 1280, height: 800, size: 13, to: url)
+        let before = OmniCompute.offGPU
+        defer { OmniCompute.offGPU = before }
+        OmniCompute.offGPU = false
+        _ = ScreenText.recognize(screenshot: url)           // Vision's models loaded
+        var g0 = Self.gpuNanos()
+        let onGPU = try XCTUnwrap(ScreenText.recognize(screenshot: url))
+        XCTAssertGreaterThan(Self.gpuNanos() - g0, 0, "the probe saw no GPU time for Vision's conversion: it proves nothing")
+        OmniCompute.offGPU = true
+        g0 = Self.gpuNanos()
+        let offGPU = try XCTUnwrap(ScreenText.recognize(screenshot: url))
+        XCTAssertEqual(Self.gpuNanos() - g0, 0, "Vision used the GPU in Neural Engine mode")
+        XCTAssertEqual(offGPU, onGPU)
+        XCTAssertTrue(offGPU.contains("INV-2041"), offGPU)
+    }
+
     func testAScreenshotIsReadAtOneAndAHalfPixelsAPoint() {
         // A pixel a point: no density stated, or 72.
         XCTAssertEqual(ScreenText.readSide(width: 1920, height: 1080, dpi: nil), 2880)

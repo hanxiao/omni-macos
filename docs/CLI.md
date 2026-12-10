@@ -73,7 +73,7 @@ From "CLI is All Agents Need", reviewed 2026-10-07:
   its content, and prints the path where the picture was: `omni read_file
   omni://screenshots/20261112200123` (a screenshot is a link, not a file: docs/screenshots.md,
   "A shot as a link"; `--region` four times, left top right bottom, cuts a part at full
-  resolution) prints one path, `omni search ...` of pictures one `picture:` line under its rows, the sheet of them all
+  resolution, and shows a PDF's `--page` as a picture) prints one path, `omni search ...` of pictures one `picture:` line under its rows, the sheet of them all
   (a search half of whose results or more are pictures, or any with `--include-images`; `--include-images false`
   for none; a `picture:` line a sheet when one does not hold the page), and
   `--json` adds `pictures` (each the file and its picture). Saved by `omni`, not by the app, so it

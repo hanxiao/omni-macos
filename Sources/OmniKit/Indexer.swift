@@ -219,6 +219,11 @@ final class DecodedItem: @unchecked Sendable {
     /// A document stored without pictures it should have: its drawing timed out, or the tower refused
     /// them. A cursor says so (Indexer.pipeline), and a later pass tries again.
     var picturesOwed = false
+    /// Left for a later phase (Indexer.deferredKinds): nothing of it stored, so no content key, no
+    /// ledger entry and no cursor settled either. A long scan's key recorded in the text phase
+    /// handed the scan its own first turns as a copy of itself once a pass was cut short in its
+    /// turns, and that finished its cursor (settleCursor): 122 of 196 pages for good.
+    var waitsForPhase = false
     /// Decoding found something to embed, so an empty embed result means it was not embedded, not
     /// that the file has nothing in it (Indexer.update's acceptCompleted).
     var holdsContent: Bool {
@@ -630,7 +635,9 @@ public final class Indexer: @unchecked Sendable {
     /// Every piece the recovering cuts made, by key, the wanted ones among them; empty when none.
     /// A piece is filed under the digest of its own text, so whatever else a cut yields is true too,
     /// and a caller that keeps it (PassageRecovery) answers the next hit nearby for free.
-    public func recoverChunkTexts(path: String, anchors: [ChunkAnchor], settings: IndexSettings) -> [String: String] {
+    /// `doc`: the PDF already open, when the caller holds it.
+    public func recoverChunkTexts(path: String, anchors: [ChunkAnchor], settings: IndexSettings,
+                                  doc: PDFDocument? = nil) -> [String: String] {
         let url = URL(fileURLWithPath: path)
         let ext = url.pathExtension.lowercased()
         // Only a text chunk has words: a document's picture rows are keyed by what the tower saw.
@@ -691,7 +698,7 @@ public final class Indexer: @unchecked Sendable {
             return false
         }
         if FileExtractor.pdfExtensions.contains(ext) {
-            guard let doc = PDFDocument(url: url), doc.pageCount > 0 else { return [:] }
+            guard let doc = doc ?? PDFDocument(url: url), doc.pageCount > 0 else { return [:] }
             let n = doc.pageCount
             // Pages as extraction and the turns assemble them, each read once.
             var pages: [Int: [UInt8]] = [:]
@@ -2089,7 +2096,7 @@ public final class Indexer: @unchecked Sendable {
                         // Its pictures need the image tower: while that is not in, a deck waits for
                         // the image phase whole, its text with it, as a scan's pages do. A PDF's
                         // words are stored now (embed).
-                        if deferred.contains(.image), !(pictures is PDFPagePictures) { return }
+                        if deferred.contains(.image), !(pictures is PDFPagePictures) { item.waitsForPhase = true; return }
                         let t0 = CFAbsoluteTimeGetCurrent()
                         let chunks = self.embed(item)
                         if omniPerfEnabled {
@@ -2099,7 +2106,7 @@ public final class Indexer: @unchecked Sendable {
                         }
                         storeChunks(path, chunks)
                     case .images, .imagePatches, .pdfScan:
-                        if case .pdfScan = item.payload, deferred.contains(.image) { return }   // its pages wait for the image phase
+                        if case .pdfScan = item.payload, deferred.contains(.image) { item.waitsForPhase = true; return }   // its pages wait for the image phase
                         if case .pdfScan = item.payload, handleStream(item) { return }   // a long scan takes turns
                         // Scanned pages cost as images, not as text: timed on their own (.scan)
                         // and kept off the text phase's clock.
@@ -4196,8 +4203,10 @@ public final class Indexer: @unchecked Sendable {
             let path = item.file.path
             // A scan's pages wait for the image phase: returned before embedding, never an empty
             // result (acceptCompleted would delete the file).
-            if case .pdfScan = item.payload, deferred.contains(.image) { return }
-            if case .document(_, _, let pictures, _) = item.payload, deferred.contains(.image), !(pictures is PDFPagePictures) { return }
+            if case .pdfScan = item.payload, deferred.contains(.image) { item.waitsForPhase = true; return }
+            if case .document(_, _, let pictures, _) = item.payload, deferred.contains(.image), !(pictures is PDFPagePictures) {
+                item.waitsForPhase = true; return
+            }
             switch item.payload {
             case .text(let pieces) where !pieces.isEmpty:
                 let fid = tNextFid; tNextFid += 1
@@ -4434,11 +4443,11 @@ public final class Indexer: @unchecked Sendable {
             // A cursor for a file that no longer takes turns: shrunk below the threshold while part-
             // way, or found complete under a copy's rows. It read as in progress on every pass and
             // never recorded its key. An item with nothing in it says nothing, and keeps it.
-            if !item.unchanged, item.holdsContent, !takesTurns(item) { settleCursor(item) }
+            if !item.unchanged, !item.waitsForPhase, item.holdsContent, !takesTurns(item) { settleCursor(item) }
             // NOT FOR A LONG FILE STILL BEING READ: content dedup would hand its PARTIAL rows to
             // any copy of it - and to itself on the next pass, which then never resumed. Its key
             // is recorded when its last window is stored (recordFinishedKey).
-            if let ck = item.contentKey, !streams.inProgress(item.file.path) {
+            if let ck = item.contentKey, !item.waitsForPhase, !streams.inProgress(item.file.path) {
                 keyBuf.append((item.file.path, ck, item.file.modified, item.file.size))
                 if item.enrichable, !item.enrichFailed, !item.unchanged {
                     ledgerBuf.append(EnrichLedger.key(digest: StoreSchema.contentDigestHex(ck), path: item.file.path, textPDF: Self.isTextPDF(item)))

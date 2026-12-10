@@ -1,6 +1,7 @@
 import Foundation
 import Vision
 import CoreGraphics
+import CoreVideo
 import ImageIO
 
 /// The text on a screenshot, read on the device by Vision: the error code, the booking reference,
@@ -22,8 +23,29 @@ public enum ScreenText {
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         request.automaticallyDetectsLanguage = true
-        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { return [] }
+        let handler = (OmniCompute.offGPU ? pixelBuffer(image) : nil).map { VNImageRequestHandler(cvPixelBuffer: $0) }
+            ?? VNImageRequestHandler(cgImage: image)
+        do { try handler.perform([request]) } catch { return [] }
         return request.results ?? []
+    }
+
+    /// The picture drawn into a pixel buffer on the CPU, for Neural Engine mode (nothing of Omni's on
+    /// the GPU). Handed a CGImage, Vision converts it on the GPU first, whatever unit the request runs
+    /// on (Neural Engine, GPU or CPU: 0.6-0.8 ms of GPU a read each); handed this, it uses none and
+    /// reads the same text, ~7% slower a screenshot (its conversion then on the CPU), so the GPU mode
+    /// keeps the CGImage (index.md, "Neural Engine mode audited again").
+    static func pixelBuffer(_ image: CGImage) -> CVPixelBuffer? {
+        var made: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA, nil, &made) == kCVReturnSuccess,
+              let buffer = made, let srgb = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: image.width, height: image.height,
+                                  bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: srgb,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return buffer
     }
 
     // MARK: - A screenshot, read in pieces

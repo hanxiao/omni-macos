@@ -274,6 +274,41 @@ final class MediaTurnTests: XCTestCase {
         XCTAssertEqual(indexer.streams.count, 0)
     }
 
+    /// A SCAN PASSED OVER, THEN CUT SHORT. Neural Engine mode's text phase leaves a scan for the image
+    /// phase (deferredKinds); the pass after takes it in turns and is cancelled part-way. The next pass
+    /// resumes it: it does not take the scan's own partial rows back as a copy of itself, which
+    /// finished the cursor and kept the scan at its first turns for good (122 of 196 pages in an app run).
+    func testADeferredScanCutShortIsResumedNotTakenAsItsOwnCopy() throws {
+        let (root, db) = try folder("deferred-scan")
+        let scan = root.appendingPathComponent("scan.pdf")
+        blankPDF(pages: 45, at: scan)
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let faulty = Faulty()
+        let indexer = Indexer(store: store, embedder: faulty)
+        let kinds = DeferredKindsTests.Kinds()
+        indexer.deferredKinds = { kinds.value }
+
+        kinds.value = [.image, .audio, .video]
+        _ = pass(indexer, root, [.text])
+        XCTAssertEqual(store.chunkCount(path: scan.path), 0, "a deferred scan was embedded")
+        XCTAssertNil(store.contentKeys(paths: [scan.path])[scan.path], "a deferred scan's key was recorded with nothing stored")
+
+        kinds.value = []
+        faulty.onCall = { n in if n == 2 { indexer.cancel(.pause) } }   // inside the second turn
+        _ = pass(indexer, root, [.text])
+        let part = store.chunkCount(path: scan.path)
+        XCTAssertGreaterThan(part, 0)
+        XCTAssertLessThan(part, 45)
+        XCTAssertEqual(indexer.streams.count, 1, "no cursor to resume from")
+
+        faulty.onCall = nil
+        _ = pass(indexer, root, [.text])
+        let rows = try XCTUnwrap(store.storedChunks(path: scan.path)).sorted { $0.chunkIndex < $1.chunkIndex }
+        XCTAssertEqual(rows.map(\.chunkIndex), Array(0 ..< 45), "pages missing")
+        XCTAssertEqual(indexer.streams.count, 0)
+    }
+
     func testARefusedVideoTurnIsResumedNotFinished() throws {
         let (root, db) = try folder("refused-video")
         let film = root.appendingPathComponent("talk.mp4")

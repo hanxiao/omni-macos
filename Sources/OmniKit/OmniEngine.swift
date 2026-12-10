@@ -1164,7 +1164,11 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             weightStore = WeightStore(rawWeights: w)
             // The text backbone holds the store it was built from, every tensor in it: built
             // again from the one without the towers, or they stay resident (as in setTowers).
-            textEncoder = OmniTextEncoder(weights: weightStore, config: config, tokenizer: tokenizer)
+            // The same text tensors, so the same vectors: the ones kept (queries, the stamp's
+            // probe) stay. Through the setter they went, and the next pass embedded the probe on
+            // the GPU again (~6 ms of GPU a launch in this mode).
+            let rebuilt = OmniTextEncoder(weights: weightStore, config: config, tokenizer: tokenizer)
+            encoderLock.withLock { _textEncoder = rebuilt }
             MLX.Memory.clearCache()
             return true
         }
@@ -1387,7 +1391,10 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     /// first interactive query and the first indexing text batch each cold-compile their pipelines
     /// (and the query graph trace) on the user's first action. Discards results; does NOT stamp
     /// markQuery (so no 2s interactive carve). Call once after load, before indexing kicks off. (F1)
+    /// Not in Neural Engine mode, whoever asks (the launch, an engine reload): text runs on the
+    /// programs, so this would only warm GPU kernels nothing uses (~8 ms of GPU).
     public func warmText() {
+        guard aneLock.withLock({ _computeUnit }) != .neuralEngine else { return }
         run(highPriority: false) {
             if let g = textEncoder.queryGraph("warm up the query path now", as: .query) { MLX.eval(g) }   // B==1 query whole-forward
             _ = textEncoder.encodeBatch(["warm up the passage forward", "a second short passage"], as: .passage)   // B>1 eager indexing shape
@@ -1676,14 +1683,19 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     /// property is set, any in-flight media flush picks the tagger up on its next batch, and a
     /// finalize against an empty prior stores permanent vocab-junk snippets (and marks the prior
     /// non-empty, skipping the seed). No-op when the prior is already seeded (persisted .prior).
-    public func seedTaggerPrior(_ tagger: OmniTagger) {
-        guard tagger.needsSeed else { return }
+    /// false: not seeded, because Neural Engine mode's image model is not in yet and the GPU's would
+    /// run in its place (a fresh index's prior, seeded on the GPU in this mode until 2026-12-09);
+    /// the caller seeds again once images are (`NeuralEnginePhase.media`).
+    @discardableResult
+    public func seedTaggerPrior(_ tagger: OmniTagger) -> Bool {
+        guard tagger.needsSeed else { return true }
         let raws = OmniTagger.seedImages().map { OmniVisionPreprocess.preprocessRaw($0) }
         if let r = aneImages(raws, tagger: tagger), let s = r.scores {
             for x in s { _ = tagger.finalize(x) }
-            return
+            return true
         }
-        guard let enc = imageEncoder else { return }
+        if deferredKinds.contains(.image) { return false }
+        guard let enc = imageEncoder else { return true }
         let scores = run(highPriority: false) { () -> [[Float]]? in
             let inputs: [OmniImageEncoder.Preprocessed] = raws.map { (pixelValues: $0.tensor(), gridTHW: $0.gridTHW) }
             let r = enc.encode(images: inputs, prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger)
@@ -1691,6 +1703,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             return r.tagScores
         }
         for s in scores ?? [] { _ = tagger.finalize(s) }   // accumulate the prior; tags discarded
+        return true
     }
 
     /// embedImages plus open-vocabulary tags per image, from the SAME backbone forward (the

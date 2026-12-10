@@ -280,6 +280,34 @@ public enum FileExtractor {
         return ctx.makeImage()
     }
 
+    /// A PDF page's size as it is shown, in points: cropped and turned as the page says.
+    public static func shownSize(_ page: PDFPage) -> CGSize {
+        let box = page.bounds(for: .cropBox).size
+        return page.rotation % 180 == 0 ? box : CGSize(width: box.height, height: box.width)
+    }
+
+    /// A page as it is shown, or `part` of it (points from its top left), drawn so the longer edge is
+    /// `maxEdge` pixels: what an agent asked to look at. A part is DRAWN at that size, not cut from a
+    /// picture of the page, so small print in it is as sharp as the file has it; past 600 dpi there is
+    /// no more to see. Drawn by PDFKit, which draws what was typed into a form; CGPDF leaves it out.
+    public static func picture(of page: PDFPage, part: CGRect? = nil, maxEdge: Int) -> CGImage? {
+        let size = shownSize(page)
+        let part = part ?? CGRect(origin: .zero, size: size)
+        guard size.width > 0, size.height > 0, part.width > 0, part.height > 0 else { return nil }
+        let scale = min(CGFloat(maxEdge) / max(part.width, part.height), 600 / 72)
+        let w = max(1, Int((part.width * scale).rounded())), h = max(1, Int((part.height * scale).rounded()))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.interpolationQuality = .high
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.translateBy(x: -part.minX, y: -(size.height - part.maxY))
+        page.draw(with: .cropBox, to: ctx)
+        return ctx.makeImage()
+    }
+
     // MARK: - Office
 
     private static func extractOffice(_ url: URL) throws -> ExtractedContent {

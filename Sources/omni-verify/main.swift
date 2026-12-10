@@ -8120,6 +8120,20 @@ if args.count >= 4 && args[1] == "anepar" {
     exit(0)
 }
 
+if args.count >= 3 && args[1] == "anegpufiles" {
+    if #available(macOS 15.0, *) { ANEGPU.files(args[2...].map { URL(fileURLWithPath: $0) }) }
+    exit(0)
+}
+
+if args.count >= 4 && args[1] == "anegpu" {
+    if #available(macOS 15.0, *) {
+        try await ANEGPU.run(modelDir: URL(fileURLWithPath: args[2]), cache: URL(fileURLWithPath: args[3]),
+                             store: args.count > 4 && !args[4].isEmpty ? URL(fileURLWithPath: args[4]) : nil,
+                             recording: args.count > 5 ? URL(fileURLWithPath: args[5]) : nil)
+    }
+    exit(0)
+}
+
 if args.count >= 6 && args[1] == "aneengine" {
     if #available(macOS 15.0, *) {
         try await ANEQuery.engine(modelDir: URL(fileURLWithPath: args[2]), cache: URL(fileURLWithPath: args[3]),

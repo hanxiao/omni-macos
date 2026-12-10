@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 import CoreGraphics
 @testable import OmniKit
 
@@ -40,9 +41,15 @@ final class ANEModeTests: XCTestCase {
         let gpu = try await OmniEngine.loadValidated(modelDir: modelDir)
         let ane = try await OmniEngine.loadValidated(modelDir: modelDir)
         let cache = Self.cache
+        let probeText = "Omni vector space probe: a quiet harbor at dawn, invoices and recipes."
+        let probe = ane.vectorSpaceProbe(probeText), generation = ane.encoderGeneration
         guard ane.setComputeUnit(.neuralEngine, cache: cache) else { throw XCTSkip("no Neural Engine") }
 
         XCTAssertTrue(ane.gpuTowersReleased)
+        // The text encoder rebuilt without the towers has the same tensors: what was embedded stays
+        // (else the next pass's stamp embedded its probe on the GPU again).
+        XCTAssertEqual(ane.encoderGeneration, generation, "the towers' release dropped the kept vectors")
+        XCTAssertEqual(ane.vectorSpaceProbe(probeText), probe)
         XCTAssertTrue(ane.supportsImages && ane.supportsVideo && ane.supportsAudio, "the programs are the towers now")
         let imgs = [image(1), image(2)]
         for im in imgs {
@@ -79,6 +86,94 @@ final class ANEModeTests: XCTestCase {
         XCTAssertFalse(ane.neuralEngineActive)
         XCTAssertTrue(ane.supportsImages)
         XCTAssertGreaterThan(Self.cosine(try XCTUnwrap(gpu.embedImage(imgs[0])), try XCTUnwrap(ane.embedImage(imgs[0]))), 0.99)
+    }
+
+    /// A recording on the Neural Engine at one, several and many chunks (2 s each): the audio front
+    /// end is a matmul over the conv's taps there (build_audio.py; as a convolution with its kernel an
+    /// input it ran on the CPU), so its weights' layout is the program's to check, against the GPU.
+    func testRecordingsOnTheNeuralEngineAtEveryChunkCount() async throws {
+        guard #available(macOS 15.0, *) else { throw XCTSkip("needs macOS 15") }
+        guard let dir = ProcessInfo.processInfo.environment["OMNI_NANO_MODEL_DIR"], FileManager.default.fileExists(atPath: dir) else {
+            throw XCTSkip("OMNI_NANO_MODEL_DIR not set")
+        }
+        let modelDir = URL(fileURLWithPath: dir)
+        let gpu = try await OmniEngine.loadValidated(modelDir: modelDir)
+        let ane = try await OmniEngine.loadValidated(modelDir: modelDir)
+        guard ane.setComputeUnit(.neuralEngine, cache: Self.cache) else { throw XCTSkip("no Neural Engine") }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ane-audio-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: tmp) }
+        for seconds in [1.5, 9.0, 45.0] {
+            // A voice-like signal: a gliding pitch and its harmonics, syllables of loudness, a little noise.
+            let rate = 16_000.0, n = Int(seconds * rate)
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)))
+            buffer.frameLength = AVAudioFrameCount(n)
+            var phase = 0.0, noise: UInt32 = 12345
+            let out = try XCTUnwrap(buffer.floatChannelData?[0])
+            for i in 0 ..< n {
+                let t = Double(i) / rate
+                phase += 2 * .pi * (140 + 60 * sin(2 * .pi * 0.3 * t)) / rate
+                noise = noise &* 1_664_525 &+ 1_013_904_223
+                let syllable = 0.5 + 0.5 * sin(2 * .pi * 3.1 * t)
+                out[i] = Float(syllable * (0.5 * sin(phase) + 0.25 * sin(2 * phase) + 0.12 * sin(3 * phase))
+                               + 0.02 * (Double(noise >> 8) / Double(1 << 24) - 0.5))
+            }
+            let url = tmp.appendingPathComponent("voice-\(Int(seconds)).wav")
+            // The header is written when the file is let go: written in its own scope.
+            try { try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer) }()
+            let g = try XCTUnwrap(gpu.embedAudio(url)), a = try XCTUnwrap(ane.embedAudio(url))
+            XCTAssertGreaterThan(Self.cosine(g, a), 0.98, "\(seconds) s")
+        }
+        XCTAssertEqual(ane.neuralEngineFallbacks, 0, "a recording went to the GPU in Neural Engine mode")
+    }
+
+    /// A fresh index's tag prior is seeded from six neutral pictures. In Neural Engine mode before its
+    /// image model is in, that ran on the GPU's (2026-12-09: ~90 ms of GPU in the first minutes of a
+    /// new install); it waits now, and the caller seeds once images are in.
+    func testTheTagPriorWaitsForTheNeuralEnginesImageModel() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["OMNI_NANO_MODEL_DIR"], FileManager.default.fileExists(atPath: dir) else {
+            throw XCTSkip("OMNI_NANO_MODEL_DIR not set")
+        }
+        let engine = try await OmniEngine.loadValidated(modelDir: URL(fileURLWithPath: dir))
+        // Where `init(labels:rows:)` writes its cache, and the prior beside it (EngineStateTests).
+        let prior = FileManager.default.temporaryDirectory
+            .appendingPathComponent("omni-tagger-mem-\(ProcessInfo.processInfo.processIdentifier)-3.prior")
+        addTeardownBlock { try? FileManager.default.removeItem(at: prior) }
+        func tagger() throws -> OmniTagger {
+            try? FileManager.default.removeItem(at: prior)
+            return try XCTUnwrap(OmniTagger(labels: ["harbor", "engine", "anchor"],
+                                            rows: [[Float]](repeating: [Float](repeating: 0.5, count: engine.dim), count: 3)))
+        }
+        engine.setComputeUnitForTest(.neuralEngine)     // chosen, nothing in yet: images are deferred
+        XCTAssertEqual(engine.deferredKinds, [.image, .audio, .video])
+        let waiting = try tagger()
+        XCTAssertTrue(waiting.needsSeed)
+        XCTAssertFalse(engine.seedTaggerPrior(waiting), "seeded on the GPU in Neural Engine mode")
+        XCTAssertTrue(waiting.needsSeed)
+        // The positive control: on the GPU the same call seeds.
+        engine.setComputeUnitForTest(.gpu)
+        let seeded = try tagger()
+        XCTAssertTrue(engine.seedTaggerPrior(seeded))
+        XCTAssertFalse(seeded.needsSeed)
+    }
+
+    /// An engine reload warms the GPU's text kernels (AppModel.reloadEngine); in Neural Engine mode
+    /// text runs on the programs, so the warm-up skips itself. The positive control is the GPU mode's
+    /// warm-up, which must show GPU time, or the zero proves nothing.
+    func testTheTextWarmUpLeavesTheGPUAloneInNeuralEngineMode() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["OMNI_NANO_MODEL_DIR"], FileManager.default.fileExists(atPath: dir) else {
+            throw XCTSkip("OMNI_NANO_MODEL_DIR not set")
+        }
+        let engine = try await OmniEngine.loadValidated(modelDir: URL(fileURLWithPath: dir), validateMedia: false)
+        engine.warmText()                                   // the kernels built once, either way
+        var g0 = ScreenTextTests.gpuNanos()
+        engine.warmText()
+        XCTAssertGreaterThan(ScreenTextTests.gpuNanos() - g0, 0, "the probe saw no GPU time for a GPU warm-up: it proves nothing")
+        engine.setComputeUnitForTest(.neuralEngine)
+        g0 = ScreenTextTests.gpuNanos()
+        engine.warmText()
+        XCTAssertEqual(ScreenTextTests.gpuNanos() - g0, 0, "the text warm-up ran on the GPU in Neural Engine mode")
     }
 
     /// One batch that takes every route a text takes through `encode(batch:)` at once - labels packed

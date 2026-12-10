@@ -92,8 +92,9 @@ codebase were already measured there, and many were rejected.
 
 ## Build, test, measure
 
-- Toolchain: Xcode 26.6 (Swift 6.3) via `DEVELOPER_DIR=/Applications/Xcode-26.6.0.app/Contents/Developer`,
-  and release CI selects the same app by name (`Xcode[-_]26*`). `xcode-select` stays on 26.2. mlx-swift is pinned
+- Toolchain: Xcode 27.2 (Swift 6.4), `/Applications/Xcode.app`, what `xcode-select` points at and what
+  release CI selects (anything but 27 fails the run). Measured equal to 26.6 on 2026-11-07 (commit
+  540548b: search and OCR digests, hard-page CER, in-app OCR, eval, suite). mlx-swift is pinned
   `exact: "0.31.3"` (0.32.x is ~4 ms a decode step slower: ocr.md, "MLX 0.32").
 - App: `OMNI_TEAM_ID=<team> ./Scripts/build-app.sh Release`, never a bare `xcodebuild`. Then
   `./Scripts/sync-metallib.sh`: SwiftPM does not compile Metal, so omni-verify, ocr-verify and the
@@ -184,7 +185,9 @@ codebase were already measured there, and many were rejected.
   testing.md); the ANE text path one call per sequence against batched, and a waited-on batch beside
   indexing: `omni-verify anebatch <model> <cache>`. Core ML's own knobs on one function (fastPrediction,
   output backings): `anehint <mlmodelc> <function>`; one function of two builds, outputs and speed:
-  `anepair <a> <b> <function>`.
+  `anepair <a> <b> <function>`. The mode's GPU time step by step (the app's launch order, then a
+  query, picture and recording): `anegpu <model> <ane cache> [index clone] [recording]`; each Apple
+  framework call the indexer makes on a file: `anegpufiles <files...>`.
 - Search on the CPU (Neural Engine mode): `OMNI_COMPUTE=neuralEngine omni-verify bench <nano> --only
   store_build,queries` with `OMNI_SEARCH_TIMING=1` for the phases (index.md, "Search on the CPU").
 - Image indexing end to end on a scratch store: `omni-verify imgindex <model> <imageDir>`.
@@ -333,6 +336,11 @@ codebase were already measured there, and many were rejected.
   shared library" and the app is gone (the stamp probe's compiled B==1 forward, scoped to the CPU in
   Neural Engine mode). Tests and tools are not hardened and never see it. What runs on the CPU in
   that mode (the store's scans, the map) uses plain ops, the map its uncompiled epoch (OmniCompute).
+- AN APPLE FRAMEWORK CAN USE THE GPU WHATEVER YOU ASK OF IT. Vision converted every CGImage on the
+  GPU before reading it, with its request held to the Neural Engine, the GPU or the CPU alike; a
+  pixel buffer drawn on the CPU uses none (index.md, "Neural Engine mode audited again"). And an
+  MLX op with no device scope runs on the GPU in Neural Engine mode too (the weight file's fp32
+  casts). Measure each call's GPU (`anegpu`, `anegpufiles`), do not read it off the API.
 - GPU USE IS MEASURED PER PROCESS, not guessed from the code or from system power: the pid's
   `AppUsage` accumulatedGPUTime in `ioreg -l -c AGXDeviceUserClient` (what Activity Monitor reads),
   each record counted ONCE - child nodes repeat the creator line, and summing per line read 9.7 s
@@ -393,7 +401,12 @@ codebase were already measured there, and many were rejected.
   lookup's keys warmed off the queue, a list's snippets on four connections), and the sheet of
   pictures for agents and what three of them said of it (by itself at half the results, five
   columns then several sheets, a small picture at twice its pixels, pictures stacked by the cosine
-  alone; resized copies and a crop round the matched words measured and not done).
+  alone; resized copies and a crop round the matched words measured and not done), and the page an
+  answer is on (a PDF chunk's page picked by its share of the text, a PDF opened once a search,
+  `read_file` showing a PDF page with `region`; MMLongBench-Doc), and Neural Engine mode audited
+  again (the audio front end as a matmul, the weight file and the tag seed off the GPU, Vision
+  handed a pixel buffer, the reload's warm-up, the stamp's probe kept across the towers' release,
+  what a launch still spends, a long scan cut short that a deferred pass's content key kept short).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,

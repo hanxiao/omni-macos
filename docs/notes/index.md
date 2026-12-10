@@ -4528,3 +4528,185 @@ of the 0.20.8 release and then through this tree, MCP over HTTP, Nano:
   whole in a tile of its shape; a cut edge fading and a whole one not; a tall picture made wide
   enough for its tile; seven pictures and three chat logs get the sheet. `ResultGrouping` is the
   app target's and has no unit test: its change was read through the served answers above.
+
+## The page an answer is on, and a PDF page to look at (2026-12-07)
+
+From a look at AgenticOCR (arXiv 2602.24134: retrieve pages, then a 4B or 8B vision model zooms into
+each). The model is not for a Mac at 4 ms a search. Two things it pointed at were.
+
+- A PDF PASSAGE NAMED THE WRONG ONE OF ITS PAGES. A ~1,800-character chunk of a deck or a report of
+  charts is on two to twenty pages. The passage step tiled it across the page breaks and named the
+  page its best window started on, which moved the top row a page back 29 times in 35 and was right
+  no more often than the chunk's own locator. Now each page's share of the chunk is embedded, the
+  closest to the query is the page, and the window is looked for on it (`PassageWindow.best`,
+  `PassageRecovery.pagesOf`). The words shown start on the page named, as before. Served search,
+  `search_inline`, REST and the window's rows, which share the step.
+- MEASURED on MMLongBench-Doc (135 public PDFs, 6,522 pages, 845 questions with their pages labeled;
+  Nano, `search_inline` in a known file). Tuned on 176 questions, read on the other 669 through both apps:
+
+  | right page is | before | now | gained / lost |
+  |---|---|---|---|
+  | first | 44.2% | 47.7% | 30 / 7 (p = 0.0002) |
+  | in the first 3 | 64.1% | 65.5% | 16 / 7 (p = 0.09) |
+  | in the first 5 | 72.2% | 74.0% | 17 / 5 (p = 0.02) |
+
+  The tuning questions had said 47% to 52%: the held-out ones are the number. The others there, right
+  page first: the chunk's locator 43.9%, the page holding most of the window 45.0%, tiles cut at the
+  breaks and pooled by page (nothing more embedded) 46.2%, PDFPagePick 47.2% with twice as many lost
+  (39 / 19), the pages' whole text 47.4% at twice the characters.
+- ONE PDF, OPENED ONCE. A passage's chunk was recovered from its own PDFDocument and its page found
+  in another, so every page was read twice; PDFKit keeps the text of a page it has read. Both now read
+  the held one, a lock a document (`PassageRecovery.reading`).
+- WHAT IS HELD OPEN IS COUNTED IN PAGES (`heldPages`, 64 over at most four PDFs). PDFKit keeps 0.1 to
+  1.5 MB of layout a page read; held by document alone, four annual reports were 226 MB, let go only
+  when others took their place. At 64 pages the app ends 20-60 MB above the old one after 669 searches
+  in 135 PDFs (one run of four 250, unexplained), not 120-220, and is as fast.
+- WHAT IT COSTS, old and new turn about on a busy M3 Ultra, two rounds. Characters embedded a question
+  2,039 -> 2,503. Through the app: `search_inline` file after file p50 70-72 -> 37-38 ms, p90 158-161
+  -> 98-100; in mixed files p50 77-80 -> 74; `search` p50 46-47 -> 31 ms; 8 clients 175-176 ->
+  174-176/s, 32 189-193 -> 192-207 (the last three before the page cap). Not timed on a small Mac,
+  where the embedding is the larger part. At `max_snippet` 220, first: 45.3% -> 47.7%.
+- A PAGE'S PICTURE THAT MATCHED KEEPS ITS PAGE (`pinned`): the words shown beside it are that page's,
+  not the best of the chunk's.
+- `read_file` WITH `region` SHOWS A PDF PAGE, whole ([0, 0, 1, 1]) or a part drawn at the size asked:
+  a chart, a form, a scan. Their own Gemini-with-the-zoom-tool row nearly ties the trained 8B (65.7
+  against 66.4, 76.5 against 78.6), and an agent is that model already. No model of Omni's runs; 30-55
+  ms a call. Without `region` a PDF reads as it did. Drawn by PDFKit, turned and cropped as the page
+  is shown: CGPDF leaves out what was typed into a form. What agents gain by it is not measured.
+- NOT DONE: scans read in zoomed pieces at index time (97.5 -> 98.3% of words for 216 -> 1,032 ms a page).
+- PassagePageTests, PDFPagePictureTests.
+
+## Neural Engine mode audited again (2026-12-09)
+
+Han: "make sure when ANE mode is selected everything that should be on ANE is in fact running
+efficiently on ANE. And no back and forth unnecessary offload between cpu GPU and ANE".
+
+WHERE EACH PROGRAM RUNS, op by op (MLComputePlan: each op's preferred device and cost, and every
+change of device in op order). Text at every baked length (L32 ... L1344), the long-text layer and
+every vision function (E, B, M at every size): all on the Neural Engine, no change of device inside a
+program. Audio was not: its front end (F, the two strided convolutions before the blocks) ran wholly
+on the CPU since the port. A convolution whose kernel is an input is refused by the Neural Engine
+(the refusal the towers met at batch > 1, "all or nothing"), so every recording went CPU (front
+end), Neural Engine (32 blocks), CPU (the projection, below), Neural Engine (backbone).
+
+THE AUDIO FRONT END AS A MATMUL. Tools/ane/build_audio.py writes each convolution as its taps: the
+input padded by one, three strided slices concatenated on channels, then the program's matmul with
+the weight as an (out, 3 x in) matrix - which the checkpoint's [out, k, in] layout already is
+(ANEAudioBackend.kernel). Now 100% on the Neural Engine in both models. Per call (anepar), old ->
+new: F1 13.2 -> 1.4 ms, F2 13.7 -> 1.9, F4 14.2 -> 2.4, F8 16.9 -> 3.3, F16 22.4 -> 5.2, F32 30.9 ->
+8.9. Against the GPU, the 11 recordings:
+
+    measure                                     Nano old -> new          Small old -> new
+    vector cosine (aneengine), min / median     0.98773 -> 0.99784 /     -
+                                                0.99855 -> 0.99899
+    tower tokens (aneaudiotokens), worst token  0.65942 -> 0.87900       0.71178 -> 0.88605
+    tower tokens, median of clip medians        0.99969 -> 0.99988       0.99969 -> 0.99989
+
+  Handed to the GPU: 0. ANEModeTests.testRecordingsOnTheNeuralEngineAtEveryChunkCount (1.5, 9 and
+  45 s against the GPU); with the weight laid out (out, in, k) it fails at cosine 0.23-0.37.
+  - The projection at one and two chunks (P1, P2) is placed on the CPU by Core ML (0.4-0.5 ms a
+    call), P4 and up on the Neural Engine. MLComputeUnits has no Neural-Engine-only value to force
+    it, and it is a whole program, not a hand-off inside one.
+
+FIVE THINGS STILL RAN ON THE GPU IN THIS MODE, and no longer do:
+  - THE TEXT PROGRAM'S WEIGHT FILE, written on the Mac at the start of the one-time build
+    (ANEProgram.transformed), cast each tensor to fp32 with an MLX op - on the GPU, the default
+    device: 75 ms of GPU at every new install. Read from the tensor's own memory now
+    (ANEBlocks.floats, as the towers already did); ANEProgramTests check the file's SHA-256.
+  - THE TAG PRIOR'S SEED (six neutral pictures through the image model, for a new index or label
+    cache only) ran on the GPU's image tower while this mode's image functions were not in yet: 91
+    ms of GPU in the first minutes. seedTaggerPrior returns false while images are deferred, and
+    the app seeds at the media phase, before that phase's pass, so no picture is tagged against an
+    unseeded prior. ANEModeTests.testTheTagPriorWaitsForTheNeuralEnginesImageModel; without the
+    guard it seeds on the GPU and fails.
+  - VISION'S TEXT READING (screenshots, and every page of a scanned PDF) converted each picture on
+    the GPU before reading it, whatever unit the request runs on: 0.60-0.79 ms of GPU a read with
+    the request held to the Neural Engine, the GPU or the CPU alike (VNRecognizeTextRequest has one
+    stage, .main; the conversion is outside it). Handed a pixel buffer drawn on the CPU, Vision
+    uses none: the same text (shotbench reader, the eval bed's nine screenshots and the test
+    corpus's: 378 words and 74 of 76 known lines in both, whole and in pieces), but ~7% slower a
+    screenshot, interleaved in one binary (in pieces 664 / 638 / 657 ms against 704 / 692 / 700),
+    its conversion then on the CPU. A gray buffer was faster and changed the text of 2 of 18. On
+    scanned pages the two read a little differently (Vision scales each its own way): on
+    Tools/ocr/make_vision_pages.py's 24 pages of known text the same at their own size (character
+    error 0.2543 both), at the 1,568 pixels the indexer draws a scan 0.2301 with the CGImage and
+    0.2032 with the buffer (5 pages better, 4 worse, 14 the same). So only this mode hands Vision the buffer (ScreenText.lines, OmniCompute.offGPU); the GPU mode
+    keeps the CGImage. In run2 below, Vision's queue was 211 of the 219 ms of GPU between the
+    launch and the OCR (238 scanned pages and 12 screenshots); this Mac has ~1,760 scanned pages. ScreenTextTests
+    .testNeuralEngineModeReadsAScreenshotWithoutTheGPU, its GPU-mode read the positive control;
+    with the CGImage it fails at 4.1 ms.
+  - THE TEXT WARM-UP AFTER AN ENGINE RELOAD (a tower switched, a model changed) warmed the GPU's
+    text kernels whatever the mode. warmText skips itself in this mode now (the launch's call was
+    already skipped). ANEModeTests.testTheTextWarmUpLeavesTheGPUAloneInNeuralEngineMode, the GPU
+    mode's warm-up as the positive control (10.9 ms when the guard is taken out).
+  - THE STAMP'S PROBE A SECOND TIME. The engine keeps the probe's vector (and the queries') per text
+    encoder; the media phase's release of the GPU towers built the text encoder again from the same
+    text tensors through the setter that drops them, so the next pass embedded the probe on the GPU
+    again: 6.3 ms in run3 at the end of the first pass. The release keeps them now (the same
+    tensors, the same vectors). ANEModeTests.testNeuralEngineModeReleasesTheGPUTowersAndKeepsTheSpace
+    checks the encoder generation and the probe across the release; through the setter it fails.
+
+WHAT A LAUNCH STILL SPENDS (omni-verify anegpu: the app's launch steps in its order, this process's
+own GPU time after each): the engine's load 23.5 ms for the text backbone and ~4.4 more for the
+towers (a text-only engine, then the app's), the stamp's probe 5.5 ms, the media phase's install
+0.9 ms (the vision tower's position table and a text encoder without the towers); the warm-ups,
+the phases, a query, passages, a picture and a recording 0. The load is shared with the GPU mode
+and once a launch; loading on the CPU's stream would move it at a cost to launch time not measured
+on a small Mac, so it stays. In the app a relaunch measured 33-44 ms in all.
+
+WHAT STAYS OFF THE NEURAL ENGINE, on purpose:
+  - OCR (jina-ocr-v1) on the GPU: a decoder with a KV cache, started by the user, indexing stands
+    down for it.
+  - The stamp's probe: one text forward a launch on the GPU. The stored vector was written by the
+    GPU path, and a Neural Engine probe (cosine ~0.999 to it) would read as weights that moved.
+  - Tag scores on the CPU (an image's rows against the 25,465 labels: 5.5-13.1 ms, 2% of a phone
+    photo's time, 14% of a 512 px picture's): a lookup against a stored matrix, like the store's
+    scans, which this mode keeps on the CPU. A program for it was not built.
+  - Video frames and image decoding: AVAssetImageGenerator and ImageIO's thumbnails, 0 ms of GPU
+    (omni-verify anegpufiles: each framework call the indexer makes, one file at a time).
+  - The window's own drawing.
+
+GPU TIME PER PHASE in the app, an isolated instance in this mode from an empty index (the test
+corpus; the UI script, 40 s of REST/MCP/CLI, 60 s of served tools including read_file with region,
+clipboard, files added, one OCR; gpuq.py per queue). run1: the build before these changes; run2:
+the weight file, the seed and the audio front end; run3: and Vision; run4: all five. run1 and run2
+start from an empty program cache (the one-time build), run3 and run4 from a built one.
+
+    phase                                  run1             run2              run3     run4
+    launch to text ready                   167.1 ms         38.9 ms           33.4 ms  37.3 ms
+      (run1: to images ready)
+    text ready to images ready             (above)          1.0 ms            5.4 ms   4.6 ms
+    images, recordings, video indexed      -                217 ms (Vision)   6.3 ms   0 ms
+                                                                              (probe)
+    idle, UI, served load and tools,       0-25 ms          0.7 ms            1.2 ms   1.6 ms
+      clipboard                            (drawing)        (drawing)
+    files added and indexed                0 ms             0 ms              0 ms     0 ms
+    OCR, two pages, and 10 s after         1,259 ms         2,051 ms          2,068 ms 2,048 ms
+
+  What is left after the launch is the window's drawing and the OCR (by design). A relaunch of
+  run4's index for 5 minutes, the enrichment reading the long scans' pages with Vision meanwhile
+  (207 and 41 text pieces; 208 and 41 from the CGImage in run2): 33.3 ms, all at the launch.
+  Served tools: no failure but read_file asked for a scanned PDF's text (the answer points to ocr
+  and to page with region); region on PDF pages answered every time.
+
+A LONG SCAN CUT SHORT STAYED SHORT, found in run4 and fixed. run4 was the only run of four whose
+pass was cancelled (the clipboard phase's capture, as the served tools ended), and its 196-page
+scan kept pages 1-122 with no cursor (no streams.json); the next pass and a relaunch both counted
+it unchanged. 122 is a turn's end: Nano at the default headroom has a 4 GB budget, so a group of 2
+pages, then 40 a turn (2, 42, 82, 122). The cancel did its part (the fifth turn failed and stored
+nothing, the cursor at 122); the next pass lost it. In the text phase the scan waits for the image
+phase (deferredKinds): consumed with nothing stored and no cursor yet, so the pipeline recorded its
+content key and its enrichment ledger entry anyway. The pass after the cancel then found that key
+in decode, and content dedup handed the scan its own first 122 pages as a copy of itself
+(duplicateChunks takes a file's own rows, for a touched file); a duplicate takes no turns, so
+settleCursor finished the cursor. Now an item left for a later phase (`waitsForPhase`, set where
+the pass and the watcher's path return it) records no key, no ledger entry and settles no cursor:
+nothing of it was stored. MediaTurnTests.testADeferredScanCutShortIsResumedNotTakenAsItsOwnCopy
+(deferred, then cut inside its second turn, then a pass): before, the key was there after the
+deferred pass and the scan ended at its first turn, 8 of 45 pages; now all 45. Only Neural Engine
+mode defers kinds, so only it could hit this: its text phase, then a pass cut short in a long scan.
+
+ALSO FOUND: Tools/ane/powerlog reads only the GPU on Darwin 27.2 (CPU, Neural Engine and DRAM 0 J
+through a 28 s run that kept a core busy), so energy was not measured here. The Neural Engine's
+compiled cache follows the client binary as well as the path: every rebuilt omni-verify compiled
+all of Nano again (615 s), while the app's relaunches loaded in seconds.

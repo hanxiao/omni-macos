@@ -7,8 +7,10 @@ Read the GPU path first (Sources/OmniKit/OmniAudioTower.swift). A window's mel i
 0 ..< 100 of the sinusoid table for every chunk), the attention (each chunk attends to itself). So
 the chunks are the BATCH here, (B, C, 1, L), and no sequence is longer than 100. Only a last,
 partial chunk is masked (its padded frames zeroed after conv1, its padded keys out of every softmax).
-  F{B}  conv1 (k3 s1 p1) and conv2 (k3 s2 p1) as (1, 3) convolutions with the kernels as inputs
-        ((out, in, 1, 3), the checkpoint's [out, k, in] transposed), GELU (erf) after each, + pos.
+  F{B}  conv1 (k3 s1 p1) and conv2 (k3 s2 p1) as matmuls over the input's three taps side by side,
+        the checkpoint's [out, k, in] as the (out, 3 in) matrix, GELU (erf) after each, + pos. A
+        convolution whose kernel is an input runs on the CPU (Core ML's plan: every F function, with
+        two or three hand-offs to the Neural Engine inside one call); a matmul does not.
         Inputs melx (B, 128, 1, 200), fmask (B, 1, 1, 200) of 0/1, pos (1, 1280, 1, 100).
   B{B}  one encoder layer, called once per layer: LayerNorm (eps 1e-5), q (bias, 1/sqrt(64)
         folded: exact), k (no bias), v (bias), attention per head with kmask (B, 100, 1, 1) of
@@ -20,19 +22,29 @@ The app side is ANEAudioBackend.
       --out <dir> [--name nano_audio] [--batches 1,2,4,8,16,32]
 """
 import argparse, json
+import numpy as np
 from coremltools.converters.mil import Builder as mb
 from anelib import spec, program, lin, layer_norm, attention, save_multifunction
 
 
 def frontend(B, mel, C, T):
+    def taps(x, n, stride, tag):
+        """x (B, c, 1, n) zero-padded by one frame each side, as the conv's three taps side by side:
+        (B, 3c, 1, n / stride), tap k first - the checkpoint's [out, k, in] read as one matrix."""
+        z = mb.pad(x=x, pad=[0, 0, 0, 0, 0, 0, 1, 1], mode="constant", constant_val=np.float16(0), name=f"{tag}_pad")
+        cols = [mb.slice_by_index(x=z, begin=[0, 0, 0, k], end=[0, 0, 0, k + n], stride=[1, 1, 1, stride],
+                                  begin_mask=[True, True, True, False], end_mask=[True, True, True, False], name=f"{tag}_t{k}")
+                for k in range(3)]
+        return mb.concat(values=cols, axis=1, name=f"{tag}_taps")
+
     def body(melx, fmask, pos, w1, b1, w2, b2):
-        h = mb.conv(x=melx, weight=w1, pad_type="custom", pad=[0, 0, 1, 1], name="c1")
-        h = mb.mul(x=mb.gelu(x=mb.add(x=h, y=b1, name="c1b"), mode="EXACT", name="c1g"), y=fmask, name="c1m")
-        h = mb.conv(x=h, weight=w2, strides=[1, 2], pad_type="custom", pad=[0, 0, 1, 1], name="c2")
-        return mb.add(x=mb.gelu(x=mb.add(x=h, y=b2, name="c2b"), mode="EXACT", name="c2g"), y=pos, name="out")
+        h = lin(taps(melx, T, 1, "c1"), w1, b1, C, T, "c1")
+        h = mb.mul(x=mb.gelu(x=h, mode="EXACT", name="c1g"), y=fmask, name="c1m")
+        h = lin(taps(h, T, 2, "c2"), w2, b2, C, T // 2, "c2")
+        return mb.add(x=mb.gelu(x=h, mode="EXACT", name="c2g"), y=pos, name="out")
 
     return program(dict(melx=spec(B, mel, 1, T), fmask=spec(B, 1, 1, T), pos=spec(1, C, 1, T // 2),
-                        w1=spec(C, mel, 1, 3), b1=spec(1, C, 1, 1), w2=spec(C, C, 1, 3), b2=spec(1, C, 1, 1)), body)
+                        w1=spec(C, 3 * mel), b1=spec(1, C, 1, 1), w2=spec(C, 3 * C), b2=spec(1, C, 1, 1)), body)
 
 
 def block(B, C, H, F, L):

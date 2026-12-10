@@ -504,7 +504,9 @@ enum SearchAdapter {
             }
         }
         if !ask.isEmpty {
-            let found = backend.passages(for: ask.map(\.hit), query: query, vector: vector, width: width, waits: false)
+            // The words beside a page's picture are that page's.
+            let found = backend.passages(for: ask.map(\.hit), query: query, vector: vector, width: width, waits: false,
+                                         pinned: Set(ask.indices.filter { ask[$0].opening != nil }))
             for (j, a) in ask.enumerated() {
                 out[a.i] = found[j] ?? a.opening.map { Passage(text: String($0.prefix(width)), opensChunk: true) }
             }

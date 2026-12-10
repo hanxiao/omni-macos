@@ -30,13 +30,12 @@ public final class ANEAudioBackend: @unchecked Sendable {
             guard let v else { throw OmniError.store("ane audio: weight array") }
             return v
         }
-        // a conv1d weight [out, k, in] as the (out, in, 1, k) kernel
+        // a conv1d weight [out, k, in] is already the (out, k in) matrix the program's matmul takes
+        // over the input's taps side by side (build_audio.py: a convolution whose kernel is an input
+        // runs on the CPU, a matmul on the Neural Engine)
         func kernel(_ k: String) throws -> MLFeatureValue {
             guard let shape = ws.weights[k]?.shape, shape.count == 3 else { throw OmniError.store("ane audio: \(k)") }
-            let v = try t(k), (O, K, I) = (shape[0], shape[1], shape[2])
-            var o = [Float](repeating: 0, count: v.count)
-            for oc in 0 ..< O { for kk in 0 ..< K { for i in 0 ..< I { o[(oc * I + i) * K + kk] = v[(oc * K + kk) * I + i] } } }
-            return try feature(ANEBlocks.array(o, [O, I, 1, K]))
+            return try feature(ANEBlocks.matrix(try t(k), shape[0], shape[1] * shape[2]))
         }
         frontW = ["w1": try kernel("audio_tower.conv1.weight"), "b1": try feature(ANEBlocks.column(try t("audio_tower.conv1.bias"))),
                   "w2": try kernel("audio_tower.conv2.weight"), "b2": try feature(ANEBlocks.column(try t("audio_tower.conv2.bias")))]

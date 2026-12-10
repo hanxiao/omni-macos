@@ -75,7 +75,9 @@ protocol ServingBackend: Sendable {
     /// recover (media, a file changed since it was indexed) - the caller shows the stored snippet.
     /// `waits`: whether a document whose words must be drawn first (Numbers) is read now, as
     /// `search_inline` does for the files it was given, or behind this request, as `search` does.
-    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int, waits: Bool) -> [Passage?]
+    /// `pinned`: the hits that keep to the page their locator names (PassageRecovery.passages).
+    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int, waits: Bool,
+                  pinned: Set<Int>) -> [Passage?]
     /// Rank passages WITHIN an explicit set of files/folders. Embeds `query` (high priority)
     /// and scores against the already-indexed chunk vectors of those paths only. `tooBroad`: the
     /// scope holds more passages than one call ranks, and nothing was ranked.
@@ -207,12 +209,13 @@ struct EngineServingBackend: ServingBackend, @unchecked Sendable {
         return store.listMatching(filter: filter, topK: topK)
     }
 
-    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int, waits: Bool) -> [Passage?] {
+    func passages(for hits: [(path: String, chunk: Int, locator: String)], query: String, vector: [Float]?, width: Int, waits: Bool,
+                  pinned: Set<Int>) -> [Passage?] {
         guard let recovery = passageRecovery, width > 0, !hits.isEmpty else { return hits.map { _ in nil } }
         let t0 = omniPerfEnabled ? Date() : nil
         let q = vector ?? engine.embedQuery(query)
         var windows = 0
-        let out = recovery.passages(hits, query: q, width: width, budgetMs: PassageRecovery.servedBudgetMs, shed: true, drawnLater: !waits) { ws in
+        let out = recovery.passages(hits, query: q, width: width, budgetMs: PassageRecovery.servedBudgetMs, shed: true, drawnLater: !waits, pinned: pinned) { ws in
             windows += ws.count
             var vecs: [[Float]] = []
             var i = 0

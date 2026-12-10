@@ -2919,8 +2919,20 @@ final class AppModel {
             neuralEngineStandDownLifted()
         case .media, .video:
             // The files earlier passes left: a pass now, or one more after the one running.
-            if indexState == .indexing { restartAfterPause = true } else { startIndexing() }
-            if phase == .media { scheduleTagBackfill() }
+            let index = { [weak self] in
+                guard let self else { return }
+                if self.indexState == .indexing { self.restartAfterPause = true } else { self.startIndexing() }
+                if phase == .media { self.scheduleTagBackfill() }
+            }
+            // A fresh index's tagger waited for this phase to seed its prior on the Neural Engine
+            // (ensureTagger): attached first, so the images this pass indexes are tagged. One
+            // still setting up is waited for, not restarted (its label cache may be half built).
+            guard phase == .media, imageTagsEnabled, let engine, engine.tagger == nil else { index(); return }
+            Task {
+                if let running = self.taggerSetupTask { _ = await running.value }
+                if self.engine === engine, engine.tagger == nil { await self.ensureTagger() }
+                index()
+            }
         case .none:
             break
         }
@@ -8620,7 +8632,12 @@ final class AppModel {
         let task = Task.detached(priority: .utility) { () -> OmniTagger? in
             guard let url = await Self.ensureTagCache(engine: engine, cacheDir: cacheDir) else { return nil }
             guard !Task.isCancelled, let tagger = OmniTagger(cacheURL: url, dim: engine.dim) else { return nil }
-            engine.seedTaggerPrior(tagger)   // BEFORE publishing - see doc comment
+            // BEFORE publishing - see doc comment. Not yet in Neural Engine mode before its image
+            // model is in: attached when it is (neuralEnginePhaseReached), ahead of the images.
+            guard engine.seedTaggerPrior(tagger) else {
+                omniPerfLog("[tags] prior waits for the Neural Engine's image model")
+                return nil
+            }
             return tagger
         }
         taggerSetupTask = task
