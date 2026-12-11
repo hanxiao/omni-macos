@@ -6,10 +6,9 @@
 
 ### Semantic search for every file on a Mac, on device
 
-Omni embeds text, code, PDFs, slides, spreadsheets, images, audio and video into the same representation space.<br>
-A query in any language finds files of every kind, and all computation stays on the Mac.
+Text, code, PDFs, slides, images, audio and video in one embedding space, searched in any language.
 
-**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Command line](docs/CLI.md)** &nbsp;·&nbsp; **[Releases](https://github.com/hanxiao/omni-macos/releases)**
+**[NeurIPS paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Command line](docs/CLI.md)** &nbsp;·&nbsp; **[Releases](https://github.com/hanxiao/omni-macos/releases)**
 
 <br>
 
