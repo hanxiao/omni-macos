@@ -162,6 +162,9 @@ codebase were already measured there, and many were rejected.
 - Watcher queue under churn and agent load: `Tools/agenteval/drain-soak.sh <app> <new scratch> [min]
   [port]` - generated corpus, churn, four searching clients, a sentinel every 20 s; a sentinel unindexed
   after 240 s is a STALL. With `OMNI_PERF_SCRIPT="repeat:2000;block:cpu:450"` 0.18.0 parks itself.
+  The main thread as agents fill today's History: `Tools/agenteval/history-probe.sh <app> <new
+  scratch> [min] [clients]` (a sentinel every 20 s, the main thread sampled each minute). Current:
+  2-5 s through 78,000 searches; before 2026-12-13, 211 s at 46,000 and then none.
 - Open-vocabulary tags on the COCO photos (roadmap.md, "Image tags"): `omni-verify tagopen <model>
   /Volumes/han2tb/openclaw-backup/workspace/dataroom-image-tagging <out.json> "%@" [template...]`.
 - Kernel probes (index.md, "The kernel review"): `omni-verify towerops [windows] [win] [heads] [dim]`
@@ -281,6 +284,11 @@ codebase were already measured there, and many were rejected.
   holds it at "model 0%".
 - A REAL INDEX IS BENCHMARKED ON AN APFS CLONE (`cp -c -R`) taken with the app quit; a live one
   clones inconsistent. /Volumes/han2tb/bench-index is the standing one.
+- A LONG ForEach IN A List IS ONE VIEW TYPE PER ELEMENT. A `switch` or an `if` between row types
+  per element makes the List visit every element before the row it diffs: the square of the rows
+  per change. The History's day-or-search switch kept the main thread busy for good at 8,000 of an
+  agent's searches in one day, and a file event waited minutes behind it (ui.md, "The History an
+  agent filled in a day"). Put the switch inside one container; tags and row backgrounds outside it.
 - @Observable NOTIFIES ON EVERY WRITE, EQUAL OR NOT. Guard writes, store derived Bools, and keep
   high-rate state out of anything the toolbar, menu bar or a row body reads (ui.md, testing.md). The
   menu bar is its own `Commands` type (inline in the App's body it re-ran the window per selection),
@@ -438,7 +446,8 @@ codebase were already measured there, and many were rejected.
   benchmark behind it (five clicks on the About logo; the upload opt-in), and the design pass of
   2026-12-02, and a second reader with macOS 14, 15 and 27 in virtual machines (About as a panel,
   the find bar and Back/Forward before Tahoe, the Shortcuts window in three columns, the Link
-  sheet's list on Tahoe; what was left for Han).
+  sheet's list on Tahoe; what was left for Han), and the History an agent filled in a day (one view
+  type per List element, the served keys taken out of the property while they change).
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's

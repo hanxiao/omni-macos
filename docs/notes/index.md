@@ -4842,5 +4842,7 @@ leak; four things fed each other. Read off the live process (`heap`, `vmmap`), n
   Han's own Omni at 97-190% CPU beside them (an earlier pair's 48 against 20 ms did not repeat). No
   collection ran in either (none logged with OMNI_SEARCH_TIMING=1). BOTH BUILDS drain late in
   the run only every ~200 s, the bursts landing two or three at a time (5,190 and 7,791 events in
-  one update), with no pass logged then. What holds them back is not measured yet; 0.18's soak
-  had a worst latency of 61-93 s.
+  one update), with no pass logged then; 0.18's soak had a worst latency of 61-93 s. What held them
+  back was the main thread, busy for good with the sidebar's History as the soak's searches filled
+  today's folder, the watcher's hop to the main actor waiting behind it: ui.md, "The History an
+  agent filled in a day" (2026-12-13), with the soak before and after.

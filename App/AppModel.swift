@@ -3635,7 +3635,11 @@ final class AppModel {
         var item = HistoryItem(query: q, bookmarked: false, lastUsed: Date(), rawQuery: q)
         item.source = source
         let key = item.folded
-        var keys = servedKeys ?? Set(searchHistory.lazy.filter(\.isServed).map(\.folded))
+        // TAKEN OUT while it changes. Copied out with `servedKeys` still holding it, the set was
+        // shared, so the insert below copied all of it - every served query in the history, per
+        // search: half the main thread at 75,000 (2026-12-13, ui.md "The History an agent filled
+        // in a day").
+        var keys = servedKeys.take() ?? Set(searchHistory.lazy.filter(\.isServed).map(\.folded))
         historyEditIsServed = true
         defer { historyEditIsServed = false }
         if keys.contains(key), let i = searchHistory.firstIndex(where: { $0.isServed && $0.folded == key }) {

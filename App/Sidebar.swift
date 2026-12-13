@@ -491,8 +491,10 @@ private struct HistorySections: View {
         let bookmarks = model.historyBookmarks
         if !bookmarks.isEmpty {
             Section(isExpanded: $folds.section("Bookmarks")) {
-                ForEach(bookmarks.map { Row(id: $0.id, kind: .search($0)) }) { row in
-                    if case .search(let item) = row.kind { historyRow(item) }
+                // Not `if case` on a Row: an `if` is a view that may be no row, so the List walked
+                // every bookmark to find any row below them (see the History rows).
+                ForEach(bookmarks.map { Mark(id: $0.id.hashValue, item: $0) }) { mark in
+                    historyRow(mark.item).sidebarRow(.history(mark.item.id))
                 }
             } header: {
                 SidebarHeader("Bookmarks")
@@ -514,11 +516,24 @@ private struct HistorySections: View {
                 // change at 20,000 searches, once per batch of an agent's searches (2026-10-26). The
                 // days and the open days' searches are one flat list. Past 30 days a folder is a
                 // month (AppModel.historyDays).
+                //
+                // AND ONE VIEW TYPE, a day's or a search's alike. A `switch` here made each element
+                // one of two types, and then the List cannot count its rows without visiting them:
+                // it walked the elements from the first to reach each row it diffed, so a change
+                // cost the square of the open days' searches. An agent's day is one folder, open:
+                // 8,000 searches today kept the main thread busy for good, and a file event waited
+                // minutes for it (2026-12-13, docs/notes/ui.md "The History an agent filled in a
+                // day"). The switch sits inside one HStack; what the List reads off a row - its tag
+                // and background - is outside it, the same type on every row.
                 ForEach(rows(days, today: today)) { row in
-                    switch row.kind {
-                    case .day(let day, let range, let month): dayRow(day, range, month: month, today: today)
-                    case .search(let item): historyRow(item, indent: true)
+                    HStack(spacing: 0) {
+                        switch row.kind {
+                        case .day(let day, let range, let month): dayRow(day, range, month: month, today: today)
+                        case .search(let item): historyRow(item, indent: true)
+                        }
                     }
+                    .sidebarRow(row.selection)
+                    .selectionDisabled(row.isDay)   // a day folds and unfolds; it is never selected
                 }
             } header: {
                 SidebarHeader("History")
@@ -534,7 +549,20 @@ private struct HistorySections: View {
         enum Kind { case day(Date, Range<Int>, month: Bool), search(HistoryItem) }
         let id: Int
         let kind: Kind
-        init(id: String, kind: Kind) { self.id = id.hashValue; self.kind = kind }
+        /// Every row carries a tag, so that every row is the same type. A day's names no search
+        /// (`selectionDisabled` keeps it from being selected anyway).
+        let selection: SidebarSelection
+        init(id: String, kind: Kind) {
+            self.id = id.hashValue; self.kind = kind
+            if case .search(let item) = kind { selection = .history(item.id) } else { selection = .history(id) }
+        }
+        var isDay: Bool { if case .day = kind { true } else { false } }
+    }
+
+    /// A bookmark's row; the id stored, for the reason Row's is.
+    private struct Mark: Identifiable {
+        let id: Int
+        let item: HistoryItem
     }
 
     private func rows(_ days: [(day: Date, range: Range<Int>, month: Bool)], today: Date) -> [Row] {
@@ -579,7 +607,6 @@ private struct HistorySections: View {
                     Label("Remove from History", systemImage: "trash")
                 }
             }
-            .sidebarRow(.history(item.id))
     }
 }
 

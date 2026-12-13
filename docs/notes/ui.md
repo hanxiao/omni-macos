@@ -2224,3 +2224,70 @@ the Shortcuts window, a search, Back, a file as the query, the Link sheet throug
 benchmark's progress sheet and its result after a whole run. The README's sixteen (search,
 passages, decks and workbooks, similar pictures, the map, OCR, the timeline, Performance) are of
 the same build. What that found is the list above; the rest drew as the system draws it.
+
+## The History an agent filled in a day (2026-12-13)
+
+The churn soak (Tools/agenteval/drain-soak.sh) drained file events late in its run only every
+~200 s, in both builds of 2026-12-12 (index.md, "The memory a collection kept"). The watcher's
+batches were fast (20-180 ms each); the time was between them. The soak's four clients search
+~86 times a second, and every served search is a History row in TODAY's folder, which starts open.
+
+THE MAIN THREAD, NOT THE WATCHER. `Tools/agenteval/history-probe.sh`: an isolated instance over 200
+files, no churn, four clients searching distinct queries, a sentinel file every 20 s timed to "up to
+date" (a file event's hop to the main actor), the main thread sampled each minute. Before: sentinel
+latency 1, 2, 9, 15, 56, 211 s, then none indexed within 240 s, at 47,000-79,000 searches; the main
+thread never idle from the first minute (~8,000 rows), every sample in SwiftUI's
+`OutlineListCoordinator.diffRows` -> `ViewListTree.child(at:)` -> `ForEachState.forEachItem(from:)`.
+
+THE LIST WALKED ITS ROWS FOR EACH ROW. 2026-10-26 made the History one flat ForEach, one view per
+element, and measured it at 20,000 searches over a year: few in an open day. The element was still
+a `switch` between a day's row and a search's row, and with two types per element the List cannot
+tell how many rows an element holds without visiting it, so reaching row i walked every element
+before it. Bisected in a standalone SwiftUI program shaped like the sidebar (sidebar List, an open
+section, 50 rows inserted at the front each second, the median insert to the next main-queue turn):
+
+| the History's element | 1,000 rows | 2,000 | 4,000 | 20,000 | 100,000 |
+|---|---|---|---|---|---|
+| the shipped switch (day row or search row) | 385 ms | 1,315 | 10,340 | | |
+| the same, menus, tooltip or the row modifier removed | 358-382 | | | | |
+| the same, each branch in AnyView | 422 | | | | |
+| a plain Text, no switch | 17 | | 29 | | |
+| a switch between two plain Texts | 18 | | | | |
+| the search row alone, no switch | 34 | | | | |
+| the switch inside one HStack, tag and background outside (shipped) | 31 | | 63 | | |
+| one row view for both kinds | 26.5 | | 42 | 140 | 636 |
+
+What matters is that every element is the same type; nothing in the row itself did. Shipped: the
+switch sits inside one `HStack(spacing: 0)`; what the List reads off a row, its tag and background
+(`sidebarRow`), is outside it on every row, a day's tag naming no search and `.selectionDisabled`
+on a day (macOS 14). Bookmarks were an `if case` on a Row, an `if` being a view that may be no row:
+at 400 bookmarks it was 113 ms against 67 ms written plainly (4,000 History rows), now one row each.
+
+THEN THE SERVED KEYS. With the List linear, `recordServedSearch` was the main thread's largest
+part at 75,000 rows (58% of one sample): it copied `servedKeys` into a local and inserted there,
+with the property still holding the set, so every served search copied every served query in the
+history. Taken out while it changes (`take()`): `historybench:100000` served-new 1.56-1.64 ->
+0.29-0.30 ms, two interleaved runs each (a repeated query 0.59 ms, unchanged). The rest is the
+array insert at the front, ~4% of the main thread at 130 searches a second: not batched.
+
+THE SAME SIDEBAR. Both builds on the same seeded History (`seedhistory:300:20`), driven through the
+Accessibility API by pid (no pointer, no focus): the same 61 rows with the same roles and titles,
+Today folding to 60 and back on a press of its button, a day refusing selection, a search taking it;
+the window's picture at each step identical to the pixel (the diff finds 3,649 and 9,376 pixels
+between two steps of one build).
+
+AFTER, the probe: the List alone, sentinels 1-3 s through 62,000 searches, 3-7 s to 76,000; with
+the served keys too, 2-3 s through 57,000 and 2-5 s to 78,000, `recordServedSearch` 4-14% of the
+main thread's samples (58% before). The churn soak, back to back in one session, 20 min each:
+
+| drain-soak.sh | worst latency | stalls | after the first passes (344 s on) |
+|---|---|---|---|
+| before | 260 s | 1 (sentinel 47, 244 s) | sentinels landing together every ~200 s |
+| after | 36 s (during the first passes) | 0 | every sentinel in 5-6 s (the soak looks every 5 s) |
+
+Not done: the rows themselves. At 78,000 searches in one open day the List still builds every row
+on each change (linear, ~0.5 s here; 636 ms at 100,000 in the standalone program), and the main
+thread is busy for most of each 2 s batch; a file event waits 2-5 s for it. Fewer rows drawn for
+such a day would be a change to what History shows, which is Han's to make; pacing the served
+batches by what the last one cost, as the history's save is paced, is the other way and is not
+measured.
