@@ -51,18 +51,20 @@ T0=$(date +%s); END=$(( T0 + MIN * 60 ))
 ( k=0; sleep 40; while (( $(date +%s) < END )); do k=$((k+1)); cp -c -R $S/burst $R/burst-$k; sleep 75; done ) &
 for c in 1 2 3 4; do ( q=(garden invoice harbor lantern "quarterly budget" "salmon migration" "ferry timetable" "okapi ledger")
     while (( $(date +%s) < END )); do tool search "{\"query\":\"${q[$((RANDOM % 8 + 1))]} $RANDOM\",\"top_k\":5}" > /dev/null; done ) & done
-typeset -A born; worst=0; stalls=0; s=0; last=0
+typeset -A born; worst=0; stalls=0; s=0; last=0; lats=""
 while (( $(date +%s) < END + 60 )); do
   now=$(date +%s)
   if (( now < END && now - last >= 20 )); then s=$((s+1)); f=$R/sentinel-$s.txt; echo "Sentinel $s: the okapi ledger $RANDOM." > $f; born[$f]=$now; last=$now; fi
   for f in ${(k)born}; do
     if tool file_status "{\"paths\":[\"$f\"]}" | grep -q "up to date"; then
-      lat=$(( now - born[$f] )); (( lat > worst )) && worst=$lat; unset "born[$f]"
+      lat=$(( now - born[$f] )); (( lat > worst )) && worst=$lat; lats+=" ${f:t:r:s/sentinel-//}@$(( born[$f] - T0 ))s:${lat}s"; unset "born[$f]"
     elif (( now - born[$f] > 240 )); then
       stalls=$((stalls+1)); echo "[$(( now - T0 ))s] STALL: ${f:t} unindexed for $(( now - born[$f] ))s; $(tool list_sources '{}' | head -1 | cut -c1-160)"; unset "born[$f]"
     fi
   done
   sleep 5
 done
-echo "sentinels=$s worst_latency=${worst}s stalls=$stalls; passes $(grep -c pass-done $S/omni.log) ($(grep -c 'cancelled=1' $S/omni.log) paused for file events); watchdog lines $(grep -c index-watchdog $S/omni.log)"
+echo "latencies (sentinel@born:latency):$lats"
+# A sentinel still waiting when the watch ends is neither a latency nor a stall above: count it.
+echo "sentinels=$s worst_latency=${worst}s stalls=$stalls unindexed_at_end=${#born}; passes $(grep -c pass-done $S/omni.log) ($(grep -c 'cancelled=1' $S/omni.log) paused for file events); watchdog lines $(grep -c index-watchdog $S/omni.log)"
 kill $P; wait 2>/dev/null

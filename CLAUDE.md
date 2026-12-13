@@ -100,7 +100,7 @@ codebase were already measured there, and many were rejected.
   `./Scripts/sync-metallib.sh`: SwiftPM does not compile Metal, so omni-verify, ocr-verify and the
   test bundle load a COPY of the app's kernels, which goes stale whenever MLX moves.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
-  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,175 tests). A
+  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,203 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -112,7 +112,8 @@ codebase were already measured there, and many were rejected.
   by name (`/bench/t3`). An idle search's phases: `OMNI_SEARCH_TIMING=1 ... --crud idle` (a new
   query's cold gather, then `MUT_TAIL=22` for the repeats; `MUT_TOPK=120` asks what the list asks;
   `MUT_FOLDER=<folder>` scopes the probe; `MUT_NOPROBE=1` runs the op with nothing else on the queue;
-  index.md, "The gather on cold pages").
+  index.md, "The gather on cold pages"). `MUT_DEAD_BUDGET=<n>` collects tombstones past n, to time
+  a collection without writing 5% of the index first.
 - The benchmark (Settings > Performance > Benchmark, shown in developer mode only: five clicks on the
   logo in About Omni; its upload is opt-in; testing.md, "The benchmark"): `omni-verify bench
   <nano model> [--scale 0.05]` runs the same suite headless on generated data. Run the scaled smoke
@@ -198,6 +199,10 @@ codebase were already measured there, and many were rejected.
   as `ResultGrouping` compares them, indexed as the app indexes.
 - A pass with nothing to do (every launch, every restart of a pass): `omni-verify passbench <model>
   [files] [images|text] [passes]`. Current: 2.2 us a file (text), 2.5 (pictures; 14.5 before 2026-12-02).
+- Gone paths through the watcher (index.md, "The memory a collection kept, and the watcher batch
+  that never finished"): `omni-verify gonebench <index clone> <root>[,<root>...] [n] [bridged]`,
+  removeVanished and update over n gone paths with a store read every 10 ms beside them. Current,
+  2.5M paths: 7.5 us a path (removeVanished), 9.0 (update); 68-80 before 2026-12-12.
 - Model-free probes for MLX regressions: `ocr-verify x --probe-qmm | --probe-gather |
   --probe-rowexact [--causal-sweep]`. Re-run them on any MLX or toolchain change.
 
@@ -406,7 +411,12 @@ codebase were already measured there, and many were rejected.
   `read_file` showing a PDF page with `region`; MMLongBench-Doc), and Neural Engine mode audited
   again (the audio front end as a matmul, the weight file and the tag seed off the GPU, Vision
   handed a pixel buffer, the reload's warm-up, the stamp's probe kept across the towers' release,
-  what a launch still spends, a long scan cut short that a deferred pass's content key kept short).
+  what a launch still spends, a long scan cut short that a deferred pass's content key kept short),
+  and FlashRetrieve's block bounds measured on our dense vectors and not done, and PhaseGate read
+  against our numbers and not done (a local LLM's decode beside indexing left to measure), and the
+  memory a collection kept and the watcher batch that never finished (row tables fitted after a
+  collection, tombstones collected off the queue under coverage, owed re-reads made once a process,
+  a cancelled watcher batch keeping what it settled, gone paths classified in one pass).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,

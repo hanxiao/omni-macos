@@ -1156,6 +1156,10 @@ public final class Indexer: @unchecked Sendable {
                       onProgress: @escaping (IndexProgress) -> Void) {
         beginChunkReuse(settings)
         rereads = Rereads(store: store, settings: settings)
+        if rereads.signature.isEmpty { rereadCampaign = nil }
+        else if rereadCampaign?.rules != rereads.signature { rereadCampaign = (rereads.signature, Date().timeIntervalSince1970) }
+        rereads.since = rereadCampaign?.since
+        rereadDoneLock.withLock { rereadDoneMemo.removeAll() }
         rereadsMissedLock.withLock { rereadsMissed.removeAll() }
         let textsAtStart = textsEmbedded.value
         if !cancelClearedByCaller { resetCancelled() }
@@ -2654,6 +2658,11 @@ public final class Indexer: @unchecked Sendable {
     struct Rereads {
         var longText = false, dataCut = false, documents = false
         var owed = Set<String>()
+        /// The rules as stamped (not as readable now: a folder coming back into reach is the same
+        /// rule). Empty when there are none.
+        var signature = ""
+        /// When this process began reading under these rules (Indexer.rereadCampaign).
+        var since: Double?
         private var quiet: Bool { !longText && !dataCut && !documents && owed.isEmpty }
 
         init() {}
@@ -2663,22 +2672,28 @@ public final class Indexer: @unchecked Sendable {
             documents = store.metaGet(Indexer.documentsReadMetaKey) != "1"
             // Only what can be read now: a folder that stays unreadable has no files to ask about, and
             // asking for every file of every pass, for good, is not free (the path's extension).
+            var stamped: [String] = []
             if let d = store.metaGet(Indexer.rereadsOwedMetaKey)?.data(using: .utf8),
                let dirs = try? JSONDecoder().decode([String].self, from: d) {
+                stamped = dirs
                 owed = Set(dirs.filter { dir in
                     guard let h = opendir(dir) else { return false }
                     closedir(h)
                     return true
                 })
             }
+            if !quiet {
+                signature = "\(Indexer.longTextPolicy(settings)) \(longText) \(dataCut) \(documents)\n"
+                    + stamped.sorted().joined(separator: "\n")
+            }
         }
 
         private func isOwed(_ path: String) -> Bool {
             guard !owed.isEmpty else { return false }
-            var dir = (path as NSString).deletingLastPathComponent
-            while dir.count > 1 {
-                if owed.contains(dir) { return true }
-                dir = (dir as NSString).deletingLastPathComponent
+            var dir = Substring(path)
+            while let slash = dir.lastIndex(of: "/"), slash > dir.startIndex {
+                dir = dir[..<slash]
+                if owed.contains(String(dir)) { return true }
             }
             return false
         }
@@ -2709,9 +2724,31 @@ public final class Indexer: @unchecked Sendable {
         rereadsMissedLock.withLock { _ = rereadsMissed.insert(dir) }
     }
     private func rereadsNow(_ file: CrawledFile) -> Bool {
-        guard rereads.rereads(file) else { return false }
+        guard rereads.rereads(file), !rereadDone(file) else { return false }
         if FileExtractor.isDataless(file.path) { noteRereadMissed(file.path); return false }
         return true
+    }
+
+    /// THE RE-READS THIS PROCESS HAS MADE ARE NOT MADE AGAIN. The stamp that ends the rules comes
+    /// only at the end of a whole pass, and a pass paused for file events every half minute (the
+    /// event wait limit) started again from its first file and read every owed file again - rows
+    /// written again each time, 142M of them in 17 h on a real index, of files last changed in
+    /// 2025 (index.md, "The memory a collection kept"). So: when this process began to read under
+    /// the rules as they stand, and a file whose rows it wrote since has been read under them.
+    /// In memory, not in the index: rows another build wrote meanwhile (a downgrade and back) would
+    /// pass for read, and a relaunch reading the owed files once more is the price of not guessing.
+    private var rereadCampaign: (rules: String, since: Double)?
+
+    /// Rows written since the campaign began: read under the rules already. Asked of the index once
+    /// a file a pass (a pass asks twice: to order its files, then to read them).
+    private let rereadDoneLock = NSLock()
+    private var rereadDoneMemo: [String: Bool] = [:]
+    private func rereadDone(_ file: CrawledFile) -> Bool {
+        guard let since = rereads.since else { return false }
+        if let known = rereadDoneLock.withLock({ rereadDoneMemo[file.path] }) { return known }
+        let done = (store.lastWritten(paths: [file.path])[file.path] ?? 0) >= since
+        rereadDoneLock.withLock { rereadDoneMemo[file.path] = done }
+        return done
     }
 
     /// A FULL PASS HAS ENDED: the re-reads are done, for all it could reach. `notWalked`: the roots
@@ -3830,7 +3867,22 @@ public final class Indexer: @unchecked Sendable {
     /// not looked up one by one, on the queue searches wait on, to be dropped here anyway.
     private func classifyVanished(_ gone: Set<String>, known lookup: (Set<String>) -> [String: StoredFile],
                                   roots: [String]) -> (files: Set<String>, folders: [String]) {
-        let protected = { (p: String) in roots.contains { $0 == p || $0.hasPrefix(p + "/") } }
+        let topmost = Self.vanishedTopmost(gone, roots: roots)
+        return classifyTopmost(topmost, known: lookup(Set(topmost)), roots: roots)
+    }
+
+    /// The gone paths that no other gone path holds, less those under a root that is not there.
+    ///
+    /// ONE PASS OVER EACH PATH'S BYTES. Each path walked its ancestors with NSString's
+    /// deletingLastPathComponent, a new string per level, and looked each up in a Set: 68-80 us a
+    /// path, 92% of a batch, and a batch of the 2.5M files a browser cache had created and deleted
+    /// took 2-3 minutes before it reached its first file - longer than the event wait limit, so it
+    /// was cancelled, queued again and never finished (index.md, "The watcher batch that never
+    /// finished"). A rolling hash over the bytes now, checked at each "/" against the hashes of the
+    /// paths that absorb; a hit is confirmed by the String set, so the canonical equality the store
+    /// keys on decides, and a miss can only leave a path to be classified on its own.
+    static func vanishedTopmost(_ gone: Set<String>, roots: [String]) -> [String] {
+        let rootAncestry = Self.rootAncestry(roots)
         // A ROOT THAT IS NOT THERE SAYS NOTHING ABOUT WHAT WAS UNDER IT. Events queued for files on a
         // drive, behind a running pass or inside the watcher's latency, are still delivered when it is
         // ejected or pulled, each path gone with it, and each file and folder lost its rows until the
@@ -3842,26 +3894,73 @@ public final class Indexer: @unchecked Sendable {
             if let history = ScreenShots.history(root: root) { return history.stillsPending ? history.root : nil }
             return Darwin.access(root, F_OK) != 0 ? root : nil
         }
-        let gone = missing.isEmpty ? gone : gone.filter { p in !missing.contains { p.hasPrefix($0 + "/") } }
-        let absorbing = gone.filter { !protected($0) }
-        let topmost = gone.filter { p in
-            var q = (p as NSString).deletingLastPathComponent
-            while q.count > 1 {
-                if absorbing.contains(q) { return false }
-                q = (q as NSString).deletingLastPathComponent
-            }
-            return true
+        let missingDirs = missing.map { $0 + "/" }
+        let gone = missing.isEmpty ? gone : gone.filter { p in !missingDirs.contains { p.hasPrefix($0) } }
+        let absorbing = gone.filter { !rootAncestry.contains($0) }
+        guard !absorbing.isEmpty else { return Array(gone) }
+        var hashes = Set<UInt64>(minimumCapacity: absorbing.count)
+        for a in absorbing {
+            var h: UInt64 = 14695981039346656037
+            for b in a.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+            hashes.insert(h)
         }
-        let known = lookup(topmost)
-        var files = Set<String>(), folders: [String] = []
+        var out: [String] = []
+        out.reserveCapacity(gone.count)
+        for p in gone {
+            // The hash of the bytes before each "/" is an ancestor's (not "/" itself, and not a
+            // trailing "/", which would name the path).
+            let n = p.utf8.count
+            var h: UInt64 = 14695981039346656037, i = 0, held = false
+            for b in p.utf8 {
+                if b == 0x2F, i > 1, i < n - 1, hashes.contains(h),
+                   absorbing.contains(String(decoding: p.utf8.prefix(i), as: UTF8.self)) { held = true; break }
+                h = (h ^ UInt64(b)) &* 1099511628211
+                i += 1
+            }
+            if !held { out.append(p) }
+        }
+        return out
+    }
+
+    /// A root or a folder above one: the roots and every folder they lie in, so a path is one
+    /// lookup (a `p + "/"` built per path and root was a third of what was left of a batch).
+    static func rootAncestry(_ roots: [String]) -> Set<String> {
+        var out = Set<String>()
+        for root in roots {
+            out.insert(root)
+            var q = Substring(root)
+            while let slash = q.lastIndex(of: "/"), slash > q.startIndex {
+                q = q[..<slash]
+                out.insert(String(q))
+            }
+        }
+        return out
+    }
+
+    /// The topmost gone paths with rows: the indexed files among them, and the folders with rows
+    /// beneath them. `known` holds the topmost paths' stored state.
+    private func classifyTopmost(_ topmost: [String], known: [String: StoredFile],
+                                 roots: [String]) -> (files: Set<String>, folders: [String]) {
+        let rootAncestry = Self.rootAncestry(roots)
+        var files = Set<String>(), rest: [String] = []
         for path in topmost {
             if known[path] != nil { files.insert(path) }    // deleted / moved away
-            else if roots.contains(where: { $0 == path || $0.hasPrefix(path + "/") }) {
+            else if rootAncestry.contains(path) {
                 Self.log.info("update: indexed folder at or under \(path, privacy: .public) is gone; rows kept")
             }
-            else if store.hasRowsUnder(path) { folders.append(path) }
+            else { rest.append(path) }
         }
-        return (files, folders)
+        return (files, store.foldersWithRows(rest))
+    }
+
+    /// NSString's lastPathComponent for a String, with no NSString: per watcher path, on a thread
+    /// with no autorelease pool, each call left an object behind until the batch returned.
+    static func lastComponent(_ p: String) -> String {
+        var u = Substring(p).utf8
+        while u.count > 1, u.last == 0x2F { u = u.dropLast() }
+        guard u.count > 1 || u.first != 0x2F else { return u.isEmpty ? "" : "/" }
+        if let slash = u.lastIndex(of: 0x2F) { u = u[u.index(after: slash)...] }
+        return String(Substring(u))
     }
 
     /// Remove the rows of paths that are gone, now: store work only, no crawl, no decode, no model,
@@ -3888,7 +3987,7 @@ public final class Indexer: @unchecked Sendable {
         let names = arrivalLock.withLock { arrivalNames }.union(arriving)
         let gone = Set(paths.filter {
             if ScreenShots.isShotPath($0) { return ScreenShots.isGone($0) }
-            return !names.contains(($0 as NSString).lastPathComponent) && Darwin.access($0, F_OK) != 0   // may be back already
+            return !names.contains(Self.lastComponent($0)) && Darwin.access($0, F_OK) != 0   // may be back already
         })
         guard !gone.isEmpty else { return 0 }
         let (files, folders) = classifyVanished(gone, known: { self.store.storedFiles(paths: $0) }, roots: roots)
@@ -3901,6 +4000,23 @@ public final class Indexer: @unchecked Sendable {
     /// removed. False is the common watcher batch that names files already current.
     @discardableResult
     public func update(paths: [String], settings: IndexSettings, force: Bool = false, roots: [String] = []) -> Bool {
+        updateOutcome(paths: paths, settings: settings, force: force, roots: roots).changed
+    }
+
+    /// What one watcher batch did. `settledGone`: the paths it found gone and left nothing to do
+    /// for, whether it finished or was cancelled - no rows of their own and none beneath them,
+    /// beneath a gone folder (which takes them), or under a root that is not there. A cancelled
+    /// batch is queued again without them (AppModel.drainPendingFSChanges): queued again, every
+    /// one of them was classified again by every retry, and the 2.5M a browser cache left behind
+    /// kept each retry from reaching a single file (index.md, "The watcher batch that never
+    /// finished"). A gone path whose rows a cancel kept - the other half of a rename may still
+    /// need them - is not settled.
+    public struct UpdateOutcome: Sendable {
+        public var changed: Bool
+        public var settledGone: Set<String>
+    }
+
+    public func updateOutcome(paths: [String], settings: IndexSettings, force: Bool = false, roots: [String] = []) -> UpdateOutcome {
         arrivalLock.withLock { updateResolvingPaths = true }
         if let hang = crawlHangForTest { Thread.sleep(forTimeInterval: hang) }   // a volume that does not answer (PerfScript)
         beginChunkReuse(settings)
@@ -3990,7 +4106,9 @@ public final class Indexer: @unchecked Sendable {
         // copy was embedded: media carries no chunk key, so nothing downstream merged them.
         var seenPaths = Set<String>()
         files = files.filter { seenPaths.insert($0.path).inserted }
-        var lookup = seenPaths; lookup.formUnion(deletedTop)
+        // The gone paths' topmost only: one under a gone folder leaves with the folder (classifyVanished).
+        let goneTop = Self.vanishedTopmost(deletedTop, roots: roots)
+        var lookup = seenPaths; lookup.formUnion(goneTop)
         let known = store.storedFiles(paths: lookup)
         // A shot the index holds is the version it holds (ScreenShots.file).
         if !shots.isEmpty {
@@ -4001,8 +4119,8 @@ public final class Indexer: @unchecked Sendable {
         }
         // (The crawl above has been adding to it; `update`s do not overlap, so nothing else has.)
         arrivalLock.withLock {
-            for f in files { arrivalNames.insert((f.path as NSString).lastPathComponent) }
-            for p in paths where !deletedTop.contains(p) { arrivalNames.insert((p as NSString).lastPathComponent) }
+            for f in files { arrivalNames.insert(Self.lastComponent(f.path)) }
+            for p in paths where !deletedTop.contains(p) { arrivalNames.insert(Self.lastComponent(p)) }
         }
         defer { arrivalLock.withLock { arrivalNames.removeAll() } }
 
@@ -4043,7 +4161,7 @@ public final class Indexer: @unchecked Sendable {
         // back (reproduced: rename the parent of a 3-file root, 3 rows -> 0, rename back, all 3
         // re-embedded). The full pass already keeps a missing root's rows (blindRoots); a watcher
         // event must not be the one place that decides otherwise.
-        let (vanishedFiles, vanishedPrefixes) = classifyVanished(deletedTop, known: { _ in known }, roots: roots)
+        let (vanishedFiles, vanishedPrefixes) = classifyTopmost(goneTop, known: known, roots: roots)
         // Resolve which files actually need (re)embedding - stat-level checks only, no decode.
         var work: [CrawledFile] = []
         for crawled in files {
@@ -4302,7 +4420,12 @@ public final class Indexer: @unchecked Sendable {
         embedder.indexingIdle()
         drainScreenText()
         embedder.indexingIdle()   // arm the debounced GPU buffer-cache trim
-        return !work.isEmpty || !toDelete.isEmpty || (finished && !vanishedPrefixes.isEmpty)
+        // Settled: every gone path seen, less what a cancel kept. What lies under a kept folder
+        // leaves with it, as it would have here.
+        var settled = deletedTop
+        if !finished { settled.subtract(vanishedFiles); settled.subtract(vanishedPrefixes) }
+        return UpdateOutcome(changed: !work.isEmpty || !toDelete.isEmpty || (finished && !vanishedPrefixes.isEmpty),
+                             settledGone: settled)
     }
 
     // MARK: - Pipeline

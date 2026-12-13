@@ -9641,11 +9641,14 @@ final class AppModel {
         updateRunID &+= 1
         let runID = updateRunID
         Task.detached(priority: .utility) {
-            let changed = indexer.update(paths: drained, settings: settings, roots: rootPaths)
+            let outcome = indexer.updateOutcome(paths: drained, settings: settings, roots: rootPaths)
+            let changed = outcome.changed, settled = outcome.settledGone
             let cancelled = indexer.isCancelled
             await MainActor.run {
                 guard runID == self.updateRunID else {   // let go by a switch: abandonStuckUpdateRun
-                    self.pendingFSPaths.formUnion(drained.filter { self.rootKey(for: $0) != nil || Darwin.access($0, F_OK) != 0 })
+                    self.pendingFSPaths.formUnion(drained.filter {
+                        !settled.contains($0) && (self.rootKey(for: $0) != nil || Darwin.access($0, F_OK) != 0)
+                    })
                     self.fsEventsWaitingSince = self.fsEventsWaitingSince ?? waitedSince
                     if let store = self.store { self.drainDeferredAfterPass(store) }
                     return
@@ -9655,8 +9658,13 @@ final class AppModel {
                 // Paths no longer under a root are dropped, so a removed folder is not re-indexed.
                 if cancelled {
                     // A path that is gone is kept even outside every root: its only work is deleting
-                    // rows, which is what a moved folder's old path is waiting for.
-                    self.pendingFSPaths.formUnion(drained.filter { self.rootKey(for: $0) != nil || Darwin.access($0, F_OK) != 0 })
+                    // rows, which is what a moved folder's old path is waiting for. Not one the batch
+                    // settled (Indexer.UpdateOutcome): put back, every gone path was classified again
+                    // by every retry, and a batch with millions of them was cancelled before it
+                    // reached a file, for nine days (index.md, "The watcher batch that never finished").
+                    self.pendingFSPaths.formUnion(drained.filter {
+                        !settled.contains($0) && (self.rootKey(for: $0) != nil || Darwin.access($0, F_OK) != 0)
+                    })
                     // Still waiting since they first arrived. Re-queued with no date, they were
                     // invisible to the events wait limit and sat behind the whole next pass.
                     self.fsEventsWaitingSince = min(self.fsEventsWaitingSince ?? waitedSince, waitedSince)

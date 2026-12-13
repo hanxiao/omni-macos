@@ -4710,3 +4710,137 @@ ALSO FOUND: Tools/ane/powerlog reads only the GPU on Darwin 27.2 (CPU, Neural En
 through a 28 s run that kept a core busy), so energy was not measured here. The Neural Engine's
 compiled cache follows the client binary as well as the path: every rebuilt omni-verify compiled
 all of Nano again (615 s), while the app's relaunches loaded in seconds.
+
+## FlashRetrieve's block bounds, measured on our vectors and not done (2026-12-10)
+
+From a look at FlashRetrieve (arXiv 2612.04332; retrieval.blog/flash-retr): exact top-k over SPARSE
+vectors (BM25, SPLADE) on a datacenter GPU. Per 64-document block an upper bound, blocks scored
+highest bound first, the rest skipped once no bound beats the k-th best score: 56 us on 134M passages.
+
+- NOTHING SPARSE TO TAKE IT TO. Ranking is dense. SPLADE is a model we do not ship. A lexical index
+  over chunk text was measured and not built (LexicalIndex: chunk text is not stored, 0.75 GB against
+  2.41 MB for names). The two lexical channels there are (names, identifiers) are FTS5 sidecars at
+  ~1 ms a lookup, a scale where a GPU engine has nothing to win.
+- THE BOUNDS DO NOT CARRY OVER TO DENSE VECTORS. `Tools/eval/blockbound.py` on the bench index's
+  own rows (Nano, 768 dims): ten slices of 99,968 rows spread over its 9,984,194 (storage order kept
+  within a slice), 200 other rows of it as queries. A row as the query is find-similar, the
+  optimistic case: its k-th best is 0.84-0.87 (median), a bar a typed query does not set, so a
+  typed query skips less. Rows that must still be scored, median (p90) over queries:
+
+      bound                                                        k = 10         k = 120
+      box (each dimension's max/min), 64 rows in storage order      84.8% (91.2)   85.2% (91.2)
+      box, 64-row blocks of rows sorted by k-means (4,096)           61.5% (68.9)   63.5% (72.3)
+      ball (q.mu + |q| r) per k-means cluster, 4,096 (~207 rows)     61.2% (74.9)   65.0% (78.7)
+      ball, 16,384 clusters (~49 rows)                               43.5% (63.0)   48.4% (66.9)
+
+  A 768-dimensional unit vector spreads over every dimension, so a block's max and min leave its
+  bound above most k-th bests (median bound 1.48 in storage order). And the bytes lose to the
+  one-bit scan, which reads 96 B a row: a box bound alone is 48 B a row of metadata, and scoring
+  even 43.5% of the rows in bf16 is 668 B a row, 7x the scan. Clustering also means a row order other
+  than slots: a migration. One contiguous slice of 1M rows read 33.5% instead, 46% of it a single
+  cluster of 461,671 near-identical rows: a slice is not the index.
+- WHERE A SEARCH'S TIME GOES ANYWAY: the one-bit scan is 1.0 ms of ~5 at 946k rows on the CPU
+  ("Search on the CPU, faster"), and coarse 15 ms of 30 (repeated) or 67 (new) at 9.5M rows; a
+  served search is ~9 ms, 31-38 with passages, and serving runs at 480-550 searches/s.
+
+## PhaseGate, read against our numbers and not done (2026-12-11)
+
+A poster at the NeurIPS 2026 Workshop on On-Device Intelligence (KAIST): on unified memory a CPU
+retrieval queue (FAISS HNSW, 100K x 384) beside an MLX-LM decoder (Qwen2.5-1.5B 4-bit) raised the
+decoder's p95 time per output token 60-61% with four workers, its prefill 5.7-6.9%. PhaseGate admits
+four retrieval calls during prefill and one during decode: 2.0x retrieval throughput on a base M4
+Mini within a 25% decode budget (M2 1.8x, M2 Pro 2.5x).
+
+- ITS PRECONDITIONS ARE NOT OURS. It needs a decode phase in the same scheduler and a backlogged
+  retrieval queue that can wait for prefill. Embedding is prefill only. Our one decoder, OCR, already
+  has the arbitration: an OCR run stands indexing down, a search goes between its steps
+  (`GPUInteractive`: a search during OCR p50 18.1 ms against 17.8 idle, OCR 505 -> 495 tok/s; ocr.md),
+  and its decode step is not bandwidth-bound here (177 of ~800 GB/s; ocr.md). Our searches are
+  interactive, 5-38 ms each: holding one for a prefill window is latency the user waits through.
+- AN AGENT'S LLM IN ANOTHER PROCESS shows us no phase, and a tool call does not overlap the decode
+  that asked for it: the model waits for the answer.
+- WHAT IT DOES RAISE, NOT MEASURED: Omni's indexing beside a local LLM's decode. Neural Engine mode
+  cost a compute-bound GPU app 0.7% (gpuhog, "The Neural Engine, measured again from scratch"), but decode is the
+  bandwidth-bound case this poster shows is sensitive, and on a base Mac (~120 GB/s against ~800
+  here). Needs a small Mac: an MLX-LM decode's tokens/s alone, beside indexing on the GPU, beside
+  indexing on the Neural Engine.
+
+## The memory a collection kept, and the watcher batch that never finished (2026-12-12)
+
+Han's Omni at 10.7 GB and growing, no changed file indexed for nine days. Nothing was lost to a
+leak; four things fed each other. Read off the live process (`heap`, `vmmap`), never touched:
+
+| what | size | in use |
+|---|---|---|
+| the row table (`[Row]`, 24 B a row) | 7.39 GB | 8.77M rows in room for 308M |
+| `fileID`, `occSlot`, `kindCode` | 2.8 GB | the same |
+| `deadRows` (2^28 buckets) | 1.1 GB | once over 100M dead rows |
+| ~2.5M path strings and loop temporaries | ~0.6 GB, growing | the stuck watcher batch |
+
+- THE TABLES KEPT THEIR PEAK. A collection dropped the dead rows with `removeLast` and
+  `removeAll(keepingCapacity: true)`, both of which keep the buffer. After the compaction and the
+  tail reclaim's in-place pass, `fitRowTablesLocked` copies a table into a fresh array once its
+  capacity passes twice its count plus 4,096 (which geometric growth alone never leaves, so an
+  ordinary collection copies nothing) and lets the dead set go; the collection ahead of a stamp
+  (below) builds its tables at their size. CollectionMemoryTests: the slack per table and the dead
+  set after each kind of collection, failing with the fit taken out. `residentSearchMemory()`
+  reports the dead set (`dead-set`).
+- COLLECTED UNDER COVERAGE, OFF THE QUEUE, WITH NOBODY IDLE. Under coverage the only collection
+  was the tail reclaim's before its cut, which waits 30 s with no write and a minute with no
+  search: never, on a Mac with agents and logs. And the row sidecar carries tombstones (record byte
+  49), so each open loaded them again: the bench index, settled, opens with 3,770,396 of 13.5M rows
+  dead and kept them all session. First written as an in-place pass inside the stamp's hold; on a
+  settled bench clone (`mutbench --crud delpaths 150000 1000`, OMNI_SEARCH_TIMING=1, old and new
+  interleaved twice) it held the queue 352-447 ms, the same at 0.53M dead as at 3.77M (one pass
+  over every row, the copies, the file windows), and the worst search went 256/285 -> 495/461 ms.
+  Not shipped. Now `collectTombstonesAhead`, at the head of a stamp under its write gate (beside
+  flushVectorsAhead): a copy-on-write snapshot of the four tables, then off the queue the live rows
+  copied run by run, the file windows, the folded prefix's occurrence count and the CSR, and a hold
+  that only swaps them in. The swap is refused when anything changed meanwhile: while the snapshot
+  holds a table, any write to it moves it to a new buffer, so the same buffer is the same contents
+  (the dead set by its version, file and slot counts by value); the gate is not relied on. Same
+  runs: built in 84-103 ms off the queue, swapped in 0.0 ms, worst search 317 ms against 329/296
+  (one 996 ms search in the other new run was a snippet read behind a 1.1 s checkpoint restart, 14 s
+  in, nowhere near either collection). The first search after an open went 143 -> 80 ms: it no
+  longer rebuilds the CSR over 13.5M rows on the queue (61 ms). `MUT_DEAD_BUDGET=<n>` sets the
+  budget for a bench run. CollectionMemoryTests: a stamp collects with nobody idle and the tables
+  shrink; a table written mid-build (no gate) is not swapped in, nothing lost, the next one
+  collects. The row-window audit (OMNI_ROW_WINDOW_VERIFY=1) passes over the swapped tables.
+- WHAT FILLED THEM: RE-READS STARTED OVER. On 2026-12-02/03 the index wrote ~142M rows in 17 h, of
+  files last changed in 2025. `rereads_owed` held `.openclaw` and a backup Downloads, so every pass
+  read their long text and documents again (Rereads, past the mtime check), and only a whole pass
+  ends the rules (stampRereads). File events paused the pass every ~30 s (the event wait limit),
+  and each restart read the same files from the first. Now the Indexer keeps when it began reading
+  under the rules as they stand (`rereadCampaign`: the rules as stamped, not as readable now), and
+  a file whose rows it wrote since (`files.indexed_at`, `VectorStore.lastWritten`) is passed over.
+  Sound because a content key carries the read rules (`|x1`, the whole-file digest of a streamed
+  text): a dedup copy or a rename can only reuse rows written under them. In memory on purpose: a
+  persisted start would let rows another build wrote meanwhile (a downgrade and back) pass for
+  read. A relaunch reads the owed files once more. IndexerStateTests
+  testARestartedRepairPassesOverWhatItWroteAlready.
+- THE WATCHER BATCH THAT NEVER FINISHED. A drain that waits past the limit is cancelled, and the
+  cancelled batch went back to the queue whole, gone paths included, with what arrived meanwhile.
+  ~2.5M gone browser-cache paths (`Cache_Data`) took 2-3 min to classify (an NSString ancestor walk,
+  68-80 us a path, 46-66 on bridged strings, autoreleasing NSPathStore2 with no pool), so every
+  attempt was cancelled before it reached a file. Now:
+  - `Indexer.vanishedTopmost`: one pass over each path's UTF-8 with a rolling FNV-1a, checked at
+    each `/` against the absorbing paths' hashes and confirmed by the string set; the roots'
+    ancestry as one Set instead of a `p + "/"` per path; storedFiles a slice of 4,096 at a time;
+    `foldersWithRows` 512 folders a hold, a directory probe ahead of the rows query.
+  - `updateOutcome(...).settledGone`: what a cancelled batch did delete, and gone paths with nothing
+    left, are not queued again (AppModel's two re-queues).
+  - FSWatcher's paths native, its queue `autoreleaseFrequency: .workItem`.
+  `omni-verify gonebench <clone> <roots> [n] [bridged]` (a probe read every 10 ms beside it), 2.5M
+  gone paths on a bench clone: removeVanished 18.71 s (7.49 us a path, worst probe wait 2.3 ms),
+  update 22.38 s (8.95 us, worst 20.6 ms), against 68-80 us a path before (about 3 min). access(2)
+  alone is 2.64 us a path on that volume. WatcherBacklogTests: the cancelled batch's settled set,
+  the topmost pass against the old walk over 40 random rounds.
+- THE CHURN SOAK, OLD AND NEW BUILDS, two pairs of 20 min (Tools/agenteval/drain-soak.sh, which
+  now prints each sentinel's latency and counts the sentinels still waiting when it stops; before,
+  those were neither a latency nor a stall). No stall in any run; worst latency 205 / 139 s new,
+  208 / 235 s old; served searches at the same median once past the first passes (16-20 ms), with
+  Han's own Omni at 97-190% CPU beside them (an earlier pair's 48 against 20 ms did not repeat). No
+  collection ran in either (none logged with OMNI_SEARCH_TIMING=1). BOTH BUILDS drain late in
+  the run only every ~200 s, the bursts landing two or three at a time (5,190 and 7,791 events in
+  one update), with no pass logged then. What holds them back is not measured yet; 0.18's soak
+  had a worst latency of 61-93 s.

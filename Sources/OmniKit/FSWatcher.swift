@@ -8,7 +8,8 @@ import CoreServices
 /// Persisting `lastEventId` lets a relaunch replay changes missed while the app was closed.
 public final class FSWatcher: @unchecked Sendable {
     private var stream: FSEventStreamRef?
-    private let dispatchQueue = DispatchQueue(label: "omni.fswatch")
+    // .workItem: what a callback autoreleases goes when it returns, not when the thread idles.
+    private let dispatchQueue = DispatchQueue(label: "omni.fswatch", autoreleaseFrequency: .workItem)
     private let paths: [String]
     private let sinceWhen: FSEventStreamEventId
     /// @Sendable: it runs on the watcher's queue. Without it a closure written inside a @MainActor
@@ -99,7 +100,11 @@ private func fsEventsCallback(
 ) {
     guard let info else { return }
     let watcher = Unmanaged<FSWatcher>.fromOpaque(info).takeUnretainedValue()
-    let paths = (unsafeBitCast(eventPaths, to: NSArray.self) as? [String]) ?? []
+    // Native Strings from here on: contiguous UTF-8, which the gone-path classification reads a
+    // byte at a time (Indexer.vanishedTopmost). Bridged, each path stays an NSString underneath.
+    let paths = ((unsafeBitCast(eventPaths, to: NSArray.self) as? [String]) ?? []).map { p -> String in
+        var s = p; s.makeContiguousUTF8(); return s
+    }
     var out = FSWatcher.Flags()
     let walk = UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped
                       | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagRootChanged)

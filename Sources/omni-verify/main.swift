@@ -5435,6 +5435,67 @@ if args.count >= 4 && args[1] == "sharebench" {
 // temp tree, indexed once, then a second pass over the same tree timed. `images`: N pictures
 // instead, copies of 64 small ones (the copies take their vectors by content, so the first pass is
 // short): the image kind has work of its own per file that the text kind does not.
+// What a watcher batch of GONE paths costs before any file is embedded: the store-only delete lane
+// (removeVanished) and the reconcile (update) over N paths that name nothing indexed - files that
+// came and went in indexed folders, as a browser cache or a build does all day - against a CLONE of
+// a real index. A probe reads the store every 10 ms throughout; its worst wait is the longest hold
+// the batch put on the queue searches use. `bridged` hands the paths over as FSEvents does
+// (NSString-backed). omni-verify gonebench <index clone> <root>[,<root>...] [n] [bridged]
+if args.count >= 4 && args[1] == "gonebench" {
+    let store = try VectorStore(dbURL: URL(fileURLWithPath: args[2]))
+    let roots = args[3].split(separator: ",").map(String.init)
+    let n = (args.count >= 5 ? Int(args[4]) : nil) ?? 1_000_000
+    let bridged = args.count >= 6 && args[5] == "bridged"
+    // Indexed folders to put the gone names in, and one real file for the probe to look up.
+    var dirs: [String] = [], probePath = ""
+    var seenDirs = Set<String>()
+    store.knownFiles().forEach { p, _ in
+        if probePath.isEmpty { probePath = p }
+        let d = (p as NSString).deletingLastPathComponent
+        if dirs.count < 5_000, seenDirs.insert(d).inserted { dirs.append(d) }
+    }
+    var native: [String] = []
+    native.reserveCapacity(n)
+    for i in 0 ..< n { native.append("\(dirs[i % dirs.count])/f_\(String(i, radix: 16))") }
+    let paths: [String] = bridged ? ((native.map { NSString(string: $0) } as NSArray) as? [String] ?? []) : native
+    print("gonebench: \(n) gone paths in \(dirs.count) indexed folders, \(bridged ? "bridged" : "native") strings")
+    let indexer = Indexer(store: store, embedder: FastEmbedder())
+    final class Probe: @unchecked Sendable {
+        var worst = 0.0, waits: [Double] = [], stop = false
+        let lock = NSLock()
+    }
+    func probed(_ label: String, _ body: () -> Void) {
+        let probe = Probe()
+        let probeDone = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            while !probe.lock.withLock({ probe.stop }) {
+                let t = Date()
+                _ = store.storedFiles(paths: [probePath])
+                let w = -t.timeIntervalSinceNow * 1000
+                probe.lock.withLock { probe.waits.append(w); probe.worst = max(probe.worst, w) }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            probeDone.signal()
+        }
+        let t = Date()
+        autoreleasepool { body() }
+        let dt = -t.timeIntervalSinceNow
+        probe.lock.withLock { probe.stop = true }
+        probeDone.wait()
+        let w = probe.waits.sorted()
+        let p99 = w.isEmpty ? 0 : w[min(w.count - 1, w.count * 99 / 100)]
+        print(String(format: "%@: %.2f s, %.2f us a path; probe reads %d, p99 %.1f ms, worst %.1f ms; footprint %.0f MB",
+                     label, dt, dt / Double(n) * 1e6, w.count, p99, probe.worst, churnFootprintMB()))
+    }
+    // The open's own work on the queue first (GONEBENCH_SETTLE seconds), so the probe's worst wait is the batch's.
+    let settle = ProcessInfo.processInfo.environment["GONEBENCH_SETTLE"].flatMap(Double.init) ?? 20
+    probed("idle \(Int(settle)) s") { Thread.sleep(forTimeInterval: settle) }
+    probed("access(2) alone") { var gone = 0; for p in paths where Darwin.access(p, F_OK) != 0 { gone += 1 }; precondition(gone == n) }
+    probed("removeVanished") { _ = indexer.removeVanished(paths, roots: roots) }
+    probed("update") { _ = indexer.update(paths: paths, settings: IndexSettings(enabledKinds: [.text]), roots: roots) }
+    exit(0)
+}
+
 if args.count >= 3 && args[1] == "passbench" {
     let engine = try await OmniEngine(modelDir: URL(fileURLWithPath: args[2]))
     let n = (args.count >= 4 ? Int(args[3]) : nil) ?? 100_000

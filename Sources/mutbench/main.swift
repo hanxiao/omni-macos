@@ -176,6 +176,10 @@ if args[2] == "--crud" {
     let n = args.count > 4 ? Int(args[4]) ?? 2000 : 2000
     let batch = args.count > 5 ? Int(args[5]) ?? 64 : 64
     let tail = Double(ProcessInfo.processInfo.environment["MUT_TAIL"] ?? "5") ?? 5
+    // MUT_DEAD_BUDGET: collect tombstones past this many, so an op that writes a few thousand rows
+    // is followed by the collection a twentieth of the index would set off (the operation, timed on
+    // the real table, not the policy that decides when).
+    if let b = ProcessInfo.processInfo.environment["MUT_DEAD_BUDGET"].flatMap(Int.init) { VectorStore.deadBudgetOverride = b }
     let tOpen = Date()
     let store = try VectorStore(dbURL: url)
     if op == "settle" {

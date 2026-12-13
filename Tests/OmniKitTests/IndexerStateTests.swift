@@ -797,6 +797,40 @@ final class IndexerStateTests: XCTestCase {
         XCTAssertEqual(store.contentKeys(paths: [root.appendingPathComponent("d0.rtf").path]).map(\.value.key), keys.map(\.value.key))
     }
 
+    /// A repair pass paused for file events and started again (the event wait limit, every half
+    /// minute under churn) read every owed file again from the first, its rows written again each
+    /// time: 142M rows in 17 h on a real index (index.md, "The memory a collection kept"). What this
+    /// process wrote since the rules began is read under them, and passed over; a new rule, or a
+    /// new process, starts over.
+    func testARestartedRepairPassesOverWhatItWroteAlready() throws {
+        let (root, db) = try folder("repair-restart")
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let docs = (0 ..< 4).map { root.appendingPathComponent("d\($0).rtf") }
+        for (i, u) in docs.enumerated() { try document(u, tag: "d\(i)", paragraphs: 20) }
+        let fake = Fake()
+        let settings = IndexSettings(enabledKinds: [.text])
+        Indexer.stampRereads(store: store, settings: settings, progress: pass(Indexer(store: store, embedder: fake), [root]), notWalked: [])
+        store.metaSet(Indexer.documentsReadMetaKey, "")   // a repair owed, as a new build's would be
+        let indexer = Indexer(store: store, embedder: fake)
+        XCTAssertEqual(pass(indexer, [root]).unchanged, 0, "the repair read nothing: the probe")
+        let written = store.fileStatus(paths: docs.map(\.path)).mapValues(\.indexedAt)
+        XCTAssertEqual(written.count, 4)
+
+        // Not stamped: paused and started again, twice.
+        for _ in 0 ..< 2 {
+            XCTAssertEqual(pass(indexer, [root]).unchanged, 4, "the restarted pass read its repairs again")
+            XCTAssertEqual(store.fileStatus(paths: docs.map(\.path)).mapValues(\.indexedAt), written, "rows written again")
+        }
+
+        // A rule that changes is a new campaign: everything it covers is read again, once.
+        store.metaSet(Indexer.rereadsOwedMetaKey, "[\"\(root.path)\"]")
+        XCTAssertEqual(pass(indexer, [root]).unchanged, 0, "a new rule read nothing")
+        XCTAssertEqual(pass(indexer, [root]).unchanged, 4)
+        // So is a new process.
+        XCTAssertEqual(pass(Indexer(store: store, embedder: fake), [root]).unchanged, 0)
+    }
+
     /// Problem 10: a pass that left a folder out does not lose its files' repair. Not with a folder it
     /// could not read, and not with a paused root; and it does not read everything else again.
     func testAStampDoesNotCoverWhatThePassDidNotRead() throws {
