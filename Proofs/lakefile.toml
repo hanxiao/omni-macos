@@ -1,0 +1,5 @@
+name = "omniproofs"
+defaultTargets = ["Omni"]
+
+[[lean_lib]]
+name = "Omni"

@@ -42,3 +42,6 @@ PAPERBENCH-PLAN.md
 build/ane*/
 Tools/video/work/
 Tools/ane/powerlog
+
+# Lean build products (Proofs/)
+Proofs/.lake/
