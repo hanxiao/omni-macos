@@ -89,8 +89,14 @@ public struct SlotAllocator: Sendable {
     }
 
     /// Give a slot back. It becomes allocatable at the next `commit()`, never before.
+    ///
+    /// GIVING BACK WHAT IS ALREADY FREE CHANGES NOTHING. Quarantined all the same, a free slot could
+    /// be handed out by `allocate` before the commit and then freed by the commit, and handed out
+    /// again: two contents on one position (Proofs/Omni/SlotAllocator.lean,
+    /// `released_free_slot_allocated_twice`). No caller is known to give back a free slot; the
+    /// table and this list have disagreed before, and this is the one place that can refuse.
     public mutating func release(_ id: Int) {
-        guard id >= 0, id < highWater else { return }
+        guard id >= 0, id < highWater, !free.contains(id) else { return }
         quarantine.insert(id)
     }
 

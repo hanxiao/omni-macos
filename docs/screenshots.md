@@ -690,8 +690,9 @@ path, so an agent that opened it with its own reader got "file not found", and t
 of spaces. Han, 2026-11-13: a link, dense, no punctuation.
 
 - THE LINK. `omni://screenshots/20261112200123`: the shot's second in UTC as fourteen digits
-  (local time repeats in the hour the clocks go back), and `/<display>` only when another
-  indexed shot shares that second (`ScreenHistory.link(of:)`). One display takes at most one shot
+  (local time repeats in the hour the clocks go back), and `/<display>` when another display
+  has a shot of that second, indexed or not (`ScreenHistory.link(of:)`; counted among the indexed ones
+  only, a link given out stopped resolving when the other display's shot was indexed later). One display takes at most one shot
   in 5 s (`ScreenCadence.interval`), so the second and the display name one shot; a link with no
   display that two shots share reads to neither. The row's `taken` stays in local time with its
   offset, and the app and window in its `screenshot` object. The index is unchanged: its rows keep

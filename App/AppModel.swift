@@ -1189,7 +1189,7 @@ final class AppModel {
     func enterFolder(_ url: URL?) {
         linkedScope = nil
         showsClipboardOff = false
-        showsScreenshotsOff = false
+        if showsScreenshotsOff { showsScreenshotsOff = false }
         selectFolderForVisualization(nil)        // browsing takes the empty-result region
         browsedPhotoSource = nil                 // one browser at a time
         setFilterRecentsQuietly(false)           // the assignment below rewrites the box once
@@ -1223,7 +1223,7 @@ final class AppModel {
     func enterPhotoSource(_ source: PhotoLibrary.Source) {
         linkedScope = nil
         showsClipboardOff = false
-        showsScreenshotsOff = false
+        if showsScreenshotsOff { showsScreenshotsOff = false }
         selectFolderForVisualization(nil)
         setFilterRecentsQuietly(false)
         filterFolder = nil                 // the browsers share one region; the last click wins
@@ -1266,7 +1266,7 @@ final class AppModel {
     func enterRecents() {
         linkedScope = nil
         showsClipboardOff = false
-        showsScreenshotsOff = false
+        if showsScreenshotsOff { showsScreenshotsOff = false }
         selectFolderForVisualization(nil)
         browsedPhotoSource = nil
         suppressFilterEffects = true
@@ -1479,6 +1479,11 @@ final class AppModel {
         return support.appendingPathComponent("Omni/" + name, isDirectory: true)
     }
 
+    /// The pictures written for a drag out of the timeline. An isolated run's are its own: they are
+    /// removed with their shots, and the temporary folder is the user's Omni's too.
+    nonisolated static let shotDragDirectory = isolatedByLaunchArgument ? ownFolder("omni-shots")
+        : FileManager.default.temporaryDirectory.appendingPathComponent("omni-shots", isDirectory: true)
+
     /// Every shot, as video. Omni's own data: never crawled.
     nonisolated static let screenHistoryDirectory = ownFolder("Screen History")
     /// One for the process: the recorder writes it, the indexer, the timeline and the served
@@ -1631,7 +1636,7 @@ final class AppModel {
         } else {
             screenRecorder?.stop()
             screenRecorder = nil
-            screenshotsAccess = nil
+            if screenshotsAccess != nil { screenshotsAccess = nil }
             if screenshotsFailure != nil { screenshotsFailure = nil }
         }
     }
@@ -1730,7 +1735,9 @@ final class AppModel {
         guard days > 0 else { return }
         let store = self.store
         Task.detached(priority: .utility) {
-            guard let paths = history.prune(olderThan: Date().timeIntervalSince1970 - Double(days) * 86_400) else { return }
+            let cutoff = Date().timeIntervalSince1970 - Double(days) * 86_400
+            ShotDragFile.forget([(0, cutoff)])
+            guard let paths = history.prune(olderThan: cutoff) else { return }
             // The rows by path through the sliced delete, as a deleted span's go.
             if !paths.isEmpty { store?.deletePaths(Set(paths)) }
             omniPerfLog("shot-prune paths=\(paths.count)")
@@ -1752,9 +1759,10 @@ final class AppModel {
     func clearScreenshots() {
         let dir = Self.screenshotsDirectory, history = Self.screenHistory
         let store = self.store
-        screenshotsHasShots = false
+        if screenshotsHasShots { screenshotsHasShots = false }
         Task.detached(priority: .userInitiated) {
             history.clear()
+            ShotDragFile.forgetAll()
             store?.deleteUnderFolder(dir.path)
             await MainActor.run {
                 self.screenshotsRevision += 1
@@ -1793,7 +1801,9 @@ final class AppModel {
             alert.addButton(withTitle: "Delete")
             alert.addButton(withTitle: "Cancel")
             alert.buttons.first?.hasDestructiveAction = true
-            guard confirmed || alert.runModal() == .alertFirstButtonReturn else { return }
+            if !confirmed {   // not inside this job: ModalPrompt
+                guard await ModalPrompt.response(alert) == .alertFirstButtonReturn else { return }
+            }
             let gone = Set(paths)
             selectedPaths.subtract(gone)
             if let s = selection, gone.contains(s) { selection = selectedPaths.first }
@@ -1806,11 +1816,11 @@ final class AppModel {
         let history = Self.screenHistory, store = self.store
         Task.detached(priority: .userInitiated) {
             let t0 = Date()
-            var deleted = (shots: 0, paths: [String](), lost: 0)
-            for span in spans {
-                let d = history.delete(from: span.from, to: span.to, display: span.display)
-                deleted = (deleted.shots + d.shots, deleted.paths + d.paths, deleted.lost + d.lost)
-            }
+            // ALL THE SPANS IN ONE DELETE: a segment is written again once, however many of the
+            // selected shots are in it. One at a time, forty results of one hour wrote that hour's
+            // segment again forty times (ScreenHistory.delete(_:)).
+            let deleted = history.delete(spans.map { ScreenHistory.Span(from: $0.from, to: $0.to, display: $0.display) })
+            ShotDragFile.forget(spans.map { ($0.from, $0.to) })
             let t1 = Date()
             if !deleted.paths.isEmpty { store?.deletePaths(Set(deleted.paths)) }
             omniPerfLog(String(format: "shot-delete shots=%d paths=%d lost=%d history_ms=%.0f rows_ms=%.0f", deleted.shots,
@@ -2484,6 +2494,18 @@ final class AppModel {
     fileprivate var photoChangeDebounce: DispatchWorkItem?
 
     func isFolderPaused(_ url: URL) -> Bool { isFolderPaused(path: url.path) }
+    /// A file path inside a folder whose indexing is paused. A PAUSE IS A SOURCE'S: a pass leaves
+    /// out the paused folders among its roots and tests no path under them, so a folder that was
+    /// paused and then covered by one added above it is indexed as part of that one (its sidebar
+    /// row says so). Its key stays in `pausedRoots`, for when it is a source again, and asked by
+    /// prefix alone it dropped every file event inside the folder: a save there was not indexed
+    /// until the next full pass.
+    private func isUnderPausedFolder(_ p: String) -> Bool {
+        guard !pausedRoots.isEmpty else { return false }
+        return pausedRoots.contains { key in
+            (p == key || p.hasPrefix(key + "/")) && roots.contains { $0.path == key }
+        }
+    }
     /// By root KEY - a folder path, or a `photos://` source key. Pausing means the same for both:
     /// indexing skips it, its already-indexed rows stay searchable.
     func isFolderPaused(path: String) -> Bool { pausedRoots.contains(path) }
@@ -2564,6 +2586,20 @@ final class AppModel {
             return photoSources.contains { $0.key == key } ? key : nil
         }
         return crawlRoots.first { path == $0.path || path.hasPrefix($0.path + "/") }?.path
+    }
+
+    /// `rootKey(for:)` FOR A BATCH: the folders spelled once, not once a path. Asked a path at a
+    /// time, the list of folders is built and each folder's path made again for every path:
+    /// 200,000 queued paths against five folders held the main thread 783 ms at the start of
+    /// their batch (the filter, then the folders touched), and 12 ms asked this way.
+    private func rootKeyLookup() -> (String) -> String? {
+        let paths = crawlRoots.map(\.path), prefixes = paths.map { $0 + "/" }
+        let sources = Set(photoSources.map(\.key))
+        return { path in
+            if let key = PhotoLibrary.sourceKey(ofPath: path) { return sources.contains(key) ? key : nil }
+            for i in paths.indices where path == paths[i] || path.hasPrefix(prefixes[i]) { return paths[i] }
+            return nil
+        }
     }
 
     // Search filters + presentation. NOT persisted across launches: a filter is a refinement of a live
@@ -3725,7 +3761,7 @@ final class AppModel {
     /// 34 results in another, against the 25 it was saved with).
     private func restoreRecordedFilters(_ item: HistoryItem) {
         showsClipboardOff = false
-        showsScreenshotsOff = false
+        if showsScreenshotsOff { showsScreenshotsOff = false }
         browsedPhotoSource = nil
         selectFolderForVisualization(nil)
         suppressFilterEffects = true
@@ -3778,6 +3814,15 @@ final class AppModel {
         guard !ids.isEmpty else { return }
         searchHistory.removeAll { texts.contains($0.displayText) && ids.contains($0.id) }
         persistHistory()
+    }
+
+    /// A whole day's folder (or a month's), FOUND NOW BY ITS DAY. The row is drawn with the range
+    /// its searches had in the list then, and its menu stays up while searches are still
+    /// recorded (an agent's, served): one more at the front and that range named the last search
+    /// of the day after and left this day's oldest behind.
+    func removeHistory(day: Date, month: Bool) {
+        guard let folder = historyDays.first(where: { $0.day == day && $0.month == month }) else { return }
+        removeHistory(historyItems(in: folder.range))
     }
 
     /// Where `item` is now: found by what identifies it, without building every row's `id`.
@@ -7524,19 +7569,37 @@ final class AppModel {
         }
         saveRoots()
         restartWatcher()
+        // A FOLDER FOLLOWED HERE AND REMOVED BEFORE ITS MOVE WAS SETTLED ENDS THE MOVE. Its batch
+        // may still be waiting (behind a pass, the user's Pause, an OCR run), and the batch takes a
+        // move's new path whatever folder it is in (drainPendingFSChanges: a paused folder's move
+        // has to go through). Left queued, it indexed the folder at the path it had just been
+        // removed from, under no source: searchable until the next launch swept it. The rows at
+        // the old path are a removed folder's now and go with this one's, unless a source holds
+        // that path again.
+        let ended = folderMoves.filter { $0.new == url.path }
+        folderMoves.removeAll { $0.new == url.path }
+        let endedKeys = ended.map(\.owedKey)
+        let gone = [url.path] + ended.map(\.old).filter { old in !roots.contains { RootScope.covers($0.path, old) } }
         guard let store else { return }
         if indexState == .indexing || !activeRoots.isEmpty || fsReconcileInFlight {
             // A pass is mid-flight with the old root set (full, catch-up, OR fs-reconcile - all
             // re-insert vectors); deleting now just races its re-insertion. Defer the delete and
             // cancel - the pass's completion drops the vectors once it has stopped, then resumes.
-            pendingRootRemovals.insert(url.path)
-            // Owed in the index from now, in case the app quits before the pass winds down.
-            Task.detached(priority: .utility) { store.oweRemoval([url.path]) }
+            pendingRootRemovals.formUnion(gone)
+            // Owed in the index from now, in case the app quits before the pass winds down. The
+            // move's own key after it: between the two, a quit finds both and ends the move again.
+            Task.detached(priority: .utility) {
+                store.oweRemoval(gone)
+                if !endedKeys.isEmpty { store.settleRemoval(endedKeys) }
+            }
             indexer?.cancel()
         } else {
             // Drop that folder's vectors so removed folders stop appearing in results, then
             // reclaim the disk space those rows held (SQLite keeps freed pages until VACUUM).
-            dropFolders([url.path], store: store, oweFirst: true) { self.requeuePromoted(promoted) }
+            dropFolders(gone, store: store, oweFirst: true) {
+                self.requeuePromoted(promoted)
+                if !endedKeys.isEmpty { Task.detached(priority: .utility) { store.settleRemoval(endedKeys) } }
+            }
         }
     }
 
@@ -7792,7 +7855,13 @@ final class AppModel {
     private func finishOwedRemovals(_ store: VectorStore) {
         let keep = roots.map(\.path), photos = Set(photoSources.map(\.key))
         let carried = Array(owedBeforeOpen)
+        let cover = strayCover
         Task.detached(priority: .utility) {
+            await owed()
+            // After what was owed: a removal cut short is a delete under way, not a stray.
+            if let cover, Self.sweepStrays(store, covered: cover) { await self.afterBulkDelete(store) }
+        }
+        @Sendable func owed() async {
             if !carried.isEmpty {
                 store.oweRemoval(carried)
                 await MainActor.run {
@@ -7800,8 +7869,25 @@ final class AppModel {
                     OmniPrefs.set(Array(self.owedBeforeOpen), forKey: Self.owedBeforeOpenKey)
                 }
             }
-            let all = store.owedRemovals
+            var all = store.owedRemovals
             guard !all.isEmpty else { return }
+            // A MOVE TO A FOLDER THAT IS NO SOURCE ANY MORE (removed before the move's batch ran,
+            // and the app quit before the removal had settled it: removeRoot) is not replayed: its
+            // batch would index the folder where it was removed. Its old rows are a removed
+            // folder's, and go below as one.
+            var endedKeys: [String] = [], endedOld: [String] = []
+            for key in all {
+                guard case .moved(let old, let new) = OwedDelete(key: key),
+                      !keep.contains(where: { RootScope.covers($0, new) }), !keep.contains(where: { RootScope.covers($0, old) })
+                else { continue }
+                endedKeys.append(key); endedOld.append(old)
+            }
+            if !endedKeys.isEmpty {
+                omniPerfLog("owed at open: \(endedKeys.count) move(s) to a folder no longer a source, old rows removed")
+                store.oweRemoval(endedOld)
+                store.settleRemoval(endedKeys)
+                all = store.owedRemovals
+            }
             let others = all.map(OwedDelete.init(key:)).filter { if case .folder = $0 { return false } else { return true } }
             if !others.isEmpty { await MainActor.run { self.resumeOwedDeletes(others, store: store) } }
             let owed = all.filter { if case .folder = OwedDelete(key: $0) { return true } else { return false } }
@@ -7815,6 +7901,46 @@ final class AppModel {
             await self.afterBulkDelete(store)
             store.compact()
         }
+    }
+
+    /// Every folder whose rows are the index's own, in every spelling a stored path can carry: the
+    /// user's folders (the paused and the unmounted with them), the clipboard history and the
+    /// screenshots whether or not they are in use, and both ends of a move still in flight, whose
+    /// old rows the new path is waiting to reuse. nil with no folders at all: a list that could not
+    /// be read is no reason to empty the index (VectorStore.strays).
+    private var strayCover: [String]? {
+        guard !roots.isEmpty else { return nil }
+        func real(_ p: String) -> String { realpath(p, nil).map { r in defer { free(r) }; return String(cString: r) } ?? p }
+        var all = watcherRootPaths
+        for own in [Self.clipboardDirectory.path, Self.screenshotsDirectory.path] { all += [own, real(own)] }
+        all += (addedFolders + pendingCatchUpRoots).flatMap { [$0.path, real($0.path)] }
+        all += folderMoves.flatMap { [$0.old, $0.new] }
+        all += pausedRoots
+        return Array(Set(all))
+    }
+
+    /// ROWS OUTSIDE EVERY SOURCE LEAVE AT OPEN (issue #34, StrayScan). A symlink inside a folder was
+    /// walked at its target, and the target's files indexed under their own paths: under no source,
+    /// so no pass ever looked at them again and no sidebar row could remove them, and they were
+    /// searched and served for good. The watcher no longer does that; this is for the indexes it
+    /// did it to, and for whatever else leaves a row outside the folders. The whole look on 2.7M
+    /// files: 0.16 ms at the median, 34 ms the first time after a cold open (`mutbench --crud
+    /// strays`). What a removal or a move still owes is left to them.
+    nonisolated static func sweepStrays(_ store: VectorStore, covered: [String]) -> Bool {
+        let owed = store.owedRemovals.flatMap { key -> [String] in
+            switch OwedDelete(key: key) {
+            case .folder(let folder): [folder]
+            case .moved(let old, let new): [old, new]
+            case .prune, .kind: []
+            }
+        }
+        let strays = store.strays(outside: covered + owed)
+        guard !strays.isEmpty else { return false }
+        omniPerfLog("rows outside every source at open: \(strays.folders.count) folder(s), \(strays.files.count) file(s)")
+        rootLog.notice("removing rows outside every source: \(strays.folders.count, privacy: .public) folder(s), \(strays.files.count, privacy: .public) file(s)")
+        for folder in strays.folders { store.deleteUnderFolder(folder) }
+        if !strays.files.isEmpty { store.deletePaths(Set(strays.files)) }
+        return true
     }
 
     /// The rest of what was owed at open, each as it would have gone on: a move's batch, after the
@@ -8771,7 +8897,7 @@ final class AppModel {
         }
         // Drop changes inside paused folders - pausing means "stop indexing this folder".
         func wanted(_ p: String) -> Bool {
-            !pausedRoots.contains(where: { p == $0 || p.hasPrefix($0 + "/") })
+            !isUnderPausedFolder(p)
         }
         // NOT HELD BACK. A rename's two halves arrive in one watcher callback, and a reconcile embeds
         // before it deletes, so the new path finds the old rows. Measured with 60 images landing
@@ -8820,7 +8946,10 @@ final class AppModel {
             return powerHold.reason.prefix(1).lowercased() + powerHold.reason.dropFirst()
         }
         if isPaperRunning { return "the benchmark is running" }
-        if indexObsolete { return "the index is waiting to be rebuilt for the current model" }
+        // The weights' space too (decided at bootstrap, until the pass that rewrites the index
+        // starts): the drain refuses under it, and unnamed here the watchdog read the queue as
+        // dropped and ran the chain again at every look, for nothing.
+        if indexObsolete || vectorSpaceDiffers { return "the index is waiting to be rebuilt for the current model" }
         if pendingCatchUpRoots.contains(where: { overlapsFolderDrop($0.path) }) { return "a removed folder is still being deleted" }
         if indexWritesBlocked { return "a maintenance step is holding indexing" }
         if indexState == .paused { return "indexing is paused in Omni" }
@@ -9259,7 +9388,10 @@ final class AppModel {
     /// stand-down that will restart indexing when it lifts (startIndexing records it for that).
     /// With neither, whatever is queued runs now: nothing may wait on a pass that is not coming.
     private func restartOrPark(_ store: VectorStore) {
-        if userPaused { indexState = .paused; return }
+        // Parked for the user's Pause, unless a pass is out: its state is its own until it ends.
+        // Written over with `.paused` (a folder's drop ending during an Update the user then
+        // paused), Resume started a second pass beside the first (RunState.lean, `ce3_two_runs`).
+        if userPaused { if indexState != .indexing { indexState = .paused }; return }
         startIndexing()
         if indexState == .indexing { return }
         if indexStandingDown { indexState = .paused; return }
@@ -9330,6 +9462,17 @@ final class AppModel {
         // queue is preserved untouched here, and the run's resumeAfterPaperRun re-enters this in
         // the same priority order.
         guard !isPaperRunning else { return }
+        // WHAT WAS PUT OFF UNTIL THE RUN STOPPED IS TAKEN UP WHEN NO RUN IS OUT, whoever calls. This
+        // is reached from every completion - a pass, a catch-up, a reconcile, a tag batch, a
+        // folder's drop - and one of them can end while another is still out: a folder removed
+        // while idle finishes its drop during the pass that a second removal is waiting on, and
+        // this took the second folder's rows out under a pass still storing them (they stayed, in
+        // a folder that is not indexed); a restart asked for was spent on a pass already running
+        // and lost. Each run that is out comes back here when it ends, its own flag cleared first,
+        // so the last one to end takes the queue. (Proofs/Omni/RunState.lean: the traces are
+        // `ce1_removal_races_pass`, `ce2_restart_lost`, `ce3b_two_runs`; with this guard and
+        // `restartOrPark`'s, `fixed_removals_wait`, `fixed_restart_kept`, `fixed_one_run`.)
+        guard !isIndexWorkInFlight else { return }
         let removed = pendingRootRemovals
         pendingRootRemovals.removeAll()
         if !removed.isEmpty {
@@ -9449,7 +9592,7 @@ final class AppModel {
     /// search results.
     private func retagAllowed(_ p: String) -> Bool {
         rootKey(for: p) != nil && !PhotoLibrary.isPhotoPath(p)
-            && !pausedRoots.contains(where: { p == $0 || p.hasPrefix($0 + "/") })
+            && !isUnderPausedFolder(p)
     }
 
     /// A tag batch could run if the pass made way for it. What a pass cannot clear by stopping (tags
@@ -9596,7 +9739,13 @@ final class AppModel {
               !pendingFSPaths.isEmpty, !fsReconcileInFlight, let indexer, let store else { return }
         // Globally paused: keep the events buffered (resume's pass completion re-drains them).
         // Running update() now would also hit the stale cancel and silently DROP the batch.
-        guard indexState != .paused else { return }
+        // NOT WHEN IT IS PARKED FOR POWER. On battery, in Low Power Mode or hot, the big work
+        // waits and "the watcher's few-file updates go on" (powerChanged). They did when the hold
+        // began with nothing running, where the state stays idle, and not when it stopped a pass,
+        // which parks `.paused`: a file saved on battery was then not indexed until the Mac was
+        // plugged in. Every other stand-down and the user's Pause are refused above, and the
+        // cancel that parked the pass is reset below.
+        guard indexState != .paused || powerHold != nil else { return }
         // A PASS STILL OWNS THE INDEXER, running or winding down from a cancel: its completion drains
         // these. An OCR run ending or a Neural Engine stand-down lifting reaches here with the pass
         // not yet back, and the reset below cleared the cancel under it: its walkers already stopped,
@@ -9612,9 +9761,14 @@ final class AppModel {
         // on the main thread.
         // A move's new path even if its folder is paused: the batch only reuses what was embedded,
         // and with the old path going through alone a paused folder lost its rows.
+        let keyOf = rootKeyLookup()
+        var touched = Set<String>()   // the folders this batch is in, for their rings
         let drained = Array(pendingFSPaths.filter { p in
-            (rootKey(for: p) != nil && !pausedRoots.contains(where: { p == $0 || p.hasPrefix($0 + "/") }))
-                || Darwin.access(p, F_OK) != 0 || folderMoves.contains { $0.new == p }
+            let key = keyOf(p)
+            guard (key != nil && !isUnderPausedFolder(p))
+                || Darwin.access(p, F_OK) != 0 || folderMoves.contains(where: { $0.new == p }) else { return false }
+            if let key { touched.insert(key) }
+            return true
         })
         pendingFSPaths.removeAll()
         reconcilingNames = arrivingNames; arrivingNames.removeAll()
@@ -9624,7 +9778,6 @@ final class AppModel {
         reconcilingPaths = Set(drained)
         let eid = pendingFSEventId; pendingFSEventId = 0
         let settings = effectiveSettings()
-        let touched = Set(drained.compactMap { rootKey(for: $0) })
         activeRoots.formUnion(touched)
         fsReconcileInFlight = true
         startRateSampler()   // show throughput during the background reconcile too, not only full passes
@@ -9650,8 +9803,9 @@ final class AppModel {
             let cancelled = indexer.isCancelled
             await MainActor.run {
                 guard runID == self.updateRunID else {   // let go by a switch: abandonStuckUpdateRun
+                    let keyOf = self.rootKeyLookup()
                     self.pendingFSPaths.formUnion(drained.filter {
-                        !settled.contains($0) && (self.rootKey(for: $0) != nil || Darwin.access($0, F_OK) != 0)
+                        !settled.contains($0) && (keyOf($0) != nil || Darwin.access($0, F_OK) != 0)
                     })
                     self.fsEventsWaitingSince = self.fsEventsWaitingSince ?? waitedSince
                     if let store = self.store { self.drainDeferredAfterPass(store) }
@@ -9666,8 +9820,9 @@ final class AppModel {
                     // settled (Indexer.UpdateOutcome): put back, every gone path was classified again
                     // by every retry, and a batch with millions of them was cancelled before it
                     // reached a file, for nine days (index.md, "The watcher batch that never finished").
+                    let keyOf = self.rootKeyLookup()
                     self.pendingFSPaths.formUnion(drained.filter {
-                        !settled.contains($0) && (self.rootKey(for: $0) != nil || Darwin.access($0, F_OK) != 0)
+                        !settled.contains($0) && (keyOf($0) != nil || Darwin.access($0, F_OK) != 0)
                     })
                     // Still waiting since they first arrived. Re-queued with no date, they were
                     // invisible to the events wait limit and sat behind the whole next pass.

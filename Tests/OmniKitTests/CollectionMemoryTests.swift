@@ -102,6 +102,38 @@ final class CollectionMemoryTests: XCTestCase {
         XCTAssertNil(store.coverageAudit())
     }
 
+    /// THE FOLDER MAP WALKS THE ROWS A SLICE AT A TIME, and a collection of tombstones between two
+    /// slices closes the rows up without a write: the walk went on over the old row numbers, past
+    /// the end of the shorter table (a trap on the store queue) or over other files' rows.
+    func testACollectionBetweenTwoSlicesOfTheFolderWalkStartsItOver() throws {
+        let files = 2_000
+        let store = try coveredStore("collect-walk", files: files, rounds: 3)
+        defer { store.close() }
+        let savedSlice = VectorStore.folderWalkSliceRows, savedBudget = VectorStore.deadBudgetOverride
+        defer {
+            VectorStore.folderWalkSliceRows = savedSlice; VectorStore.deadBudgetOverride = savedBudget
+            VectorStore.folderWalkBetweenSlicesForTest = nil
+        }
+        VectorStore.deadBudgetOverride = 1
+        VectorStore.folderWalkSliceRows = 500
+        var swapped: Bool? = nil, round = 4
+        // The store's own timer may collect first (nil): then there is nothing between the slices,
+        // and the round is written and walked again.
+        while swapped != true, round < 10 {
+            try write(store, files: files, round: round)
+            VectorStore.folderWalkBetweenSlicesForTest = { swapped = store.collectAheadForTest() }
+            let cut = store.vectorsUnderFolder("/c", cap: .max, landmarkCap: 8, streaming: true)
+            VectorStore.folderWalkBetweenSlicesForTest = nil
+            let after = store.vectorsUnderFolder("/c", cap: .max, landmarkCap: 8)
+            XCTAssertEqual(cut.paths.count, files, "round \(round)")
+            XCTAssertEqual(cut.paths, after.paths, "round \(round): the walk drew other rows")
+            round += 1
+        }
+        XCTAssertEqual(swapped, true, "the probe: no collection ever landed between two slices")
+        assertEveryFileFindsItsNewest(store, files: files, round: round - 1)
+        XCTAssertNil(store.coverageAudit())
+    }
+
     /// A table written while the collection was being built (here with no write gate, which the
     /// check must not rely on): the swap is refused, nothing is lost, and the next one collects.
     func testACollectionBuiltOverAChangedTableIsNotSwappedIn() throws {

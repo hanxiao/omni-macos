@@ -18,8 +18,9 @@ import PDFKit
 /// are kept (`WindowVectors`): a chunk another query already windowed costs dot products.
 public enum PassageWindow {
 
-    /// Character ranges tiling `text`, or `part` of it: about `width` each, back to back, the last
-    /// ending at the end.
+    /// Character ranges tiling `text`, or `part` of it: about `width` each and never more, back to
+    /// back, the last ending at the end or with only spaces after it. Every character that is not
+    /// a space is in one (proved: Proofs/Omni/Tiles.lean, `tiles_cover`, `tiles_bounds`, `tiles_end`).
     static func tiles(_ chars: [Character], width: Int, in part: Range<Int>? = nil) -> [Range<Int>] {
         let start = part?.lowerBound ?? 0, n = part?.upperBound ?? chars.count
         guard width > 0, n - start > width else { return [start ..< n] }
@@ -27,7 +28,10 @@ public enum PassageWindow {
         var out: [Range<Int>] = []
         var pos = start
         while pos < n {
-            if n - pos <= width { out.append(snapped(chars, n - width, n, slack)); break }
+            // The last window starts a width before the end, after a space when one is near, and
+            // never after `pos`: snapped forward past where the window before it was cut, it left
+            // what lay between in no window (Proofs/Omni/Tiles.lean, `current_misses`).
+            if n - pos <= width { out.append(Swift.min(snapped(chars, n - width, n, slack).lowerBound, pos) ..< n); break }
             var end = pos + width
             for k in stride(from: end, to: Swift.max(pos + 1, end - slack), by: -1) where chars[k].isWhitespace { end = k; break }
             out.append(pos ..< end)
@@ -696,9 +700,10 @@ public enum TextSlice {
             if let p = page, p > n { return .unreadable("page \(p) is past the end (\(n) page\(n == 1 ? "" : "s"))") }
             let first = min(max(1, page ?? 1), n)
             var text = "", last = first
+            var opened = HeldPDF.Opened()
             for p in first ... n {
-                let s = pdf.text(page: p, of: url)
-                if p > first, text.count + s.count > cap { break }
+                let s = pdf.text(page: p, of: url, with: &opened)
+                if p > first, text.count + s.count + 2 > cap { break }
                 text += (p > first ? "\n\n" : "") + s
                 last = p
                 if text.count >= cap { break }
@@ -713,7 +718,7 @@ public enum TextSlice {
         if FileExtractor.textExtensions.contains(ext), offset == nil,
            let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int,
            size > FileExtractor.maxTextBytes {
-            return largeTextLines(url, from: line ?? 1, cap: cap, unitCap: unitCap)
+            return largeTextLines(url, from: max(1, line ?? 1), cap: cap, unitCap: unitCap)
         }
         // A deck or a workbook by page, a slide or a sheet each, as the index reads it.
         if FileExtractor.documentExtensions.contains(ext), offset == nil {
@@ -750,7 +755,7 @@ public enum TextSlice {
             var text = "", last = first
             for p in first ... n {
                 let s = pageText(pages[p - 1])
-                if p > first, text.count + s.count > cap { break }
+                if p > first, text.count + s.count + 2 > cap { break }
                 text += (p > first ? "\n\n" : "") + s
                 last = p
                 if text.count >= cap { break }
@@ -763,6 +768,9 @@ public enum TextSlice {
         switch held(url) {
         case .text(let s): body = s
         case .scanned(let n): return .scanned(pages: n)
+        // A deck or a workbook asked for by character: `offset` counts nothing its pages show, and
+        // "Omni found no text in this file" was the answer for a file full of it (review 2026-12-14).
+        case .document: return .unreadable("a deck or a workbook is read by 'page' (a slide or a sheet; a sheet's rows by 'line'), not by 'offset'")
         default: return .unreadable("Omni found no text in this file")
         }
         let whole = body.text
@@ -841,10 +849,28 @@ public enum TextSlice {
         static let maxBytes = 2 << 20
         init(pages: Int, scan: Bool) { self.pages = pages; self.scan = scan }
 
+        /// Documents opened to read a page (a test counts them).
+        nonisolated(unsafe) static var opensForTest = 0
+
+        /// THE DOCUMENT ONE READ OPENS: at the first page it has to read, then used for the pages
+        /// after it. A document opened per page lost what the last one had worked out (fonts, the
+        /// resources pages share): the first 20 pages of a 41-page paper took 148 ms that way and
+        /// 86 ms from one document, 1.2-1.8x over six real PDFs. Let go every `pagesPerOpen`
+        /// pages, so a read through a long document of little text holds what one stretch of
+        /// pages needs and never the whole file's.
+        struct Opened { var doc: PDFDocument?; var pages = 0 }
+        static let pagesPerOpen = 32
+
         /// Page `p` (1-based) as PDFKit reads it; "" when the file can no longer be opened.
-        func text(page p: Int, of url: URL) -> String {
+        func text(page p: Int, of url: URL, with opened: inout Opened) -> String {
             if let kept = lock.withLock({ texts[p] }) { return kept }
-            let s = autoreleasepool { PDFDocument(url: url)?.page(at: p - 1)?.string ?? "" }
+            if opened.doc == nil || opened.pages >= Self.pagesPerOpen {
+                opened = Opened(doc: nil)   // the last one first: two are never held
+                opened.doc = PDFDocument(url: url)
+                Self.opensForTest += 1
+            }
+            opened.pages += 1
+            let s = autoreleasepool { opened.doc?.page(at: p - 1)?.string ?? "" }
             lock.withLock {
                 if bytes + s.utf8.count > Self.maxBytes { texts.removeAll(); bytes = 0 }
                 if texts[p] == nil { texts[p] = s; bytes += s.utf8.count }
@@ -1066,8 +1092,48 @@ public enum TextSlice {
         }
     }
 
-    /// Lines `from`... of a large text file, by newline offsets over the mapped bytes - no whole-file
-    /// String. UTF-8, repaired where a line is not (the indexer reads the same bytes the same way).
+    /// The next line break at or after `i` in UTF-8 bytes: where it starts and where the next line
+    /// does. A LINE ENDS WHERE THE INDEX ENDS ONE, at every `Character.isNewline`: a line feed, a
+    /// carriage return (with the line feed after it, one break), a vertical tab, a form feed, NEL
+    /// (C2 85) and the line and paragraph separators (E2 80 A8, E2 80 A9). Each is a character of
+    /// its own in any text, so the bytes say it without the text being decoded. Counted at line
+    /// feeds only, a hit's "Line N" in a file of old Mac line endings, or one with form feeds
+    /// between its pages, was another line here, or past the end.
+    @inline(__always) static func lineBreak(_ p: UnsafeBufferPointer<UInt8>, from i: Int) -> (at: Int, after: Int)? {
+        let n = p.count
+        guard let base = p.baseAddress else { return nil }
+        var k = i
+        while k < n {
+            // EIGHT BYTES AT A TIME WHERE NONE CAN BEGIN A BREAK. Byte by byte it was 104 ms over
+            // 100 MB, eight times the line feeds alone, and a read counts the whole file's lines. A
+            // byte's high bit is left set where it is under 0x0E, 0xC2 or 0xE2; a borrow can set one
+            // wrongly only above a byte that is right, so the lowest is the first.
+            while k + 8 <= n {
+                let v = UInt64(littleEndian: UnsafeRawPointer(base + k).loadUnaligned(as: UInt64.self))
+                let c2 = v ^ 0xC2C2_C2C2_C2C2_C2C2, e2 = v ^ 0xE2E2_E2E2_E2E2_E2E2
+                let hit = (((v &- 0x0E0E_0E0E_0E0E_0E0E) & ~v) | ((c2 &- 0x0101_0101_0101_0101) & ~c2)
+                    | ((e2 &- 0x0101_0101_0101_0101) & ~e2)) & 0x8080_8080_8080_8080
+                if hit != 0 { k += hit.trailingZeroBitCount >> 3; break }
+                k += 8
+            }
+            guard k < n else { return nil }
+            let b = p[k]
+            if b > 0x0D, b != 0xC2, b != 0xE2 { k += 1; continue }
+            switch b {
+            case 0x0A, 0x0B, 0x0C: return (k, k + 1)
+            case 0x0D: return (k, k + 1 < n && p[k + 1] == 0x0A ? k + 2 : k + 1)
+            case 0xC2: if k + 1 < n, p[k + 1] == 0x85 { return (k, k + 2) }
+            case 0xE2: if k + 2 < n, p[k + 1] == 0x80, p[k + 2] == 0xA8 || p[k + 2] == 0xA9 { return (k, k + 3) }
+            default: break
+            }
+            k += 1
+        }
+        return nil
+    }
+
+    /// Lines `from`... of a large text file, by line break offsets over the mapped bytes - no
+    /// whole-file String. UTF-8, repaired where a line is not (the indexer reads the same bytes the
+    /// same way), and the lines the index counts (`lineBreak`).
     static func largeTextLines(_ url: URL, from: Int, cap: Int, unitCap: Int? = nil) -> Outcome {
         guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return .unreadable("the file could not be read") }
         return data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Outcome in
@@ -1076,30 +1142,30 @@ public enum TextSlice {
             var lineNo = 1, i = 0
             // Find the start of line `from`.
             while lineNo < from, i < n {
-                guard let nl = memchr(p.baseAddress! + i, 0x0A, n - i) else { i = n; break }
-                i = UnsafePointer<UInt8>(nl.assumingMemoryBound(to: UInt8.self)) - p.baseAddress! + 1
+                guard let br = lineBreak(p, from: i) else { i = n; break }
+                i = br.after
                 lineNo += 1
             }
             var total = lineNo
             var j = i
-            while j < n, let nl = memchr(p.baseAddress! + j, 0x0A, n - j) {
-                j = UnsafePointer<UInt8>(nl.assumingMemoryBound(to: UInt8.self)) - p.baseAddress! + 1
+            while j < n, let br = lineBreak(p, from: j) {
+                j = br.after
                 if j < n { total += 1 }
             }
             guard lineNo == from, i < n else { return .unreadable("line \(from) is past the end (\(total) lines)") }
             // Whole lines while they fit, at least one.
             var end = i, last = from - 1
             while end < n {
-                let nl = memchr(p.baseAddress! + end, 0x0A, n - end)
-                let lineEnd = nl.map { UnsafePointer<UInt8>($0.assumingMemoryBound(to: UInt8.self)) - p.baseAddress! } ?? n
+                let br = lineBreak(p, from: end)
+                let lineEnd = br?.at ?? n
                 if last >= from, lineEnd - i > cap { break }
-                end = min(n, lineEnd + 1)
+                end = br?.after ?? n
                 last += 1
                 if end - i >= cap { break }
             }
             let most = Swift.max(cap, unitCap ?? cap)
             let text = String(decoding: UnsafeBufferPointer(rebasing: p[i ..< min(end, i + most * 4)]), as: UTF8.self)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+                .trimmingCharacters(in: .newlines)
             // One line past the cap: cut, its length not counted (that would decode all of it).
             let over = text.count > most || end - i > most * 4
             return .text(Slice(unit: "line", start: from, end: last, total: total,

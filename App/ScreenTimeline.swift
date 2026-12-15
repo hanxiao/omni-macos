@@ -398,7 +398,7 @@ final class ScreenTimelineState {
 /// most chat windows take a file that already exists. So the file is written when the button goes
 /// down on the shot, off the main thread, and a drag that starts before it is done waits for it.
 final class ShotDragFile: @unchecked Sendable {
-    private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("omni-shots", isDirectory: true)
+    private static let folder = AppModel.shotDragDirectory
     private let group = DispatchGroup()
     /// Written before the group is left, read after a wait on it.
     private var url: URL?
@@ -419,6 +419,37 @@ final class ShotDragFile: @unchecked Sendable {
         return url
     }
 
+    private static let namePrefix = "Screenshot ", nameSuffix = ".png"
+
+    /// How a file here spells its shot's second, in the Mac's time zone.
+    private static func nameFormat() -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return f
+    }
+
+    /// A SHOT THAT WAS DELETED IS NOT LEFT HERE AS A PICTURE. A shot dragged out of the timeline is
+    /// written here and stayed until the next drag a day on, whatever became of the shot: deleted,
+    /// cleared or past the days kept, it was still a PNG in the temporary folder. The files of
+    /// the shots in these spans go with them, on every display (a name says the second, not the
+    /// display, and what is taken too is written again at the next drag). BLOCKING: lists the folder.
+    nonisolated static func forget(_ spans: [(from: Double, to: Double)]) {
+        let fm = FileManager.default
+        guard !spans.isEmpty, let names = try? fm.contentsOfDirectory(atPath: folder.path), !names.isEmpty else { return }
+        let f = nameFormat()
+        for name in names where name.hasPrefix(namePrefix) && name.hasSuffix(nameSuffix) {
+            guard let second = f.date(from: String(name.dropFirst(namePrefix.count).dropLast(nameSuffix.count)))?.timeIntervalSince1970 else { continue }
+            // A name's second is the shot's, or the one after it for a shot in its last half millisecond.
+            if spans.contains(where: { second >= $0.from.rounded(.down) - 1 && second <= $0.to.rounded(.down) + 1 }) {
+                try? fm.removeItem(at: folder.appendingPathComponent(name))
+            }
+        }
+    }
+
+    /// Every shot went (Delete All).
+    nonisolated static func forgetAll() { try? FileManager.default.removeItem(at: folder) }
+
     private static func write(_ pixels: CVPixelBuffer, time: Double) -> URL? {
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -429,10 +460,7 @@ final class ShotDragFile: @unchecked Sendable {
                 try? fm.removeItem(at: file)
             }
         }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let url = folder.appendingPathComponent("Screenshot " + f.string(from: Date(timeIntervalSince1970: time)) + ".png")
+        let url = folder.appendingPathComponent(namePrefix + nameFormat().string(from: Date(timeIntervalSince1970: time)) + nameSuffix)
         guard let image = ScreenCodec.cgImage(pixels) else { return nil }
         let rep = NSBitmapImageRep(cgImage: image)
         guard let png = rep.representation(using: .png, properties: [:]), (try? png.write(to: url, options: .atomic)) != nil else { return nil }
@@ -564,6 +592,9 @@ struct ScreenTimeline: View {
                     omniPerfLog("shot-delete asked scope=\(scope.rawValue) shots=\(d?.shots ?? 0)")
                     if let d { model.deleteScreenshots(from: d.from, to: d.to, display: d.display) }
                 }
+            case "deleteask":   // the same, asked for as the toolbar does (`promptanswer` answers it)
+                guard let scope = ScreenTimelineState.DeleteScope(rawValue: parts.last ?? "") else { break }
+                ScreenshotsDelete.confirm(model, state, scope)
             default: break
             }
         }
@@ -1007,6 +1038,28 @@ private struct TimelineKeys: NSViewRepresentable {
     }
 }
 
+/// A MODAL PROMPT ASKED FOR FROM A MAIN-ACTOR JOB IS RUN BY THE RUN LOOP, NOT INSIDE THE JOB.
+/// `runModal()` turns the run loop until it is answered. Entered from inside a job of the main
+/// queue (a `Task { @MainActor }`, a `DispatchQueue.main.async`), that job has not returned, and
+/// the queue runs nothing behind it: for as long as "Delete this screenshot?" stayed up no
+/// main-actor job ran, not a pass's progress or its end, not an agent's request that reads the
+/// model. In a probe, 0 of 20 main-queue jobs ran while a modal loop entered that way was up and
+/// a MainActor job waited for its end; entered from a block the run loop performs, 20 of 20 ran.
+/// The prompt is the same prompt.
+@MainActor
+enum ModalPrompt {
+    static func run(_ alert: NSAlert, then done: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
+        RunLoop.main.perform(inModes: [.common]) {
+            MainActor.assumeIsolated { done(alert.runModal()) }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    static func response(_ alert: NSAlert) async -> NSApplication.ModalResponse {
+        await withCheckedContinuation { answered in run(alert) { answered.resume(returning: $0) } }
+    }
+}
+
 /// Confirmation for deleting every screenshot, shared by the sidebar and Settings.
 @MainActor
 enum ScreenshotsClear {
@@ -1045,7 +1098,11 @@ enum ScreenshotsDelete {
             alert.addButton(withTitle: "Delete")
             alert.addButton(withTitle: "Cancel")
             alert.buttons.first?.hasDestructiveAction = true
-            if alert.runModal() == .alertFirstButtonReturn { model.deleteScreenshots(from: d.from, to: d.to, display: d.display) }
+            // A session's or a day's span is worked out off the main thread and comes back in a job
+            // of the main queue: the prompt is not run inside it (ModalPrompt).
+            ModalPrompt.run(alert) { answer in
+                if answer == .alertFirstButtonReturn { model.deleteScreenshots(from: d.from, to: d.to, display: d.display) }
+            }
         }
     }
 }

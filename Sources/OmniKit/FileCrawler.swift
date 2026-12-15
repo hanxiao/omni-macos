@@ -127,7 +127,8 @@ public struct FileCrawler: Sendable {
     /// Whether a crawl from `root` would reach `path`: the rules `walkBulk` applies on the way
     /// down, for a path that arrives on its own (a watcher event). No package on the way, not Omni's
     /// own data, and a file within its kind's size cap. The ignore rules - hidden names included -
-    /// are checked by the caller (isIgnoredIncludingAncestors). Without this the
+    /// are checked by the caller (isIgnoredIncludingAncestors), and so is a symbolic link on the
+    /// way (isBehindLink: it asks the disk, and this is called per crawled file). Without this the
     /// watcher indexed what the crawl refuses - the contents of a .app unzipped into a root, files
     /// under .vscode or .mypy_cache - and the next full pass swept them out again, so every save
     /// paid an embed that was always going to be deleted.
@@ -146,6 +147,26 @@ public struct FileCrawler: Sendable {
         if let kind = FileExtractor.kind(forExtension: (path as NSString).pathExtension),
            let cap = maxFileSize[kind], size > cap { return false }
         return true
+    }
+
+    /// Whether `path`, below `root`, is a symbolic link or is reached through one below `root`
+    /// (issue #34). The crawl lists a link as an entry and never follows it, so nothing at or under
+    /// such a path is the folder's own; a path that arrives by itself is asked here. `root` may be
+    /// a link itself, or under one: the user chose it. `resolved` is the path's realpath(3) when
+    /// the caller has it: equal to the path, no link is anywhere on the way and nothing is asked
+    /// of the disk, which is nearly every event. Otherwise one lstat(2) a component below the root
+    /// (a root spelled through a link, a name in another case, or a link).
+    public static func isBehindLink(_ path: String, root: String, resolved: String? = nil) -> Bool {
+        guard path.hasPrefix(root + "/") else { return false }
+        if let resolved, resolved == path { return false }
+        var at = root
+        var st = stat()
+        for c in path.dropFirst(root.count + 1).split(separator: "/") {
+            at += "/" + c
+            guard lstat(at, &st) == 0 else { return false }   // nothing there: gone, not a link
+            if st.st_mode & S_IFMT == S_IFLNK { return true }
+        }
+        return false
     }
 
     /// Engine selector. OMNI_CRAWLER=legacy restores the FileManager enumerator, so the two can be
@@ -191,8 +212,13 @@ public struct FileCrawler: Sendable {
         // Dropping the nested root here costs one pass over a handful of paths and makes the
         // guarantee local to the thing that does the walking, rather than a property of every
         // caller remembering. Resolved paths, because that is what the walk uses as its keys.
+        //
+        // AND EACH PATH ONCE: two roots that resolve to one folder (a folder and a link to it, both
+        // added) are both in `keep`, and the walk took the folder from each of them
+        // (Proofs/Omni/RootScope.lean, `walkRoots_repeats`).
         let keep = Set(RootScope.canonical(resolved.map { URL(fileURLWithPath: $0.path) }).map(\.path))
-        resolved = resolved.filter { keep.contains($0.path) }
+        var walked = Set<String>()
+        resolved = resolved.filter { keep.contains($0.path) && walked.insert($0.path).inserted }
 
         // The device of each root, so the walk stays on one volume the way the enumerator does. A
         // mount point inside a root (a disk image, a network share) would otherwise be crawled as

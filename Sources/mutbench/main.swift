@@ -508,6 +508,20 @@ if args[2] == "--crud" {
         detail = ms.isEmpty ? "no keys" : String(format: "keys: %d calls of %d, found %d, a call p50 %.2f p90 %.2f max %.2f ms, sum %.0f ms, again p50 \(String(format: "%.2f", again[again.count / 2])) ms;  files: %d calls, %d vectors, a call p50 %.3f p90 %.3f max %.2f ms, sum %.0f ms",
                         ms.count, batch, found, ms[ms.count / 2], ms[ms.count * 9 / 10], ms.last ?? 0, ms.reduce(0, +),
                         fms.count, vecs, fms.isEmpty ? 0 : fms[fms.count / 2], fms.isEmpty ? 0 : fms[fms.count * 9 / 10], fms.last ?? 0, fms.reduce(0, +))
+    case "strays":
+        // The open path's scan for rows outside the folders (issue #34): MUT_ROOTS, comma-separated,
+        // are the folders covered. Finds only; nothing is deleted.
+        let covered = (ProcessInfo.processInfo.environment["MUT_ROOTS"] ?? "").split(separator: ",").map(String.init)
+        var ms: [Double] = []
+        var found = VectorStore.Strays()
+        for _ in 0 ..< 40 {
+            let t = Date(); found = store.strays(outside: covered); ms.append(-t.timeIntervalSinceNow * 1000)
+            usleep(50_000)
+        }
+        ms.sort()
+        detail = String(format: "strays n=%d p50 %.2f max %.2f ms  covered %d  folders %d files %d", ms.count, ms[ms.count / 2],
+                        ms.last ?? 0, covered.count, found.folders.count, found.files.count)
+            + (found.folders + found.files).prefix(12).map { "\n    \($0)" }.joined()
     case "stats":
         var ms: [Double] = []
         for _ in 0 ..< 40 {

@@ -4846,3 +4846,114 @@ leak; four things fed each other. Read off the live process (`heap`, `vmmap`), n
   back was the main thread, busy for good with the sidebar's History as the soak's searches filled
   today's folder, the watcher's hop to the main actor waiting behind it: ui.md, "The History an
   agent filled in a day" (2026-12-13), with the soak before and after.
+
+## The link that led out of the folder, and the invariants proved (2026-12-14)
+
+Issue #34, a review of 540548b..9de1922, and the invariants the code rests on and never states,
+each proved in Lean or given a counterexample. `Proofs/` holds the proofs (below).
+
+THE LINK (issue #34). A symlink inside an indexed folder, made while the app runs: the watcher's
+batch asked `stat`, which answers for the target, so the linked folder was walked under the link's
+path and everything in it became searchable and served. A full pass never did this (the walk reads
+entries without following them). Worse than the report: the rows stayed after the link was removed
+and after a relaunch, because no pass looks outside its own folders.
+- `Indexer.update` asks `lstat`. A link below the folder, or a path through one, is out, and rows
+  under it go. A folder the user added that is itself a link is still indexed. `file_status` says
+  "it is a symbolic link" and names no queue.
+- ROWS ALREADY IN. The open path asks for rows outside every folder the index is for
+  (`VectorStore.strays`, `AppModel.sweepStrays`) and removes them: no prompt, nothing by hand. The
+  scan reads the directory table and skips a tree at a time (`StrayScan`): `mutbench --crud strays`
+  on the bench clone 0.16 ms median, 34 ms the first after a cold open. It found 18 files
+  there from a folder that was never a source.
+- The first version of that scan resumed past `at0` from the folder's own row and passed over
+  "at-2" and "at (old)", which sort between `at` and `at/` (`v1_misses`). The rule is proved
+  (`scan_safe`, `scan_complete`), and the Swift answers the same 37,555 cases as the proved
+  definition (Proofs/Fixtures/StrayVerdicts.lean, SymlinkScopeTests.testVerdictsAreTheProvedOnes).
+- `Tools/agenteval/symlink-probe.sh <app> <new scratch>` is the issue through a real instance; with
+  `SEED=1` an older build leaves the rows first. The build before: found at every step. Now: 0.
+
+WHAT THE REVIEW FIXED, each with a test that fails without it unless it says otherwise.
+- Crashes: a served `since` or `until` past what an Int holds (`Int(_:)` traps in the compact scan's
+  mask, so on a large index one REST request with `"since": 1e19` ended the app; shown on an isolated
+  instance with OMNI_QUANT_BASE=1, where a small index's exact scan never gets there); a linked Mac's date of that kind (ServedClock); a PDF with fewer pages than when it
+  was indexed (PDFPagePick, a range with its ends crossed); a window title over 65,535 bytes
+  (ScreenHistory); the folder map's walk when a collection moved rows between two slices.
+- Rows lost or kept: a file under a folder that could not be read (permission, a volume not
+  answering) lost its rows, since any failed stat counted as gone: only ENOENT and ENOTDIR do now
+  (`Indexer.saysGone`). A folder that took a file's name left its own files' rows behind when it
+  went. A folder delete tombstoned a file at the folder's own path in memory and kept it in SQLite.
+  A folder and a link to it, both added, were walked twice. A long text stored a window at a time
+  kept date 0 in memory, so a date filter dropped it.
+- Screenshots: a deleted shot's exported copy stayed in the temporary folder, and its app and title in
+  the catalog; two shots of the hour the clocks go back had one path; a link stopped resolving when
+  another display's frame of that second was flagged later; a display that went away kept its
+  encoder; N deletes were N rewrites of a segment (one per segment now); the confirmation ran its
+  loop inside a main-queue job, so nothing on the main actor ran while it was up. Asked for through
+  an isolated instance from a result and from the timeline (perf steps `shotdeleteresult:ask`,
+  `shotdeleteask:<scope>`, answered by `promptanswer:<button>|<s>`): Cancel keeps the shot, Delete
+  takes that one, 20 of 20 main-queue jobs run behind it. An isolated run's pictures for a drag
+  are beside its own index (`AppModel.shotDragDirectory`): they go with its shots, and the temporary
+  folder is the user's Omni's too.
+- What a search or a read says: characters in no window of a passage (`PassageWindow.tiles`); the
+  columns past a wide sheet's first 225 characters found by nothing; "Line N" of a file over 2 MB
+  counted at line feeds only, where the index counts every line break; a page read said cut when it
+  was not; `sort: date` over a listing stopped at 30; `more: true` on the last page a tool accepts.
+- The app, each on an isolated instance, the build before against this one: a file saved on battery
+  waited for the charger when the hold had stopped a pass, and did not when it began idle; a paused
+  folder whose parent was added had its changes dropped by the watcher and taken by a pass; a folder
+  renamed and then removed while indexing was paused came back, searchable and under no source. By
+  reading, not reproduced: "Remove from History" on a day used the range of the last draw;
+  a region of a Photos picture counted in the capped rendering's pixels; a re-read cursor past the
+  end of its plan.
+- Speed: the watcher queue's filter on the main thread, 200,000 paths and five folders, 783 -> 12 ms
+  (the folders' paths spelled once); a read of several PDF pages opens the file once (six real PDFs:
+  148/86, 157/121, 65/47, 28/21, 25/14, 86/48 ms). The line scan of a large text: counting every
+  line break byte by byte was 104 ms over 100 MB against 13 for line feeds alone; eight bytes at a
+  time it is 16 ms (Chinese) to 57 (English with three curly quotes in ten words).
+- The watcher's gone paths with all of this in (`gonebench`, 600,000 paths, three interleaved pairs,
+  medians): update 7.87 -> 8.01 us a path, removeVanished 6.74 -> 7.26, the pairs overlapping.
+
+THE PROOFS (`Proofs/`, Lean 4.36, no Mathlib; `cd Proofs && lake build`, 90 s; 352 theorems, no
+`sorry`, no axiom of ours, no `native_decide`). Each file's head says what is proved, what was
+refuted and by which input, and how the model maps to the Swift, abstractions included. A proof is
+about the model: each was read against the Swift, and only StrayScan is tied to it by a test.
+
+| file | the invariant | outcome |
+|---|---|---|
+| StrayScan | the scan removes exactly what is outside | proved; the first version refuted |
+| FolderDelete | memory and SQLite drop the same files | refuted (a file at the folder's path), fixed, proved |
+| Vanished | nothing is left under a gone path | refuted (a folder that took a file's name), fixed, proved |
+| SlotAllocator | a position is never handed out twice | needed the caller's care; with the guard, proved for any calls |
+| TailPlan | the tail cut removes holes only | proved |
+| RootScope | a path is under at most one root | proved; the walk's list refuted (a folder and its link), fixed |
+| Walker | the pool ends only when nothing is left | proved (not termination) |
+| RunState | one index run at a time; nothing deferred is lost | refuted three ways, fixed by two guards, proved for any trace |
+| LinkChannel | each call is answered exactly once | proved |
+| Tiles | every character of a part is in a window | refuted, fixed, proved |
+| PagePack, PagePick, PageOf | pages within the cap; the page opened exists; the page of a chunk | two refuted and fixed; proved |
+| GridChunk, SheetRows | every character, every row, in a piece | proved; a negative overlap loses text (no caller sets one) |
+| Paging | `more` names an offset that is accepted | refuted, fixed, proved |
+| HistoryDays | the sidebar's days partition the history | proved, for any order |
+| Gear | a cut can land on any character | REFUTED AND LEFT: see below |
+
+- RUNSTATE is the one no test reached: each trace needs a folder's delete to end inside a pass. A
+  second removal's rows taken while the pass storing them ran (`ce1`), a restart spent on a pass
+  already running (`ce2`), two passes on one Indexer after Pause and Resume (`ce3`). The guards are in
+  `drainDeferredAfterPass` and `restartOrPark`; `drain_guard_needed` and `park_guard_needed` say why
+  both. Change either function and run the model with it.
+- THE CHUNKER'S HASH CANNOT CUT AT EVERY CHARACTER (Gear). Bit 0 of the rolling hash is bit 0 of the
+  byte's table value and both masks test it, so a byte with an odd value never carries a cut: 133 of
+  256, the line feed among them, and the lead bytes of Thai, kana, Hangul and much of Chinese. Such
+  text gets its cuts from the other bytes in it, or at the length limit. On real articles (Wikipedia,
+  5 a language, 4 English) cuts at the limit were 25 of 68 in Thai, 9 of 58 Korean, 5 of 54
+  Japanese, none of 51 Chinese or 113 English; and one line put in near the start made 7 chunks of 73
+  new in Thai, 8 of 63 Korean, 6 of 59 Japanese, 5 of 56 Chinese, 4 of 117 English: 1.0 to 1.6 an
+  article, so the cuts fall back into step. LEFT: another hash is another key for every chunk, a full
+  re-embed of every index for that.
+
+FOUND AND LEFT. Fourteen `exec("COMMIT;")` in VectorStore do not look at the answer, and memory has
+moved by then; a full disk there leaves the two apart until a relaunch (the tail reclaim uses
+`execChecked`; there is no way to inject the failure yet). Sheets and thumbnails are drawn on the
+concurrency pool after `ServedWork.run` returns; moving them in caps pictures at four at a time, which
+needs the load eval. The top-k reducers are sized by distinct paths: only a path table that
+repeats one would overrun, and nothing shipped writes one.

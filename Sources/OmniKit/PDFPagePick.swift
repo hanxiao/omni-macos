@@ -20,6 +20,10 @@ public enum PDFPagePick {
                             maxPages: Int = 24) -> Int? {
         guard path.lowercased().hasSuffix(".pdf"), let here = pageNumber(locator), !query.isEmpty,
               let doc = PDFDocument(url: URL(fileURLWithPath: path)), doc.pageCount > 1 else { return nil }
+        // The file is not the one indexed when the chunk's page is past its last: no page of it is
+        // this chunk's, and the span below would run from a page the index names down to the
+        // file's last, which is a trap (Proofs/Omni/PagePick.lean, `stale_locators_trap`).
+        guard here <= doc.pageCount else { return nil }
         let pages = store.chunkLocators(path: path).compactMapValues(pageNumber)
         let lo = pages.filter { $0.key < chunkIndex }.max { $0.key < $1.key }?.value ?? 1
         let hi = pages.filter { $0.key > chunkIndex }.min { $0.key < $1.key }?.value ?? doc.pageCount

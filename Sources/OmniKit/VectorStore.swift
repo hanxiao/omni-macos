@@ -3514,6 +3514,20 @@ public final class VectorStore: @unchecked Sendable {
                 allContentIDs += written.contentIDs
                 allSlots += assigned
             }
+            // A FILE STORED A PIECE AT A TIME HAS THE DATE OF THE PIECE JUST WRITTEN, as its row in
+            // the database does (upsertFileLocked above). A long text file's windows carry 0 until
+            // the last one (Indexer.storeStreamedText: "not finished"), and a file's facts here are
+            // its first row's: the 0 stayed, so every hit said 1970, a search by date passed the
+            // file over, and the next pass read it again as changed (review 2026-12-14). What a
+            // picture or a recording measures (width, height, length) stays its first row's.
+            if keepExisting, let first = it.chunks.first {
+                let f = Int(internPath(it.path))
+                if f < fileMeta.count, fileMeta[f].modified != first.modified || fileMeta[f].size != Int64(first.size) {
+                    fileMeta[f].modified = first.modified
+                    fileMeta[f].size = Int64(first.size)
+                    mlxModified = nil; mlxModifiedRows = 0   // one entry a file, rebuilt at the next search by date
+                }
+            }
         }
         laps.lap("append")
         persistSlotsLocked(ids: allIDs, contentIDs: allContentIDs, slots: allSlots)
@@ -4456,6 +4470,7 @@ public final class VectorStore: @unchecked Sendable {
         // resolver's: a file it declines is left to the single transaction, never deleted wrongly.
         let prefix = Array((folder.hasSuffix("/") ? folder : folder + "/").utf8)
         guard deleteFilesInSlices(.ids(ids) { p in p == folder || p.utf8.starts(with: prefix) }, keepReleased: false) else { return false }
+        if let hook = Self.folderDeleteBeforeLastForTest { Self.folderDeleteBeforeLastForTest = nil; hook() }
         // BEHIND THE GATE like the slices: it runs right after them, which is when the Checkpointer
         // is most likely restarting the log, and outside the gate its BEGIN waited out that restart
         // on the store queue - 819 ms, a search behind it.
@@ -4464,6 +4479,9 @@ public final class VectorStore: @unchecked Sendable {
             return deleteUnderFolderLocked(folder)
         } } }
     }
+
+    /// Runs once between the slices of a folder delete and its last transaction: a writer there.
+    nonisolated(unsafe) static var folderDeleteBeforeLastForTest: (() -> Void)?
 
     /// False: the write lock is held and nothing happened (retryWhileLocked).
     private func deleteUnderFolderLocked(_ folder: String) -> Bool {
@@ -4497,9 +4515,19 @@ public final class VectorStore: @unchecked Sendable {
         // and then removeRowsLocked drops the rows from MEMORY anyway. SQLite would still have
         // them, so the folder would reappear at the next launch after a whole session of the
         // in-memory state saying otherwise. Bail before touching anything instead.
+        //
+        // AND THE FILE AT THE FOLDER'S OWN PATH, which is one of the rows memory drops below
+        // (`filesUnder` counts a folder that is itself a file) and was not one of these: the files
+        // in directories at or under the folder do not include it. The slices take that file
+        // first, so the two sets differed only when it was stored again between the last slice and
+        // this transaction - and then memory let its rows go, SQLite kept them, and the next
+        // launch brought the file back over positions the session had since given to other
+        // content (Proofs/Omni/FolderDelete.lean: `witness`, `sqlFixed_eq_resident`).
         var built = false
-        if sqlite3_prepare_v2(db, "CREATE TEMP TABLE victims AS \(StoreSchema.fileIDsUnderFolder);", -1, &stmt, nil) == SQLITE_OK {
+        if sqlite3_prepare_v2(db, "CREATE TEMP TABLE victims AS \(StoreSchema.fileIDsUnderFolder) UNION SELECT id FROM files WHERE id = \(StoreSchema.fileIDByPath);",
+                              -1, &stmt, nil) == SQLITE_OK {
             sqlite3_bind_text(stmt, 1, folder, -1, SQLITE_TRANSIENT)
+            bindPath(stmt, 2, folder)
             built = sqlite3_step(stmt) == SQLITE_DONE
         }
         sqlite3_finalize(stmt); stmt = nil
@@ -6790,7 +6818,7 @@ public final class VectorStore: @unchecked Sendable {
         typealias Walked = (gids: [Int32], kinds: [Int16], paths: PathTable, kindNames: [String])
         var longestSlice = 0.0
         func walk(sliced: Bool) -> Walked?? {
-            var ranges: [Range<Int>] = [], gen: Int64 = 0, nGlobal = 0
+            var ranges: [Range<Int>] = [], gen: Int64 = 0, shrinkGen: UInt64 = 0, nGlobal = 0
             var inFolder: [Bool] = [], seen: [Bool] = []
             var gids: [Int32] = [], kinds: [Int16] = []
             var at = 0, offset = 0
@@ -6808,12 +6836,17 @@ public final class VectorStore: @unchecked Sendable {
                 offset = ranges.first?.lowerBound ?? 0
                 seen = [Bool](repeating: false, count: nGlobal)
                 gen = mutationGen
+                shrinkGen = deadShrinkGen
                 return true
             }
             // Every distinct file under the folder, in order of first appearance in row order: the
             // landmark stride below indexes that order, as the one-hold version did.
+            // THE ROW NUMBERS ARE GOOD ONLY WHILE NO ROW HAS MOVED. A write moves `mutationGen`; a
+            // collection of tombstones taken ahead (collectTombstonesAhead) closes the rows up and
+            // moves only `deadShrinkGen`, so a walk that looked at the first alone went on over the
+            // old numbers: past the end of the shorter table, or over other files' rows.
             func stepLocked(_ budget: Int) -> Bool {
-                guard mutationGen == gen else { return false }
+                guard mutationGen == gen, deadShrinkGen == shrinkGen else { return false }
                 let dead = deadRows, hasDead = !dead.isEmpty
                 var done = 0
                 while at < ranges.count, done < budget {
@@ -6845,7 +6878,7 @@ public final class VectorStore: @unchecked Sendable {
                 guard fresh else { return nil }
                 if at < ranges.count, let hook = Self.folderWalkBetweenSlicesForTest { Self.folderWalkBetweenSlicesForTest = nil; hook() }
             }
-            return queue.sync { mutationGen == gen ? .some((gids, kinds, filePaths, idKind)) : nil }
+            return queue.sync { mutationGen == gen && deadShrinkGen == shrinkGen ? .some((gids, kinds, filePaths, idKind)) : nil }
         }
         var walked: Walked? = nil
         var attempt = 0
@@ -8777,10 +8810,10 @@ public final class VectorStore: @unchecked Sendable {
     private func selectMaskLocked(_ f: SearchFilter, pathFilter: Bool) -> MLXArray? {
         let hasKind = !f.kinds.isEmpty
         guard hasKind || pathFilter || f.since != nil || f.until != nil else { return nil }
-        let sinceCut = f.since.map { Int32(clamping: Int(($0 - Self.modifiedEpochBase).rounded(.down))) }
+        let sinceCut = f.since.map { Self.modifiedSeconds($0, .down) }
         // `until` is exclusive and per-second like `since`: a file modified within the cut second
         // compares on whole seconds, the same quantisation the lower bound has.
-        let untilCut = f.until.map { Int32(clamping: Int(($0 - Self.modifiedEpochBase).rounded(.up))) }
+        let untilCut = f.until.map { Self.modifiedSeconds($0, .up) }
         // A nil path key means "not identifiable", so this mask must not be cached either.
         let pathKey: String? = pathFilter ? Self.pathAllowKey(f, nGlobal: max(1, fileChunkCount.count)) : ""
         let key: String? = (pathFilter && pathKey == nil) ? nil
@@ -8843,13 +8876,22 @@ public final class VectorStore: @unchecked Sendable {
     /// filtered on this table's old date; patching changed dates into the table was tried and
     /// changed no answer once the positions were taken (BaseReuseSearchTests, 2026-11-07).
     private static let modifiedEpochBase = 946_684_800.0   // 2000-01-01T00:00:00Z
+    /// A date as the resident table holds it: whole seconds from 2000, as an Int32. CLAMPED AS A
+    /// DOUBLE: a served request's `since: 1e19` went through `Int(_:)`, which traps on a value
+    /// no Int holds, and the app was gone on one request (review 2026-12-14). A date that is
+    /// not a number compares as the scalar test does (`modified < .nan` is false): it cuts nothing.
+    static func modifiedSeconds(_ epoch: Double, _ rule: FloatingPointRoundingRule) -> Int32 {
+        let s = (epoch - modifiedEpochBase).rounded(rule)
+        if s.isNaN { return rule == .up ? .max : .min }
+        return Int32(Swift.max(Double(Int32.min), Swift.min(Double(Int32.max), s)))
+    }
     private var mlxModified: MLXArray? = nil
     private var mlxModifiedRows = 0
     private func modifiedGPULocked() -> MLXArray? {
         let f = fileMeta.count
         guard f > 0 else { return nil }
         if let m = mlxModified, mlxModifiedRows == f { return m }
-        let v = fileMeta.map { Int32(clamping: Int(($0.modified - Self.modifiedEpochBase).rounded(.down))) }
+        let v = fileMeta.map { Self.modifiedSeconds($0.modified, .down) }
         let m = MLXArray(v)
         MLX.eval(m)
         mlxModified = m
@@ -15437,6 +15479,67 @@ public final class VectorStore: @unchecked Sendable {
             sqlite3_bind_text(stmt, 2, value, -1, SQLITE_TRANSIENT)
             sqlite3_step(stmt)
         }
+    }
+
+    // MARK: - Rows outside every source
+
+    /// What `strays` found: folders outside every covered folder, whole, and single files that sit
+    /// directly in a folder above a covered one.
+    public struct Strays: Sendable, Equatable {
+        public var folders: [String] = []
+        public var files: [String] = []
+        public var isEmpty: Bool { folders.isEmpty && files.isEmpty }
+        public init() {}
+    }
+
+    /// The file rows the index holds outside every one of `covered` (StrayScan: issue #34). Path
+    /// keys only: a Photos item's key does not start with "/" and is not looked at. A walk of the
+    /// directory table's unique index that skips a covered folder's tree, and a stray folder's, in
+    /// one step, so its cost follows the number of folders and not the index: 2.7M files in 261,540
+    /// directories under nine folders, a dozen probes. The queue is taken for 64 steps at a time.
+    /// At most `limit` finds a call; the rest is found by the next one, with these gone.
+    public func strays(outside covered: [String], limit: Int = 4096) -> Strays {
+        // Nothing covered reads as "everything is a stray": the caller has no folders, or failed to
+        // read them, and neither is a reason to empty the index. A covered "/" covers every path.
+        guard !covered.isEmpty, !covered.contains("/") else { return Strays() }
+        var out = Strays()
+        var resume = StrayScan.Resume(from: "/", inclusive: true)
+        var done = false
+        var named = Set<String>()   // a stray folder is named by its own row and by the first under it
+        while !done, out.folders.count + out.files.count < limit {
+            queue.sync {
+                guard dbOpen() else { done = true; return }
+                var from: OpaquePointer?, after: OpaquePointer?, names: OpaquePointer?
+                defer { sqlite3_finalize(from); sqlite3_finalize(after); sqlite3_finalize(names) }
+                // ['/', '0'): every absolute path, and no other key.
+                guard sqlite3_prepare_v2(db, "SELECT id, path FROM dirs WHERE path >= ?1 AND path < '0' ORDER BY path LIMIT 1;", -1, &from, nil) == SQLITE_OK,
+                      sqlite3_prepare_v2(db, "SELECT id, path FROM dirs WHERE path > ?1 AND path < '0' ORDER BY path LIMIT 1;", -1, &after, nil) == SQLITE_OK,
+                      sqlite3_prepare_v2(db, "SELECT name FROM files WHERE dir_id = ?1 LIMIT ?2;", -1, &names, nil) == SQLITE_OK
+                else { done = true; return }
+                for _ in 0 ..< 64 {
+                    let next = resume.inclusive ? from : after
+                    sqlite3_reset(next)
+                    sqlite3_bind_text(next, 1, resume.from, -1, SQLITE_TRANSIENT)
+                    guard sqlite3_step(next) == SQLITE_ROW, let text = sqlite3_column_text(next, 1) else { done = true; return }
+                    let id = sqlite3_column_int64(next, 0), dir = String(cString: text)
+                    let step = StrayScan.verdict(dir, covered: covered)
+                    resume = step.resume
+                    switch step.verdict {
+                    case .covered: break
+                    case .folder(let folder): if named.insert(folder).inserted { out.folders.append(folder) }
+                    case .filesIn(let dir):
+                        sqlite3_reset(names)
+                        sqlite3_bind_int64(names, 1, id)
+                        sqlite3_bind_int64(names, 2, Int64(limit - out.folders.count - out.files.count))
+                        while sqlite3_step(names) == SQLITE_ROW, let name = sqlite3_column_text(names, 0) {
+                            out.files.append((dir == "/" ? "" : dir) + "/" + String(cString: name))
+                        }
+                    }
+                    if out.folders.count + out.files.count >= limit { return }
+                }
+            }
+        }
+        return out
     }
 
     // MARK: - Removals owed

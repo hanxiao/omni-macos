@@ -168,6 +168,17 @@ final class OfficeDocumentTests: XCTestCase {
         XCTAssertEqual(deck.unit, "page", "a slide has no rows: read by page as before")
     }
 
+    /// A deck or a workbook asked for by character is told how it is read, not that it has no text.
+    func testAnOffsetIntoADeckSaysHowItIsRead() throws {
+        for name in ["volcanoes.pptx", "inventory.xlsx"] {
+            let path = office.appendingPathComponent(name).path
+            guard case .text = TextSlice.read(path: path, page: 1, maxChars: 400) else { return XCTFail("control: \(name) has text") }
+            guard case .unreadable(let why) = TextSlice.read(path: path, offset: 0, maxChars: 400) else { return XCTFail("\(name) read by character") }
+            XCTAssertFalse(why.contains("no text"), why)
+            XCTAssertTrue(why.contains("'page'"), why)
+        }
+    }
+
     /// What Quick Look draws of real files: a deck's slides, and a Numbers document's sheets by name
     /// with their words row by row.
     func testQuickLookDrawsEverySlideAndSheet() throws {
@@ -344,5 +355,31 @@ final class OfficeDocumentTests: XCTestCase {
         let third = PassageRecovery(indexer: indexer, store: store, settings: IndexSettings())
         XCTAssertTrue(passages(third, sheetWords, later: false).allSatisfy { $0 != nil })
         XCTAssertEqual(third.laterReadsForTest(), 0)
+    }
+    /// EVERY WORD OF A SHEET IS IN A PIECE, its column names too. Each piece of a sheet starts with
+    /// the sheet's header row, cut at half a piece so that a wide one leaves room for the rows;
+    /// what was cut off was in no piece at all, and a sheet could not be found by the name of a
+    /// column to the right of the cut. (Proofs/Omni/SheetRows.lean covers the rows; this is the header.)
+    func testAWideSheetIsFoundByItsLastColumnsName() throws {
+        let db = FileManager.default.temporaryDirectory.appendingPathComponent("wide-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: db, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: db) }
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let indexer = Indexer(store: store, embedder: EnrichmentTests.Fake())
+        let settings = IndexSettings(enabledKinds: [.text])
+        let names = (1 ... 40).map { "measure\($0)name" }
+        let header = SheetRow(row: 1, cells: names.enumerated().map { SheetCell(column: $0 + 1, value: $1) })
+        let rows = [header] + (2 ... 6).map { r in SheetRow(row: r, cells: (1 ... 40).map { SheetCell(column: $0, value: "v\(r)c\($0)") }) }
+        let pieces = indexer.documentPieces([DocumentPage(label: "Wide", rows: rows)], settings: settings)
+        let all = pieces.map(\.text).joined(separator: "\n")
+        let missing = names.filter { !all.contains($0) }
+        XCTAssertEqual(missing, [], "\(missing.count) of 40 column names are in no piece")
+        for r in 2 ... 6 { XCTAssertTrue(all.contains("v\(r)c40"), "row \(r)") }
+        // A sheet whose header fits is cut as before: no piece of the header alone.
+        let narrow = [SheetRow(row: 1, cells: [SheetCell(column: 1, value: "part"), SheetCell(column: 2, value: "stock")]),
+                      SheetRow(row: 2, cells: [SheetCell(column: 1, value: "bolt"), SheetCell(column: 2, value: "40")])]
+        XCTAssertEqual(indexer.documentPieces([DocumentPage(label: "Stock", rows: narrow)], settings: settings).map(\.text),
+                       ["Stock\npart | stock\nbolt | 40"])
     }
 }

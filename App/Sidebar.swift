@@ -587,7 +587,7 @@ private struct HistorySections: View {
         .buttonStyle(.plain)
         .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
         .contextMenu {
-            Button(role: .destructive) { model.removeHistory(model.historyItems(in: range)) } label: {
+            Button(role: .destructive) { model.removeHistory(day: day, month: month) } label: {
                 Label("Remove from History", systemImage: "trash")
             }
         }

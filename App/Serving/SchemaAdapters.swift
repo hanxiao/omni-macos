@@ -362,6 +362,9 @@ enum GeminiAdapter {
 // MARK: - Custom search
 
 enum SearchAdapter {
+    /// The furthest `offset` /v1/search takes (its schema's maximum).
+    static let maxOffset = 200
+
     static func handle(_ req: HTTPRequest, _ backend: any ServingBackend) -> HTTPResponse {
         guard let body = JSONBody.object(req) else { return badRequest("invalid JSON body") }
         // ITS OWN FIELDS BY THE TOOL'S CHECK (`ownSchema`): a type or a range that does not fit is
@@ -414,7 +417,7 @@ enum SearchAdapter {
         // The MCP tool's pool: at least `summaryPool` deep whatever the page, so a page is a slice
         // of one ranking. Cut to top_k + offset, a small top_k fetched fewer name matches
         // (fuseLexical) and tied copies reordered from page to page. A date sort's is fixed.
-        let deep = MCPAdapter.poolDepth(topK: topK, offset: offset, byDate: sort == "date", cap: 400)
+        let deep = MCPAdapter.poolDepth(topK: topK, offset: offset, byDate: sort == "date" && !listing, cap: 400)
         // The pictures among the results on sheets, as the MCP tool draws them (MCPAdapter.sheets).
         // ONLY WHEN ASKED FOR here: this answer is JSON a program reads, or an agent's curl prints
         // into its own context, and a megabyte of base64 nobody asked for is a picture to neither.
@@ -426,7 +429,7 @@ enum SearchAdapter {
             // `more`: there is a next page (`ranked` is the pool's depth, not how many there are).
             var out: [String: Any] = ["results": rows(groups, backend: backend, scored: false, screen: screen),
                                       "grouped": false, "offset": offset, "ranked": pool.count,
-                                      "more": offset + groups.count < pool.count || pool.count >= deep && !groups.isEmpty]
+                                      "more": MCPAdapter.more(offset: offset, shown: groups.count, ranked: pool.count, deeper: pool.count >= deep, maxOffset: maxOffset)]
             if pictures, let made = sheets(groups.map(\.representative), offset: offset, screen: screen) { out["sheets"] = made }
             return HTTPResponse.json(out)
         }
@@ -449,7 +452,7 @@ enum SearchAdapter {
         let screen = ScreenHints.moments(groups.map(\.representative))
         var out: [String: Any] = ["query": query, "results": rows(groups, backend: backend, passages: passages, screen: screen, weaker: weaker),
                                   "grouped": group, "offset": offset, "ranked": pool.count,
-                                  "more": offset + groups.count < pool.count || deeper && !groups.isEmpty]
+                                  "more": MCPAdapter.more(offset: offset, shown: groups.count, ranked: pool.count, deeper: deeper, maxOffset: maxOffset)]
         if pictures, let made = sheets(groups.map(\.representative), offset: offset, screen: screen) { out["sheets"] = made }
         return HTTPResponse.json(out)
     }
@@ -479,7 +482,7 @@ enum SearchAdapter {
         let all = (tool?["inputSchema"] as? [String: Any])?["properties"] as? [String: Any] ?? [:]
         var props = all.filter { fields.contains($0.key) }
         props["top_k"] = ["type": "integer", "minimum": 1, "maximum": 200]
-        props["offset"] = ["type": "integer", "minimum": 0, "maximum": 200]
+        props["offset"] = ["type": "integer", "minimum": 0, "maximum": maxOffset]
         return props
     }()
 

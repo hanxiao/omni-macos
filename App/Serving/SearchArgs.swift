@@ -64,7 +64,11 @@ enum SearchArgs {
                               as [([String], (Double) -> Void)] {
             for key in keys {
                 guard let raw = a[key] else { continue }
-                if let t = number(raw) { apply(t); continue }
+                if let t = number(raw) {
+                    // 1e999 parses to infinity: no date, and no range either.
+                    guard t.isFinite else { return (filter, "'\(key)' must be an ISO 8601 date ('2026-10-01'), a date-time ('2026-10-01T09:30:00Z') or epoch seconds") }
+                    apply(t); continue
+                }
                 guard let text = raw as? String, let t = parseTime(text) else {
                     return (filter, "'\(key)' must be an ISO 8601 date ('2026-10-01'), a date-time ('2026-10-01T09:30:00Z') or epoch seconds")
                 }

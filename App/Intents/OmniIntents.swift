@@ -68,10 +68,16 @@ enum OmniIntentSearch {
         guard !q.isEmpty else { return [] }
         guard let model = AppModel.shared, model.phase == .ready else { throw NotReady() }
         let found = await model.serving.searchForIntents(q, limit: max(1, min(limit, 50)))
-        return found.map { r in
-            OmniFileEntity(path: r.hit.path, passage: AppModel.oneLine(r.passage ?? r.hit.snippet),
-                           kind: r.hit.fileKind, location: r.hit.locator)
+        let rows = found.map { r in
+            (path: r.hit.path, passage: AppModel.oneLine(r.passage ?? r.hit.snippet), kind: r.hit.fileKind, location: r.hit.locator)
         }
+        // THE ENTITIES ARE MADE OFF THE MAIN ACTOR. One that is a shot of the screen writes its frame
+        // out as a file (ShotActions.file: a decode and an encode, tens of milliseconds), and a
+        // search that answered with fifty shots did that fifty times on the main thread while a
+        // Shortcut ran.
+        return await Task.detached(priority: .userInitiated) {
+            rows.map { OmniFileEntity(path: $0.path, passage: $0.passage, kind: $0.kind, location: $0.location) }
+        }.value
     }
 }
 

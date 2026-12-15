@@ -2459,14 +2459,22 @@ public final class Indexer: @unchecked Sendable {
     /// `force: true` (the tag backfill) re-embeds the given files even when their (mtime, size)
     /// signature is unchanged - everything else (deletion/exclusion handling, batching, store
     /// writes) is identical to a watcher reconcile.
-    /// True when `path` names an existing item only through case-insensitive lookup: its last
-    /// component differs from the stored name in case alone.
-    static func isStaleCaseSpelling(_ path: String) -> Bool {
+    /// realpath(3): every link followed and every name as the disk stores it. nil when nothing is there.
+    static func resolvedPath(_ path: String) -> String? {
         var buf = [CChar](repeating: 0, count: Int(PATH_MAX))
-        guard realpath(path, &buf) != nil else { return false }
-        let stored = (String(decoding: buf.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self) as NSString).lastPathComponent
+        guard realpath(path, &buf) != nil else { return nil }
+        return String(decoding: buf.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    /// True when `path` names an existing item only through case-insensitive lookup: its last
+    /// component differs from the stored name in case alone. `resolved` is its `resolvedPath`.
+    static func isStaleCaseSpelling(_ path: String, resolved: String) -> Bool {
+        let stored = (resolved as NSString).lastPathComponent
         let given = (path as NSString).lastPathComponent
         return stored != given && stored.lowercased() == given.lowercased()
+    }
+    static func isStaleCaseSpelling(_ path: String) -> Bool {
+        resolvedPath(path).map { isStaleCaseSpelling(path, resolved: $0) } ?? false
     }
 
     /// `roots`: the indexed folders. A vanished path that is one of them, or sits above one, is
@@ -2893,6 +2901,12 @@ public final class Indexer: @unchecked Sendable {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: f.path),
               let mod = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970,
               abs(mod - f.modified) < 0.001, (attrs[.size] as? Int) == f.size else { return .failed }
+        // A CURSOR PAST THE PLAN'S END IS ANOTHER PLAN'S: the place is kept beside the index across
+        // launches (StreamCursors), valid for the file's date and size, and a build that cuts the
+        // same file into other units (a segment's length, a reader's page count) reads a place
+        // that is not in its plan. The range below would trap, at the same file, every launch.
+        // The file starts over, its rows replaced.
+        if let unit = c.unit, unit > plan.total { c.unit = 0; c.written = 0 }
         let start = c.unit ?? 0
         // The first turn is the least that makes the file searchable - one segment, one minute,
         // one group of pages (firstWindowBytes); the rest come at full size.
@@ -3621,6 +3635,10 @@ public final class Indexer: @unchecked Sendable {
             if used >= budget { break }
         }
         let last = UInt64(used) + c.offset >= UInt64(item.streamSourceBytes)
+        // The scratch file ends before the size it was written at, with no whole line left: a
+        // turn that reads nothing and is not the last would be taken again, at the same place,
+        // for as long as the pass ran. The document is read again by the next pass.
+        guard used > 0 || last else { return .failed }
         guard storeTurn(item, pieces, cursor: &c, last: last, settings: settings) else { return .failed }
         c.offset += UInt64(used)
         return last ? .done : .more
@@ -3939,16 +3957,24 @@ public final class Indexer: @unchecked Sendable {
 
     /// The topmost gone paths with rows: the indexed files among them, and the folders with rows
     /// beneath them. `known` holds the topmost paths' stored state.
+    ///
+    /// A PATH WITH A ROW OF ITS OWN IS STILL ASKED FOR ROWS BENEATH IT. "It has a row, so it was a
+    /// file" is what the index says, not what was on the disk: a folder that took a file's name
+    /// while nothing was watching has the file's row at its path and its own files' rows under
+    /// it, and a gone path is the topmost of everything beneath it (`vanishedTopmost`), so the
+    /// rows under it were nobody's to remove and stayed (Proofs/Omni/Vanished.lean:
+    /// `stale_file_row_keeps_child` is that state, `gone_rows_removed_fixed` the proof for this).
+    /// The question is one index probe for a path with no directory at or under it, which a
+    /// deleted file's is (`foldersWithRows`).
     private func classifyTopmost(_ topmost: [String], known: [String: StoredFile],
                                  roots: [String]) -> (files: Set<String>, folders: [String]) {
         let rootAncestry = Self.rootAncestry(roots)
         var files = Set<String>(), rest: [String] = []
         for path in topmost {
             if known[path] != nil { files.insert(path) }    // deleted / moved away
-            else if rootAncestry.contains(path) {
-                Self.log.info("update: indexed folder at or under \(path, privacy: .public) is gone; rows kept")
-            }
-            else { rest.append(path) }
+            if rootAncestry.contains(path) {
+                if known[path] == nil { Self.log.info("update: indexed folder at or under \(path, privacy: .public) is gone; rows kept") }
+            } else { rest.append(path) }
         }
         return (files, store.foldersWithRows(rest))
     }
@@ -3982,12 +4008,18 @@ public final class Indexer: @unchecked Sendable {
     /// A copy keeps its file and folder names; an unrelated delete during a drag-in does not
     /// match and still goes at once. A renamed copy only costs its re-embed.
     /// Returns the number of files and folders removed.
+    /// The errors that say there is no file at a path: none by that name, or a parent that is not
+    /// a folder. Everything else (no permission, an I/O error, a volume that timed out) says only
+    /// that the question could not be answered.
+    @inline(__always) static func saysGone(_ error: Int32) -> Bool { error == ENOENT || error == ENOTDIR }
+
     @discardableResult
     public func removeVanished(_ paths: [String], roots: [String], arriving: Set<String> = []) -> Int {
         let names = arrivalLock.withLock { arrivalNames }.union(arriving)
         let gone = Set(paths.filter {
             if ScreenShots.isShotPath($0) { return ScreenShots.isGone($0) }
-            return !names.contains(Self.lastComponent($0)) && Darwin.access($0, F_OK) != 0   // may be back already
+            // May be back already; and only "no such file" is gone (`saysGone`).
+            return !names.contains(Self.lastComponent($0)) && Darwin.access($0, F_OK) != 0 && Self.saysGone(errno)
         })
         guard !gone.isEmpty else { return 0 }
         let (files, folders) = classifyVanished(gone, known: { self.store.storedFiles(paths: $0) }, roots: roots)
@@ -4044,14 +4076,13 @@ public final class Indexer: @unchecked Sendable {
         // kept the URL, and re-fetched each one below. Carrying the CrawledFile through means a
         // 10,000-file drag-in pays zero per-file metadata calls instead of 10,000.
         //
-        // stat(2), never lstat: fileExists and resourceValues both follow symlinks, and swapping in
-        // the one that does not would quietly stop indexing symlinked files.
         // Files named by an event first, then what directory events crawl: a batch re-queued with
         // a save waiting behind a drag-in (AppModel.enforceEventWaitLimit) embeds the save before
         // the thousands of files the drag-in still has to go.
         var files: [CrawledFile] = []
         var crawled: [CrawledFile] = []
         var deletedTop = Set<String>()
+        var nowFolders = Set<String>()
         // The crawl's own admission rules, for paths that arrive one at a time (admitsEventPath).
         // Keyed on the deepest root holding the path; a path under no known root is not gated.
         let deferred = deferredKinds?() ?? []
@@ -4074,13 +4105,34 @@ public final class Indexer: @unchecked Sendable {
                 continue
             }
             var st = stat()
-            guard stat(path, &st) == 0 else { deletedTop.insert(path); continue }
+            // A LINK INSIDE A FOLDER IS NOT A WAY OUT OF IT (issue #34). The crawl never follows one
+            // (BulkDirWalker), and this path did, through stat(2): an event for a new link to a
+            // folder walked the TARGET, and its files were indexed under the target's own path,
+            // outside every folder the user chose, where no later pass looks: searchable and served
+            // for good, the link removed or not. A link to a file was indexed under the link's
+            // name until the next pass swept it. So lstat(2), and a link below a folder - or a path
+            // reached through one - is not there as far as the index goes: what an older build
+            // stored at or under it leaves with the gone paths. A folder that IS a link was chosen
+            // by the user and is followed, as is a path under no folder (a caller that gave none).
+            // ONLY "NO SUCH FILE" SAYS A FILE IS GONE (`saysGone`). Any failure was taken for it: a
+            // folder whose permissions were taken away, a share that stopped answering, and every
+            // path an event named there lost its rows, to be embedded again when it came back.
+            // What cannot be looked at is left as it is; the next pass that can read it decides.
+            guard lstat(path, &st) == 0 else { if Self.saysGone(errno) { deletedTop.insert(path) }; continue }
+            let root = rootOf(path)
+            if st.st_mode & S_IFMT == S_IFLNK {
+                if let root, root != path { deletedTop.insert(path); continue }
+                guard stat(path, &st) == 0 else { if Self.saysGone(errno) { deletedTop.insert(path) }; continue }
+            }
             // THE OLD SIDE OF A CASE-ONLY RENAME STILL STATS. APFS is case-insensitive, so after
             // `doc.txt` -> `DOC.txt` the old path resolves to the same file, and it stayed indexed
             // beside the new one - two rows, one file, until the next full pass. realpath(3) returns
             // the name as stored; a spelling that differs from it only in case is the stale one.
-            if Self.isStaleCaseSpelling(path) { deletedTop.insert(path); continue }
+            let real = Self.resolvedPath(path)
+            if let real, Self.isStaleCaseSpelling(path, resolved: real) { deletedTop.insert(path); continue }
+            if let root, FileCrawler.isBehindLink(path, root: root, resolved: real) { deletedTop.insert(path); continue }
             if st.st_mode & S_IFMT == S_IFDIR {
+                nowFolders.insert(path)
                 if let r = rootOf(path), !gate.admitsEventPath(path, isDir: true, size: 0, root: r) { continue }
                 var crawler = FileCrawler(roots: [URL(fileURLWithPath: path)], ignore: settings.ignore,
                                           enabledKinds: settings.enabledKinds,
@@ -4108,7 +4160,13 @@ public final class Indexer: @unchecked Sendable {
         files = files.filter { seenPaths.insert($0.path).inserted }
         // The gone paths' topmost only: one under a gone folder leaves with the folder (classifyVanished).
         let goneTop = Self.vanishedTopmost(deletedTop, roots: roots)
-        var lookup = seenPaths; lookup.formUnion(goneTop)
+        // A FOLDER HOLDS NO FILE'S ROW. One that took the place of a file of its name (a note
+        // replaced by a folder of notes) left that file's row where it was: a result with nothing
+        // behind it, and when the folder went in its turn, a path taken for a deleted file whose
+        // rows beneath all stayed (`classifyTopmost`). A folder the crawl hands back as one file
+        // (a package read whole) is in `seenPaths` and keeps its row.
+        nowFolders.subtract(seenPaths)
+        var lookup = seenPaths; lookup.formUnion(goneTop); lookup.formUnion(nowFolders)
         let known = store.storedFiles(paths: lookup)
         // A shot the index holds is the version it holds (ScreenShots.file).
         if !shots.isEmpty {
@@ -4128,6 +4186,7 @@ public final class Indexer: @unchecked Sendable {
         // Per-file deletePath/replace would each trigger a full O(N) in-memory rebuild, so a burst
         // would be O(N*batch); deletePaths + replaceMany do one transaction + one rebuild for the batch.
         var toDelete = Set<String>()
+        for folder in nowFolders where known[folder] != nil { toDelete.insert(folder) }
         var toReplace: [(path: String, chunks: [IndexedChunk])] = []
         // A directory event (folder rename / big drag-in) can crawl thousands of files; flush
         // periodically so the accumulated embeddings do not peak unbounded in memory, and so
@@ -5486,11 +5545,20 @@ public final class Indexer: @unchecked Sendable {
             func line(_ r: SheetRow) -> String { r.cells.map(\.value).joined(separator: " | ") }
             // A header past half a piece is cut there: whole, a wide sheet's would crowd out the rows
             // under it (a piece is embedded to 512 tokens).
-            let head = page.label + "\n" + line(header).prefix(limit / 2)
+            let headerLine = line(header)
+            let head = page.label + "\n" + headerLine.prefix(limit / 2)
             func locator(_ rows: ArraySlice<SheetRow>) -> String {
                 let cols = rows.flatMap { $0.cells.map(\.column) }
                 let lo = OfficeDocument.columnName(cols.min() ?? 1), hi = OfficeDocument.columnName(cols.max() ?? 1)
                 return "\(page.label) \(lo)\(rows.first!.row):\(hi)\(rows.last!.row)"
+            }
+            // THE FIRST ROW WHOLE, ONCE, WHEN THE PIECES CARRY ONLY ITS START. What the cut left off
+            // was in no piece at all: a sheet of forty columns could not be found by the name of
+            // its twentieth, nor a sheet with no header by what its first row holds past the cut.
+            // A sheet whose first row fits is cut as before.
+            if headerLine.count > limit / 2 {
+                let at = locator(page.rows[0 ... 0])
+                out += chunk(headerLine, settings: settings, origin: .opaque).map { TextPiece(text: page.label + "\n" + $0.text, locator: at) }
             }
             var start = 0, size = head.count
             func flush(_ end: Int) {

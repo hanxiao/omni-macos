@@ -98,9 +98,12 @@ codebase were already measured there, and many were rejected.
   `exact: "0.31.3"` (0.32.x is ~4 ms a decode step slower: ocr.md, "MLX 0.32").
 - App: `OMNI_TEAM_ID=<team> ./Scripts/build-app.sh Release`, never a bare `xcodebuild`. Then
   `./Scripts/sync-metallib.sh`: SwiftPM does not compile Metal, so omni-verify, ocr-verify and the
-  test bundle load a COPY of the app's kernels, which goes stale whenever MLX moves.
+  test bundle load a COPY of the app's kernels, which goes stale whenever MLX moves. "unable to spawn
+  .../MetalToolchain-.../metal" after a reboot: the toolchain is mounted under a new name and the cached
+  plans hold the old one; move `Intermediates.noindex/XCBuildData/*.xcbuilddata` aside, in `.build/out`
+  and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
-  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,203 tests). A
+  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,242 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -206,6 +209,12 @@ codebase were already measured there, and many were rejected.
   that never finished"): `omni-verify gonebench <index clone> <root>[,<root>...] [n] [bridged]`,
   removeVanished and update over n gone paths with a store read every 10 ms beside them. Current,
   2.5M paths: 7.5 us a path (removeVanished), 9.0 (update); 68-80 before 2026-12-12.
+- A symlink inside an indexed folder, through a real instance (issue #34): `Tools/agenteval/
+  symlink-probe.sh <app> <new scratch> [port]` (`beta hits: 0` at every step; `SEED=1` has an older
+  build leave rows first). The open path's scan for rows outside every folder: `mutbench --crud
+  strays` with `MUT_ROOTS`, 0.16 ms median on the bench clone, 34 ms the first after a cold open.
+- The proofs (index.md, "The link that led out of the folder, and the invariants proved"): `cd Proofs
+  && lake build` (Lean 4.36 through elan, no Mathlib, 90 s).
 - Model-free probes for MLX regressions: `ocr-verify x --probe-qmm | --probe-gather |
   --probe-rowexact [--causal-sweep]`. Re-run them on any MLX or toolchain change.
 
@@ -251,6 +260,17 @@ codebase were already measured there, and many were rejected.
   (`deleteFilesInSlices`, replaceMany's sub-batches, the file peel), each slice ~100 ms and warmed
   off the queue; caches over the row/slot mapping are kept incrementally, never rebuilt per write.
   A new write or maintenance path is measured with `mutbench --crud` before it ships.
+
+- A PATH IS LOOKED AT WITH `lstat`, AND ONLY ENOENT AND ENOTDIR MEAN GONE. `stat` answers for a link's
+  target: the watcher walked a whole folder nobody had added, and its rows outlived the link and the
+  launch (issue #34). A permission or a volume that does not answer is not a deletion
+  (`Indexer.saysGone`). And no row stays outside every folder the index is for: the open path removes
+  them (`AppModel.sweepStrays`).
+- AN INVARIANT WITH A PROOF IS CHANGED WITH IT. `Proofs/Omni/` models the rules whose breaks no test
+  reaches: the index runs' flags (RunState: `drainDeferredAfterPass`, `restartOrPark`, `startIndexing`),
+  the stray scan, gone paths, slots, the tail plan, paging. Change one of those functions and change the
+  model with it; each file's head names its Swift. `StrayScan.verdict` also has a fixture to regenerate
+  (Proofs/Fixtures/StrayVerdicts.lean).
 
 - MEASURE, BACK TO BACK. This machine drifts ~25% over a long session; a number from earlier in the
   day is not a baseline. Interleave arms, repeat, and keep the GPU otherwise idle.
@@ -424,7 +444,9 @@ codebase were already measured there, and many were rejected.
   against our numbers and not done (a local LLM's decode beside indexing left to measure), and the
   memory a collection kept and the watcher batch that never finished (row tables fitted after a
   collection, tombstones collected off the queue under coverage, owed re-reads made once a process,
-  a cancelled watcher batch keeping what it settled, gone paths classified in one pass).
+  a cancelled watcher batch keeping what it settled, gone paths classified in one pass), and the link
+  that led out of the folder (issue #34, rows outside every folder removed at open), with what that
+  review fixed and left, and the invariants proved or refuted in Lean (`Proofs/`).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,

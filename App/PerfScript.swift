@@ -15,7 +15,7 @@ import os
 /// `wait:<seconds>`, `intent:<text>` (the Shortcuts search action's own search, logged). For recording the intro video: `type:<text>` (a key at a time, searching at
 /// each word), `similar:<path>`, `select:<result index>`, `map:<folder>`, `frame:<w>x<h>[@clear]`
 /// (window size, centered), `front`, `appearance:light|dark`, `ocrview:raw|rendered|split|triple`, `ocrpage:<n>`, `history:<n>`, `sort:<order>`,
-/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `about`, `logoclick:<n>[:<ms apart>]`, `shotwin:<main|settings|about>|<path>[|noshadow]`, `ocrrun:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
+/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotdeleteask:<shot|session|day>`, `shotdeleteresult[:ask]`, `promptanswer:<button>[|<seconds>]`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `about`, `logoclick:<n>[:<ms apart>]`, `shotwin:<main|settings|about>|<path>[|noshadow]`, `ocrrun:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
 /// CPU is read, so what it set in motion is counted too. `repeat:<n>` before a step repeats it.
 @MainActor
 enum PerfScript {
@@ -577,8 +577,13 @@ enum PerfScript {
             NotificationCenter.default.post(name: .omniPerfShot, object: "dragfile")
         case "shotdelete":  // shot | session | day around the shown shot, without its confirmation
             NotificationCenter.default.post(name: .omniPerfShot, object: "delete:" + arg)
-        case "shotdeleteresult": // the selected results that are shots, deleted without the confirmation
-            model.deleteScreenshots(atPaths: model.selectionOrdered.filter(ResultPath.isShot), confirmed: true)
+        case "shotdeleteask": // shot | session | day, with its confirmation
+            NotificationCenter.default.post(name: .omniPerfShot, object: "deleteask:" + arg)
+        case "shotdeleteresult": // the selected results that are shots, deleted without the confirmation (`ask`: with it)
+            model.deleteScreenshots(atPaths: model.selectionOrdered.filter(ResultPath.isShot), confirmed: arg != "ask")
+        case "promptanswer": // <button>[|seconds]: press it on the next modal prompt once that has been up so long
+            let parts = arg.split(separator: "|").map(String.init)
+            answerPrompt(parts.first ?? "Cancel", after: parts.count > 1 ? Double(parts[1]) ?? 1 : 1)
         case "shotopen":    // Open on the selected result (a shot: the timeline at it)
             if let path = model.selection { PhotoActions.open(path) }
         case "copypath":    // Copy Path on the selection
@@ -651,6 +656,41 @@ enum PerfScript {
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(ms)) { done.signal() }
         done.wait()
+    }
+
+    /// Presses `title` on the next modal prompt once it has been up `seconds`, and logs how many of
+    /// the jobs given to the main queue while it was up ran: none do behind a prompt that was run
+    /// inside one (ModalPrompt).
+    private static func answerPrompt(_ title: String, after seconds: Double) {
+        prompt = (ticks: 0, up: 0, ran: 0)
+        promptTimer?.invalidate()
+        let t = Timer(timeInterval: 0.1, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                prompt.ticks += 1
+                guard let window = NSApp.modalWindow else {
+                    if prompt.ticks > 300 { promptTimer?.invalidate(); omniPerfLog("promptanswer: no prompt") }
+                    return
+                }
+                guard Double(prompt.up) * 0.1 >= seconds else {
+                    prompt.up += 1
+                    DispatchQueue.main.async { prompt.ran += 1 }
+                    return
+                }
+                promptTimer?.invalidate()
+                let button = buttons(in: window.contentView).first { $0.title == title }
+                omniPerfLog("promptanswer: \(button == nil ? "no button" : "pressed") \(title), main queue ran \(prompt.ran) of \(prompt.up)")
+                button?.performClick(nil)
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        promptTimer = t
+    }
+    private static var promptTimer: Timer?
+    private static var prompt = (ticks: 0, up: 0, ran: 0)
+
+    private static func buttons(in root: NSView?) -> [NSButton] {
+        guard let root else { return [] }
+        return (root as? NSButton).map { [$0] } ?? root.subviews.flatMap(buttons)
     }
 
     private static func firstView<T: NSView>(of type: T.Type, in root: NSView?) -> T? {

@@ -142,6 +142,17 @@ enum MCPAdapter {
         byDate ? max(topK, summaryPool) : min(max(topK + offset, summaryPool), cap)
     }
 
+    /// IS THERE A NEXT PAGE THE CALLER MAY ASK FOR. `more: true` is a promise that `offset` + the
+    /// rows shown is an offset this surface takes: said of a page that ended past the furthest
+    /// offset (top_k 50 at offset 100 ends at 150, the tool takes 140 at the most), the caller's
+    /// next request was refused as out of range. The line under the results already held back
+    /// (`poolSummary`); the structured answer and /v1/search did not.
+    /// (Proofs/Omni/Paging.lean: `ce7`, `rest_ce`, `moreGuarded_accepted`.)
+    static func more(offset: Int, shown: Int, ranked: Int, deeper: Bool, maxOffset: Int) -> Bool {
+        let end = offset + shown
+        return (end < ranked || deeper && shown > 0) && end <= maxOffset
+    }
+
     /// WHAT ELSE THERE IS, in one line under the results: how many more ranked results a next page
     /// holds, and where the top matches sit - the folders under each source and the kinds. A list of
     /// ten says nothing about the eleventh; measured on agents over a large corpus, exact counts beat
@@ -396,7 +407,10 @@ enum MCPAdapter {
         let byDate: Bool
         switch (args["sort"] as? String)?.lowercased() ?? "relevance" {
         case "relevance": byDate = false
-        case "date": byDate = true
+        // A LISTING IS ALREADY IN ORDER OF TIME and ranks nothing, so there is no fixed set of top
+        // matches for `sort: date` to order: taken as one, a range of 200 files ended at 30
+        // ("offset 30 is beyond the end") and the agent reported it complete (review 2026-12-14).
+        case "date": byDate = !listing
         default: return toolError(id: id, "search failed: 'sort' must be 'relevance' or 'date'")
         }
 
@@ -644,7 +658,7 @@ enum MCPAdapter {
         return answer(id: id, content, cli: cli) {
             var body: [String: Any] = ["results": SearchAdapter.rows(groups, backend: backend, passages: passages, scored: !listing, screen: screen, weaker: weaker),
                                        "grouped": group && !listing, "offset": offset, "ranked": pool.count,
-                                       "more": offset + groups.count < pool.count || deeper && !groups.isEmpty]
+                                       "more": Self.more(offset: offset, shown: groups.count, ranked: pool.count, deeper: deeper, maxOffset: maxOffset)]
             if !listing { body["query"] = query }
             if !linked.isEmpty { body["linked"] = linked }
             return body
@@ -922,6 +936,13 @@ enum MCPAdapter {
         // small text comes back with every pixel the recording or the file has (a 1920 frame shown
         // at 1568 has lost a fifth of them). Without one, the picture at the edge it is shown at.
         var size = imageSize(path: path)
+        // A Photos asset has no file to read a size from: its own pixels, as its search result
+        // gives them. With none, a region was counted in whatever came back from PhotoKit (a
+        // rendering of up to 4096), a frame no answer had named: pixels read off the picture as
+        // shown, or off the result's width and height, cut another part or were refused.
+        if size == nil, let ref = PhotoLibrary.Ref(path), let info = PhotoLibrary.info(ref), info.width > 0, info.height > 0 {
+            size = (info.width, info.height)
+        }
         var image: CGImage?
         if ScreenHints.isShot(path), let shot = AppModel.screenHistory.shot(atPath: path),
            let got = AppModel.screenHistory.picture(of: shot, maxDimension: raw == nil ? edge : 1 << 16) {
@@ -1152,6 +1173,14 @@ enum MCPAdapter {
         }
         if source.paused {
             return "NOT indexed: its folder \(source.key) is paused (pause_source with paused=false resumes it, when the user asks)"
+        }
+        // A LINK INSIDE A FOLDER IS NOT INDEXED, and neither is a path through one (issue #34): it
+        // read "queued for indexing" for as long as it was asked. Where the link leads is said
+        // only when that is inside an indexed folder too, which is the path to ask about.
+        if RootScope.covers(source.key, path), FileCrawler.isBehindLink(path, root: source.key, resolved: real) {
+            let there = real != path && snap.sources.contains { $0.kind == "folder" && RootScope.covers($0.key, real) }
+            return "NOT indexed under this path: it is a symbolic link, or is reached through one, and Omni indexes a folder's own files"
+                + (there ? " (the file is \(real): ask about that path)" : "")
         }
         // Queued by a file event: the file itself, or a folder it arrived in.
         var queued = false

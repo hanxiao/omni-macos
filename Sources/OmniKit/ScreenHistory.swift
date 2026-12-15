@@ -68,6 +68,11 @@ public final class ScreenHistory: @unchecked Sendable {
     public static let maxSegmentFrames = 720
     public static let maxSegmentSeconds = 3600.0
     public static let sessionGap = 300.0
+    /// How long before the second it is named by a segment's first shot may be: the segments of
+    /// 0.20.10 and before, named by the next free second when theirs was taken (`writer(for:)`).
+    /// One second a segment begun on that display inside the same second; eight is more than a
+    /// display changing its size does.
+    static let nameSlack = 8.0
     /// The furthest either side of a moment its session is followed.
     public static let sessionReach = 16 * 3600.0
     /// THE INDEX READS THE DESKTOP AT A PIXEL A POINT, never more than the frame has: 1920 x 1080 for
@@ -137,6 +142,13 @@ public final class ScreenHistory: @unchecked Sendable {
     private var lastStored: [UInt32: ScreenSignature] = [:]
     private var failure: String?
     private var gates: [UInt32: ScreenGate] = [:]
+    /// The next shot's write fails: what a full disk does, for a test.
+    var failNextWriteForTest = false
+    /// Counts the segments written again without some of their frames (`rewrite`).
+    private(set) var rewrites = 0
+    /// The pictures written out of the history (`export`), by the path of the shot each is of:
+    /// what a delete, a prune and a clear take back. Under `lock`.
+    private var exports: [String: Set<URL>] = [:]
     /// A place in the video being read: a decoder, the frame it gave last and the segment it has
     /// open. One while one frame is asked for at a time; `readerCount` while several are (a page
     /// of results that are shots, each a jump to another key frame: docs/screenshots.md, "A shot
@@ -236,7 +248,10 @@ public final class ScreenHistory: @unchecked Sendable {
         }
         let (record, payloadOffset) = Self.record(time: time, isKey: encoded.isKey, indexed: flagged, number: flagged ? number ?? 0 : 0,
                                                   app: cleanApp, title: cleanTitle, sets: encoded.parameterSets, payload: encoded.data)
-        do { try writer.handle.write(contentsOf: record) } catch {
+        do {
+            if failNextWriteForTest { failNextWriteForTest = false; throw CocoaError(.fileWriteUnknown) }
+            try writer.handle.write(contentsOf: record)
+        } catch {
             failure = error.localizedDescription
             drop(writer, display: display)
             return nil
@@ -259,12 +274,16 @@ public final class ScreenHistory: @unchecked Sendable {
 
     /// The first of a name's numbers no indexed shot has: the plain name, unless another display
     /// showed the same window in the same second. nil when all eight are taken. Called under `writing`.
+    ///
+    /// A PATH IS FREE WHEN NO SHOT THE HISTORY HOLDS IS FOUND AT IT (`frame(atPath:)`), not when no
+    /// shot of that second has it. A name is a time of day on the clock of its segment, and two
+    /// moments spell the same one: the hour the clocks go back is lived twice, and so is any hour
+    /// after a flight west. The same window at both was given the path the first shot had, and
+    /// the index held one row for two shots, the second read as the first.
     private func freeNumber(time: Double, info: Info, app: String, title: String) -> Int? {
         guard info.side > 0, !stillsPending else { return nil }
-        let second = Double(Self.second(time))
-        let taken = Set(shots(from: second - 1, to: second + 1).compactMap { path(of: $0) })
         return (1 ... Self.stillNumbers).first {
-            !taken.contains(root + "/" + Self.spelled(time: time, offset: info.offset, app: app, title: title, number: $0))
+            frame(atPath: root + "/" + Self.spelled(time: time, offset: info.offset, app: app, title: title, number: $0)) == nil
         }
     }
 
@@ -280,6 +299,10 @@ public final class ScreenHistory: @unchecked Sendable {
         lock.withLock { _ = live.remove(writer.name) }
         writers[display] = nil
         lastStored[display] = nil
+        // The gate remembered the shot when it admitted it, and the shot was not stored: kept, the
+        // next look at the same screen was "already in the index". Read again from what the index
+        // holds (`gate(for:)`).
+        gates[display] = nil
     }
 
     /// Close the open segments. The next shot starts new ones.
@@ -336,10 +359,16 @@ public final class ScreenHistory: @unchecked Sendable {
         }
         guard let encoder = ScreenFrameEncoder(width: width, height: height) else { return nil }
         try? FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
-        var start = Int(time)
+        // A NAME THAT IS TAKEN GIVES WAY TO AN EARLIER SECOND, NEVER A LATER ONE. A segment is named
+        // by a second none of its shots is before, and everything that picks segments by their
+        // start (a span of time, a delete, a path, a link) relies on it. 0.20.10 and before took
+        // the next free second: Screenshots turned off and on, or a display that changed size,
+        // inside one second named the segment for a time after its first shot, and a delete of
+        // that shot's moment left it in the history (`nameSlack` reads the ones already written).
+        var start = Int(time.rounded(.down))
         var name = "\(start)-\(display).\(Self.segmentExtension)"
         while FileManager.default.fileExists(atPath: history.appendingPathComponent(name).path) {
-            start += 1; name = "\(start)-\(display).\(Self.segmentExtension)"
+            start -= 1; name = "\(start)-\(display).\(Self.segmentExtension)"
         }
         var header = Data("OMNISCR1".utf8)
         for v in [UInt32(width), UInt32(height), display, Self.packed(info)] { header.append(le: v) }
@@ -574,7 +603,7 @@ public final class ScreenHistory: @unchecked Sendable {
     /// The shots taken in a span of time, oldest first.
     public func shots(from: Double, to: Double) -> [Shot] {
         var out: [Shot] = []
-        for ref in refs() where ref.start <= to && ref.start >= from - Self.maxSegmentSeconds - 1 {
+        for ref in refs() where ref.start <= to + Self.nameSlack && ref.start >= from - Self.maxSegmentSeconds - 1 {
             for f in frames(of: ref.name) where f.shot.time >= from && f.shot.time <= to { out.append(f.shot) }
         }
         return out.sorted { $0.time < $1.time }
@@ -897,7 +926,7 @@ public final class ScreenHistory: @unchecked Sendable {
         for ref in refs() where ref.start >= Double(wall) - reach && ref.start <= Double(wall) + reach {
             guard let info = info(of: ref.name), info.side > 0 else { continue }
             let second = wall - info.offset * 60
-            guard Double(second) >= ref.start - 1, Double(second) <= ref.start + Self.maxSegmentSeconds + 1 else { continue }
+            guard Double(second) >= ref.start - Self.nameSlack, Double(second) <= ref.start + Self.maxSegmentSeconds + 1 else { continue }
             for f in frames(of: ref.name) where f.shot.number > 0 && Self.second(f.shot.time) == second {
                 if self.path(of: f.shot) == path { return f }
             }
@@ -910,8 +939,13 @@ public final class ScreenHistory: @unchecked Sendable {
     /// What a served answer names a shot by (docs/screenshots.md, "A shot as a link"). The path
     /// the index holds has no file behind it and spaces in it, so an agent that opens it with its
     /// own reader finds nothing; a link says it is Omni's to read. Its second in UTC as fourteen
-    /// digits (local time repeats when the clocks go back), and `/<display>` when another indexed
-    /// shot shares that second.
+    /// digits (local time repeats when the clocks go back), and `/<display>` when another display
+    /// has a shot of that second, indexed or not.
+    ///
+    /// OR NOT: a stored shot is indexed afterwards when the screen settles on it (`record`), and a
+    /// link that named no display because the other display's shot was not in the index then
+    /// named two shots, which is none (`shot(atLink:)`): an answer's link stopped reading
+    /// seconds after it was given.
     public static let linkScheme = "omni://screenshots"
 
     public func link(of shot: Shot) -> String? {
@@ -919,7 +953,7 @@ public final class ScreenHistory: @unchecked Sendable {
         let second = Self.second(shot.time)
         let wall = Self.wallClock(second)
         let digits = String((wall.day + wall.time).filter(\.isNumber))
-        let shared = indexedFrames(atSecond: second).contains { $0.shot.id != shot.id }
+        let shared = frames(atSecond: second).contains { $0.shot.display != shot.display || ($0.shot.number > 0 && $0.shot.id != shot.id) }
         return Self.linkScheme + "/" + digits + (shared ? "/\(shot.display)" : "")
     }
 
@@ -934,7 +968,7 @@ public final class ScreenHistory: @unchecked Sendable {
         guard (1 ... 2).contains(parts.count), let second = Self.linkSeconds(parts[0]) else { return nil }
         var display: UInt32?
         if parts.count == 2 { guard let d = UInt32(parts[1]) else { return nil }; display = d }
-        let found = indexedFrames(atSecond: second).filter { display == nil || $0.shot.display == display }
+        let found = frames(atSecond: second).filter { $0.shot.number > 0 && (display == nil || $0.shot.display == display) }
         return found.count == 1 ? found[0].shot : nil
     }
 
@@ -953,12 +987,12 @@ public final class ScreenHistory: @unchecked Sendable {
         return wallSeconds(at(0, 4) + "-" + at(4, 2) + "-" + at(6, 2) + " " + at(8, 2) + "." + at(10, 2) + "." + at(12, 2))
     }
 
-    /// The indexed shots of one second, on every display: the segments that could hold it.
-    private func indexedFrames(atSecond second: Int) -> [Frame] {
+    /// The shots of one second, on every display: the segments that could hold it.
+    private func frames(atSecond second: Int) -> [Frame] {
         let t = Double(second)
-        return refs().filter { $0.start <= t + 1 && $0.start >= t - Self.maxSegmentSeconds - 1 }
+        return refs().filter { $0.start <= t + Self.nameSlack && $0.start >= t - Self.maxSegmentSeconds - 1 }
             .flatMap { frames(of: $0.name) }
-            .filter { $0.shot.number > 0 && Self.second($0.shot.time) == second }
+            .filter { Self.second($0.shot.time) == second }
     }
 
     /// The size the index reads a shot at: the desktop at a pixel a point (`stillSide`).
@@ -990,9 +1024,58 @@ public final class ScreenHistory: @unchecked Sendable {
     /// An indexed shot as a picture file in `folder`, named as its path is and dated at the shot:
     /// what leaves the app when a result is dragged out, shared or opened in another app. A HEIC at
     /// a pixel a point, marked as a screen capture, as 0.20.2 kept one for every indexed shot.
+    ///
+    /// A SHOT THAT LEAVES THE HISTORY TAKES THIS FILE WITH IT (`removeExports`): a shot the user
+    /// deleted was still a picture in the folder it had been written to, for as long as the app
+    /// ran. The file is noted before it is written and the shot looked for again after, so a
+    /// delete on another thread either finds the note or is found here.
     public func export(_ shot: Shot, to folder: URL) -> URL? {
         guard let path = path(of: shot) else { return nil }
-        let url = folder.appendingPathComponent((path as NSString).lastPathComponent)
+        let url = folder.appendingPathComponent(Self.exportName((path as NSString).lastPathComponent, number: shot.number))
+        lock.withLock { _ = exports[path, default: []].insert(url) }
+        guard let written = write(shot, to: url, in: folder) else { return nil }
+        guard let held = self.shot(atPath: path), held.time == shot.time else {
+            removeExports(of: [path])
+            return nil
+        }
+        return written
+    }
+
+    /// The name a shot's file is written under: its path's, and no longer than a name may be.
+    ///
+    /// A FILE NAME IS 255 UTF-16 UNITS AT THE MOST (APFS, measured: 255 characters of three bytes
+    /// each are a name and 256 are not; 23 family emoji, 575 bytes and 253 units, are one and 24
+    /// are not). A name here is a date, an app of forty characters and a title of eighty, and a
+    /// character is one unit in most scripts and several where it is a letter and its marks (Thai,
+    /// Devanagari, Tamil) or an emoji: such a title made a name no file can have, and Quick Look,
+    /// a drag, Copy and Share of that shot did nothing. The name gives up whole characters from
+    /// the end of its title, and keeps its number.
+    static func exportName(_ name: String, number: Int) -> String {
+        let limit = 255
+        guard name.utf16.count > limit else { return name }
+        let tail = (number > 1 ? " \(number)" : "") + ".heic"
+        guard name.hasSuffix(tail) else { return name }
+        var body = String(name.dropLast(tail.count))
+        while !body.isEmpty, body.utf16.count + tail.utf16.count > limit { body.removeLast() }
+        return body.trimmingCharacters(in: .whitespaces) + tail
+    }
+
+    /// Takes back the pictures written out for these shots' paths. Not under `lock`: a file is
+    /// removed outside it.
+    private func removeExports(of paths: [String]) {
+        let files: [URL] = lock.withLock {
+            guard !exports.isEmpty else { return [] }
+            return paths.flatMap { exports.removeValue(forKey: $0) ?? [] }
+        }
+        for file in files { unlink(file.path) }
+    }
+
+    private func removeAllExports() {
+        let files = lock.withLock { () -> [URL] in defer { exports.removeAll() }; return exports.values.flatMap { $0 } }
+        for file in files { unlink(file.path) }
+    }
+
+    private func write(_ shot: Shot, to url: URL, in folder: URL) -> URL? {
         if let made = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]), (made.fileSize ?? 0) > 0,
            let date = made.contentModificationDate, abs(date.timeIntervalSince1970 - shot.time) <= 0.002 { return url }
         guard let image = picture(of: shot)?.image else { return nil }
@@ -1066,7 +1149,13 @@ public final class ScreenHistory: @unchecked Sendable {
             }
         }
         if out.hasPrefix(".") { out.removeFirst() }
-        return out.count > limit ? String(out.prefix(limit)).trimmingCharacters(in: .whitespaces) : out
+        if out.count > limit { out = String(out.prefix(limit)).trimmingCharacters(in: .whitespaces) }
+        // A CHARACTER IS AS MANY BYTES AS ITS MARKS MAKE IT: a title of eighty letters, each under a
+        // thousand combining accents, is 160 KB, and a record keeps a name's length in sixteen
+        // bits (a trap, on a title any web page can set). Sixteen bytes a character holds every
+        // script and every emoji there is a name in.
+        while out.utf8.count > limit * 16 { out.removeLast() }
+        return out
     }
 
     /// Minutes from UTC at a moment, on the clock a name is spelled by: the app's time zone, which
@@ -1418,22 +1507,46 @@ public final class ScreenHistory: @unchecked Sendable {
         writing.lock(); defer { writing.unlock() }
         let fm = FileManager.default
         removeStaleRewrites()
+        // A SEGMENT WHOSE HOUR HAS RUN OUT IS NOT BEING WRITTEN, whoever holds it open: the next
+        // shot of its display starts another (`writer(for:)`). A display that went away (a laptop
+        // taken off its desk) never sent that shot, so its last segment stayed open and was never
+        // old enough to go, with its encoder and its file, for as long as the app ran.
+        for (display, w) in Array(writers) where w.started + Self.maxSegmentSeconds < cutoff {
+            try? w.handle.close()
+            lock.withLock { _ = live.remove(w.name) }
+            writers[display] = nil; lastStored[display] = nil; gates[display] = nil
+        }
         var gone: [String] = []
-        var removed = false
+        var names: [String] = []
         let open = Set(writers.values.map(\.name))
         for ref in refs() where ref.start + Self.maxSegmentSeconds < cutoff && !open.contains(ref.name) {
             let url = history.appendingPathComponent(ref.name)
             let paths = (Self.list(url)?.shots ?? []).map { root + "/" + $0.rel }
             guard (try? fm.removeItem(at: url)) != nil else { continue }
             gone += paths
-            removed = true
+            names.append(ref.name)
             lock.withLock { tables[ref.name] = nil; infos[ref.name] = nil; tableChanges += 1 }
         }
-        if removed {
-            lock.withLock { listing = nil }
-            dropReaders()
+        guard !names.isEmpty else { return nil }
+        lock.withLock { listing = nil }
+        dropReaders()
+        forgetCataloged(names)
+        removeExports(of: gone)
+        return gone
+    }
+
+    /// WHAT LEFT THE HISTORY LEAVES THE CATALOG WITH IT. `shots.catalog` keeps every indexed shot's
+    /// path, which is its app and its window's title, and was written only when a pass next asked
+    /// for the list: a shot the user deleted was still named on the disk until then, and for
+    /// good with indexing paused. A segment that is gone or written again has no entry; the next
+    /// list reads it from the video. Called under `writing`.
+    private func forgetCataloged(_ names: [String]) {
+        cataloging.withLock {
+            var catalog = readCatalog()
+            let before = catalog.count
+            for name in names { catalog[name] = nil }
+            if catalog.count != before { writeCatalog(catalog) }
         }
-        return removed ? gone : nil
     }
 
     public struct Deleted: Sendable {
@@ -1455,18 +1568,41 @@ public final class ScreenHistory: @unchecked Sendable {
     /// caller has dropped the paths, the next pass drops them: `indexedShots` no longer lists them.
     @discardableResult
     public func delete(from: Double, to: Double, display: UInt32? = nil) -> Deleted {
+        delete([Span(from: from, to: to, display: display)])
+    }
+
+    /// A span of time, on one display or on all of them.
+    public struct Span: Sendable {
+        public let from: Double, to: Double, display: UInt32?
+        public init(from: Double, to: Double, display: UInt32? = nil) { self.from = from; self.to = to; self.display = display }
+    }
+
+    /// Delete the shots of several spans at once. A SEGMENT IS WRITTEN AGAIN ONCE, HOWEVER MANY OF
+    /// THE SPANS FALL IN IT: forty results selected and deleted were forty spans, and one at a
+    /// time each wrote its segment again and encoded the frames after it again, the same segment
+    /// as often as it had shots among them.
+    @discardableResult
+    public func delete(_ spans: [Span]) -> Deleted {
         writing.lock(); defer { writing.unlock() }
-        let fm = FileManager.default
         removeStaleRewrites()
-        func doomed(_ f: Frame) -> Bool { f.shot.time >= from && f.shot.time <= to }
-        let touched = refs().filter { ref in
-            ref.start <= to && ref.start >= from - Self.maxSegmentSeconds - 1 && (display == nil || ref.display == display)
-                && frames(of: ref.name).contains(where: doomed)
+        func reaches(_ span: Span, _ ref: Ref) -> Bool {
+            ref.start <= span.to + Self.nameSlack && ref.start >= span.from - Self.maxSegmentSeconds - 1
+                && (span.display == nil || ref.display == span.display)
+        }
+        var touched: [(ref: Ref, spans: [Span])] = []
+        for ref in refs() {
+            let near = spans.filter { reaches($0, ref) }
+            guard !near.isEmpty else { continue }
+            if frames(of: ref.name).contains(where: { f in near.contains { f.shot.time >= $0.from && f.shot.time <= $0.to } }) {
+                touched.append((ref, near))
+            }
         }
 
         var shots = 0, lost = 0, removedFile = false
         var gone: [String] = []
-        for ref in touched {
+        var names: [String] = []
+        for (ref, near) in touched {
+            func doomed(_ f: Frame) -> Bool { near.contains { f.shot.time >= $0.from && f.shot.time <= $0.to } }
             let table = frames(of: ref.name)
             let before = Set(table.compactMap { path(of: $0.shot) })
             let url = history.appendingPathComponent(ref.name)
@@ -1479,6 +1615,7 @@ public final class ScreenHistory: @unchecked Sendable {
             if rewritten != nil { lock.withLock { tables[ref.name] = nil; tableChanges += 1 } }
             dropReaders()
             guard let rewritten else { continue }       // the segment is as it was: nothing of it is counted
+            names.append(ref.name)
             shots += table.count - rewritten.kept - rewritten.lost
             lost += rewritten.lost
             // What the index held of this segment and the segment no longer has: the deleted shots,
@@ -1494,6 +1631,8 @@ public final class ScreenHistory: @unchecked Sendable {
         if removedFile { lock.withLock { listing = nil } }
         // What the index held of a display is what its gate remembers: read again from what is left.
         if !gone.isEmpty { gates.removeAll() }
+        if !names.isEmpty { forgetCataloged(names) }
+        removeExports(of: gone)
         return Deleted(shots: shots, paths: gone.sorted(), lost: lost)
     }
 
@@ -1502,6 +1641,7 @@ public final class ScreenHistory: @unchecked Sendable {
     /// untouched. Called under `writing`.
     private func rewrite(_ url: URL, table: [Frame], without doomed: (Frame) -> Bool) -> (kept: Int, lost: Int)? {
         let fm = FileManager.default
+        rewrites += 1
         guard table.contains(where: { !doomed($0) }) else {
             return (try? fm.removeItem(at: url)) != nil ? (0, 0) : nil
         }
@@ -1572,6 +1712,7 @@ public final class ScreenHistory: @unchecked Sendable {
         try? fm.removeItem(at: stills)
         lock.withLock { tables.removeAll(); infos.removeAll(); listing = nil; tableChanges += 1 }
         dropReaders()       // after the files went: none is held open, deleted and still on the disk
+        removeAllExports()
     }
 
     /// Bytes on disk.

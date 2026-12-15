@@ -505,10 +505,15 @@ final class ScreenHistoryTests: XCTestCase {
         XCTAssertEqual(short.shots(from: 0, to: t0 + 20 * day).map(\.app), ["New", "New", "New"])
         XCTAssertEqual(indexed(short), Array(all.suffix(3)))
         for path in all.prefix(3) { XCTAssertNil(short.shot(atPath: path)) }
-        // The segment being written is never pruned, whatever the cutoff.
-        XCTAssertEqual(short.prune(olderThan: t0 + 100 * day), Array(all[3 ..< 5]))
-        XCTAssertEqual(short.shots(from: 0, to: t0 + 20 * day).count, 1)
+        // A segment is not pruned while its hour runs, written or closed.
+        XCTAssertNil(short.prune(olderThan: t0 + 10 * day + 1800))
+        XCTAssertEqual(short.shots(from: 0, to: t0 + 20 * day).count, 3)
         XCTAssertNotNil(short.record(frame(page: 20), time: t0 + 10 * day + 5, display: 1, app: "New", title: "", settled: false))
+        // Its hour over, the one being written takes no more shots and goes with the rest (a
+        // display that went away never sent the shot that would have closed it).
+        XCTAssertEqual(short.prune(olderThan: t0 + 100 * day)?.count, 4)
+        XCTAssertTrue(short.shots(from: 0, to: t0 + 20 * day).isEmpty)
+        XCTAssertNotNil(short.record(frame(page: 21), time: t0 + 100 * day, display: 1, app: "New", title: "", settled: false))
         short.stop()
     }
 
@@ -1308,5 +1313,200 @@ final class ScreenHistoryTests: XCTestCase {
             XCTAssertEqual(below(again), want.paths, label)
             XCTAssertEqual(below(open(in: copy)), want.paths, label)
         }
+    }
+}
+
+// MARK: - The review of 2026-12-14
+
+extension ScreenHistoryTests {
+    /// A segment is named by the second it began in, and by the next free one when that name is
+    /// taken (Screenshots turned off and on, or a display that changed size, within a second). Its
+    /// first shot was then earlier than its name, and everything that picks segments by their
+    /// start (a listing, a delete, a path) looked past it.
+    func testAShotIsFoundAtItsOwnTimeWhenItsSegmentsNameWasTaken() throws {
+        let a = try XCTUnwrap(history.record(frame(page: 1), time: t0 + 0.1, display: 1, app: "Xcode", title: "a", settled: false))
+        history.stop()
+        let b = try XCTUnwrap(history.record(frame(page: 2), time: t0 + 0.4, display: 1, app: "Xcode", title: "b", settled: false))
+        XCTAssertNotEqual(a.shot.segment, b.shot.segment, "the probe: both in one segment")
+        let tb = b.shot.time
+        XCTAssertEqual(history.shots(from: tb, to: tb).map(\.title), ["b"])
+        XCTAssertEqual(history.shot(atPath: try XCTUnwrap(b.path)), b.shot)
+        XCTAssertEqual(history.delete(from: tb, to: tb).shots, 1, "a delete of its moment left it")
+        XCTAssertEqual(history.shots(from: 0, to: t0 + 100).map(\.title), ["a"])
+    }
+
+    /// Local time repeats when the clocks go back, and a shot's path is spelled in local time: the
+    /// same window an hour later, on a clock an hour behind, took the path the first shot has.
+    func testAShotsPathIsItsOwnWhenTheClocksGoBack() throws {
+        let system = NSTimeZone.default
+        defer { NSTimeZone.default = system }
+        NSTimeZone.default = TimeZone(secondsFromGMT: -7 * 3600)!
+        let a = try XCTUnwrap(history.record(frame(page: 1), time: t0, display: 1, app: "Xcode", title: "a.swift", settled: false))
+        NSTimeZone.default = TimeZone(secondsFromGMT: -8 * 3600)!
+        let b = try XCTUnwrap(history.record(frame(page: 2), time: t0 + 3600, display: 1, app: "Xcode", title: "a.swift", settled: false))
+        let pathA = try XCTUnwrap(a.path), pathB = try XCTUnwrap(b.path)
+        XCTAssertNotEqual(pathA, pathB)
+        XCTAssertEqual(history.shot(atPath: pathA)?.time, t0)
+        XCTAssertEqual(history.shot(atPath: pathB)?.time, t0 + 3600)
+        XCTAssertEqual(Set(indexed()), [pathA, pathB])
+    }
+
+    /// The list of indexed shots is kept beside the video (shots.catalog), each with its app and
+    /// window title: a deleted or pruned shot's stayed in it until the next index pass.
+    func testADeletedShotLeavesTheCatalog() throws {
+        func catalogHolds(_ words: String) -> Bool {
+            let catalog = dir.appendingPathComponent("Screen History/shots.catalog")
+            return (try? Data(contentsOf: catalog))?.range(of: Data(words.utf8)) != nil
+        }
+        _ = try XCTUnwrap(history.record(frame(page: 1), time: t0, display: 1, app: "Bank", title: "Statement 4411", settled: false))
+        _ = try XCTUnwrap(history.record(frame(page: 2), time: t0 + 5, display: 1, app: "Notes", title: "Shopping", settled: false))
+        history.stop()
+        XCTAssertEqual(indexed().count, 2)
+        XCTAssertTrue(catalogHolds("Statement 4411"), "control: the catalog has the title")
+        XCTAssertEqual(history.delete(from: t0, to: t0).shots, 1)
+        XCTAssertFalse(catalogHolds("Statement 4411"), "a deleted shot's title is still on disk")
+        XCTAssertEqual(indexed().count, 1)
+        XCTAssertTrue(catalogHolds("Shopping"))
+        XCTAssertNotNil(history.prune(olderThan: t0 + 10 * 86_400))
+        XCTAssertFalse(catalogHolds("Shopping"), "a pruned shot's title is still on disk")
+    }
+
+    /// A link names a second, and a display when two shots share it. One made while the other
+    /// display's frame of that second was stored but not indexed named no display, and stopped
+    /// reading when that frame was indexed afterwards (the screen had settled on it).
+    func testALinkStillReadsWhenAnotherDisplaysFrameIsIndexedLater() throws {
+        _ = history.record(frame(page: 7), time: t0, display: 2, app: "Notes", title: "n", settled: false)
+        let a = try XCTUnwrap(history.record(frame(page: 1), time: t0 + 10, display: 1, app: "Xcode", title: "a", settled: false))
+        let b = try XCTUnwrap(history.record(frame(page: 7, typed: 6), time: t0 + 10.04, display: 2, app: "Notes", title: "n", settled: false))
+        XCTAssertFalse(b.shot.indexed, "the probe: the second display's frame was indexed at once")
+        let link = try XCTUnwrap(history.link(of: a.shot))
+        XCTAssertEqual(history.shot(atLink: link), a.shot)
+        let later = history.record(frame(page: 7, typed: 6), time: t0 + 16, display: 2, app: "Notes", title: "n", settled: true)
+        XCTAssertEqual(later?.shot.indexed, true, "the probe: the settled look indexed nothing")
+        XCTAssertEqual(history.shot(atLink: link)?.time, t0 + 10)
+    }
+
+    /// A display that went away (a laptop undocked) kept its last segment open: retention never
+    /// took it, and its encoder and file stayed.
+    func testADisplayThatWentAwayIsPrunedWithTheRest() throws {
+        let day = 86_400.0
+        _ = try XCTUnwrap(history.record(frame(page: 1), time: t0, display: 2, app: "External", title: "", settled: false))
+        _ = try XCTUnwrap(history.record(frame(page: 2), time: t0 + 40 * day, display: 1, app: "Main", title: "", settled: false))
+        XCTAssertEqual(history.prune(olderThan: t0 + 10 * day)?.count, 1)
+        XCTAssertTrue(history.shots(from: 0, to: t0 + day).isEmpty)
+        // The segment a display is still writing stays, whatever its first shot's age.
+        XCTAssertNil(history.prune(olderThan: t0 + 40 * day + 1800))
+        XCTAssertEqual(history.shots(from: 0, to: t0 + 50 * day).map(\.app), ["Main"])
+        XCTAssertNotNil(history.record(frame(page: 3), time: t0 + 40 * day + 5, display: 2, app: "External", title: "", settled: false))
+    }
+
+    /// A shot leaves the app as a file named as its path is. A file name holds 255 UTF-16 units,
+    /// and a title of eighty characters is more where a character is several (an emoji, a Thai or
+    /// Devanagari letter and its marks): nothing was written, and Quick Look, a drag, Copy and
+    /// Share of that result did nothing. Two shots that share a name keep their numbers.
+    func testAShotWithALongTitleLeavesTheAppAsAFile() throws {
+        let flag = "\u{1F1EF}\u{1F1F5}"       // one character, four UTF-16 units
+        let title = String(repeating: flag, count: 80)
+        let a = try XCTUnwrap(history.record(frame(page: 1), time: t0 + 0.1, display: 1, app: "Messages", title: title, settled: false))
+        let b = try XCTUnwrap(history.record(frame(page: 2), time: t0 + 0.2, display: 2, app: "Messages", title: title, settled: false))
+        XCTAssertGreaterThan((try XCTUnwrap(a.path) as NSString).lastPathComponent.utf16.count, 255, "the probe: the name fits")
+        let out = dir.appendingPathComponent("out")
+        let urlA = try XCTUnwrap(history.export(a.shot, to: out)), urlB = try XCTUnwrap(history.export(b.shot, to: out))
+        for url in [urlA, urlB] {
+            XCTAssertLessThanOrEqual(url.lastPathComponent.utf16.count, 255)
+            XCTAssertGreaterThan((try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0, 0)
+        }
+        XCTAssertTrue(urlA.lastPathComponent.hasSuffix(flag + ".heic"), "a character was cut in two")
+        XCTAssertEqual(urlA.lastPathComponent.unicodeScalars.filter { $0.value == 0x1F1EF }.count,
+                       urlA.lastPathComponent.unicodeScalars.filter { $0.value == 0x1F1F5 }.count)
+        XCTAssertTrue(urlB.lastPathComponent.hasSuffix(" 2.heic"))
+        XCTAssertNotEqual(urlA, urlB)
+        XCTAssertEqual(history.export(a.shot, to: out), urlA, "the same file the second time")
+        // A name that fits is the path's own.
+        let c = try XCTUnwrap(history.record(frame(page: 3), time: t0 + 5, display: 1, app: String(repeating: "設", count: 40),
+                                             title: String(repeating: "計", count: 80), settled: false))
+        XCTAssertEqual(try XCTUnwrap(history.export(c.shot, to: out)).lastPathComponent, (try XCTUnwrap(c.path) as NSString).lastPathComponent)
+    }
+
+    /// A shot that could not be written is not one the gate remembers: the same screen at the next
+    /// look is stored and indexed. (The gate remembered it when it admitted it, before the write.)
+    func testAShotThatCouldNotBeWrittenIsIndexedAtTheNextLook() throws {
+        XCTAssertNotNil(history.record(frame(page: 1), time: t0, display: 1, app: "Xcode", title: "a", settled: false))
+        history.failNextWriteForTest = true
+        XCTAssertNil(history.record(frame(page: 2), time: t0 + 5, display: 1, app: "Notes", title: "b", settled: false))
+        XCTAssertNotNil(history.lastFailure, "the probe: the write did not fail")
+        let again = try XCTUnwrap(history.record(frame(page: 2), time: t0 + 10, display: 1, app: "Notes", title: "b", settled: false))
+        XCTAssertTrue(again.shot.indexed, "the screen that was never stored is taken for one the index holds")
+        XCTAssertEqual(indexed().count, 2)
+    }
+
+    /// A character is as many bytes as its marks make it, and a record keeps a name's length in
+    /// sixteen bits: a title of eighty letters under a thousand accents each was a trap.
+    func testATitleOfManyBytesIsStored() throws {
+        let title = String(repeating: "a" + String(repeating: "\u{0301}", count: 1000), count: 80)
+        XCTAssertGreaterThan(title.utf8.count, Int(UInt16.max), "the probe: the title fits sixteen bits")
+        let r = try XCTUnwrap(history.record(frame(page: 1), time: t0, display: 1, app: "Safari", title: title, settled: false))
+        XCTAssertLessThanOrEqual(r.shot.title.utf8.count, 80 * 16)
+        history.stop()
+        XCTAssertEqual(open().shots(from: 0, to: t0 + 1).map(\.title), [r.shot.title])
+    }
+
+    /// 0.20.10 and before named a segment by the next free second when its own was taken, so a
+    /// history already on the disk has segments named for a time after their first shot. They
+    /// are read where their shots are.
+    func testASegmentNamedAfterItsFirstShotIsReadWhereItsShotsAre() throws {
+        let a = try XCTUnwrap(history.record(frame(page: 1), time: t0 + 0.3, display: 1, app: "Xcode", title: "a", settled: false))
+        history.stop()
+        let folder = dir.appendingPathComponent("Screen History")
+        try FileManager.default.moveItem(at: folder.appendingPathComponent(a.shot.segment),
+                                         to: folder.appendingPathComponent("\(Int(t0) + 2)-1.\(ScreenHistory.segmentExtension)"))
+        let reopened = open()
+        let ta = a.shot.time
+        XCTAssertEqual(reopened.shots(from: ta, to: ta).map(\.title), ["a"])
+        XCTAssertEqual(reopened.shot(atPath: try XCTUnwrap(a.path))?.time, ta)
+        XCTAssertEqual(reopened.delete(from: ta, to: ta).shots, 1)
+        XCTAssertTrue(reopened.shots(from: 0, to: t0 + 100).isEmpty)
+    }
+
+    /// Forty results deleted are forty spans: each segment is written again once, not once a shot.
+    func testManySpansWriteASegmentAgainOnce() throws {
+        var recorded: [ScreenHistory.Recorded] = []
+        for i in 0 ..< 12 {
+            recorded.append(try XCTUnwrap(history.record(frame(page: i + 1), time: t0 + Double(i) * 5, display: 1, app: "App", title: "\(i)", settled: false)))
+        }
+        XCTAssertEqual(Set(recorded.map(\.shot.segment)).count, 1, "the probe: more than one segment")
+        let doomed = [1, 4, 5, 9]
+        let before = history.rewrites
+        let d = history.delete(doomed.map { ScreenHistory.Span(from: recorded[$0].shot.time, to: recorded[$0].shot.time, display: 1) })
+        XCTAssertEqual(history.rewrites - before, 1)
+        XCTAssertEqual(d.shots, 4)
+        XCTAssertEqual(d.paths, doomed.compactMap { recorded[$0].path }.sorted())
+        XCTAssertEqual(history.shots(from: 0, to: t0 + 100).map(\.title), (0 ..< 12).filter { !doomed.contains($0) }.map(String.init))
+        // What is left still decodes: the frames after a deleted one were encoded again.
+        for shot in history.shots(from: 0, to: t0 + 100) { XCTAssertNotNil(history.pixels(shot), "shot \(shot.title)") }
+        // A span on another display takes nothing.
+        XCTAssertEqual(history.delete([ScreenHistory.Span(from: 0, to: t0 + 100, display: 2)]).shots, 0)
+    }
+
+    /// A SHOT THE USER DELETED IS GONE FROM THE DISK: the picture written out for Quick Look, a
+    /// drag, Copy or Share goes with it, and with a prune and a clear.
+    func testADeletedShotsExportedPictureGoesWithIt() throws {
+        let out = dir.appendingPathComponent("out")
+        func shot(_ page: Int, _ at: Double, _ title: String) throws -> (ScreenHistory.Shot, URL) {
+            let r = try XCTUnwrap(history.record(frame(page: page), time: at, display: 1, app: "Bank", title: title, settled: false))
+            return (r.shot, try XCTUnwrap(history.export(r.shot, to: out)))
+        }
+        func there(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+        let (_, a) = try shot(1, t0, "Statement"), (_, b) = try shot(2, t0 + 5, "Transfer")
+        XCTAssertTrue(there(a) && there(b), "control")
+        XCTAssertEqual(history.delete(from: t0, to: t0).shots, 1)
+        XCTAssertFalse(there(a), "the deleted shot's picture is still on disk")
+        XCTAssertTrue(there(b), "another shot's picture went with it")
+        history.stop()
+        XCTAssertNotNil(history.prune(olderThan: t0 + 10 * 86_400))
+        XCTAssertFalse(there(b), "a pruned shot's picture is still on disk")
+        let (_, c) = try shot(3, t0 + 20 * 86_400, "Savings")
+        history.clear()
+        XCTAssertFalse(there(c), "a cleared shot's picture is still on disk")
     }
 }
