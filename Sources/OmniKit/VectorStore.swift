@@ -19620,3 +19620,14 @@ public enum OmniError: Error, CustomStringConvertible {
         }
     }
 }
+
+extension OmniError: LocalizedError {
+    /// What `localizedDescription` shows: without it a failed download reads "The operation couldn't be
+    /// completed. (OmniKit.OmniError error 5.)".
+    public var errorDescription: String? {
+        switch self {
+        case .store(let m), .storeUnavailable(let m), .storeNeedsSpace(let m), .storeBusy(let m), .model(let m), .extraction(let m): m
+        case .storeNewer: description
+        }
+    }
+}
