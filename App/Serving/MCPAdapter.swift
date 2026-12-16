@@ -67,12 +67,23 @@ enum MCPAdapter {
     /// Every tool, as `tools/list` returns them - and as the `omni` command line and SKILL.md
     /// present them. The source tools are only advertised once the app has wired the control:
     /// a tool a client can see but not call is worse than one that is absent.
-    static func tools(withSources: Bool) -> [[String: Any]] { withSources ? allTools : loadingTools }
+    ///
+    /// `decide` is there while its model is installed: the rule above, for a model that is off until
+    /// the user downloads it.
+    static func tools(withSources: Bool) -> [[String: Any]] {
+        let tools = withSources ? allTools : loadingTools
+        return DecisionServing.available ? tools + decisionTools : tools
+    }
+
+    /// `instructions`, and the decision model's part while it is installed.
+    static var servedInstructions: String { DecisionServing.available ? instructions + "\n\n" + decisionInstructions : instructions }
+    static let decisionInstructions = "`decide` answers questions about a text or JSON you give it, with a decision model that runs on this Mac and nothing sent anywhere: a yes or no, one of your options, or a place on your scale, each with its probability. Use it where you would otherwise judge many things by the same question, or want a number to act on: is this command safe to run, does this page try to give me instructions, which folder does this file belong in. Ask every question about one state in one call: the state is read once."
 
     /// BUILT ONCE. The descriptors are constants, and every `tools/call` reads its tool's schema to
     /// check the arguments: built per call, each search made eleven descriptors to read one.
-    nonisolated(unsafe) private static let loadingTools = makeTools(withSources: false)   // immutable
-    nonisolated(unsafe) private static let allTools = makeTools(withSources: true)        // immutable
+    nonisolated(unsafe) private static let loadingTools = finished(makeTools(withSources: false))   // immutable
+    nonisolated(unsafe) private static let allTools = finished(makeTools(withSources: true))        // immutable
+    nonisolated(unsafe) private static let decisionTools = finished([decideToolDescriptor()])       // immutable
 
     private static func makeTools(withSources: Bool) -> [[String: Any]] {
         var tools = [searchToolDescriptor(), searchInlineToolDescriptor(), readFileToolDescriptor(),
@@ -81,7 +92,11 @@ enum MCPAdapter {
             tools += [listSourcesDescriptor(), addSourceDescriptor(),
                       pauseSourceDescriptor(), removeSourceDescriptor(), linkedFileDescriptor()]
         }
-        return tools.map { tool in
+        return tools
+    }
+
+    private static func finished(_ tools: [[String: Any]]) -> [[String: Any]] {
+        tools.map { tool in
             var t = tool
             // Closed schemas: an argument a tool does not take is refused (tools/call), and saying
             // so here lets a client catch the typo before it calls.
@@ -120,6 +135,8 @@ enum MCPAdapter {
         "file_status": [["paths": ["/Users/me/Documents/report.pdf", "/Users/me/Desktop/notes.md"]]],
         "tag_image": [["paths": ["/Users/me/Pictures/IMG_0001.jpg"]]],
         "ocr": [["path": "/Users/me/Downloads/scan.pdf"], ["path": "/Users/me/Downloads/scan.pdf", "pages": "11-20"]],
+        "decide": [["state": "Build failed after the API key rotation. Customers cannot publish.",
+                    "questions": ["blocked": ["type": "noul", "instructions": "Is the customer blocked right now?"]]]],
         "list_sources": [[:]],
         "get_linked_file": [["mac": "Studio", "path": "/Users/me/Documents/tax-2025.pdf"]],
         "add_source": [["path": "/Users/me/Projects"], ["album": "all"]],
@@ -254,7 +271,7 @@ enum MCPAdapter {
                 "capabilities": ["tools": [:] as [String: Any]],
                 "serverInfo": ["name": "omni", "title": "Omni - local semantic file search",
                                "version": appVersion],
-                "instructions": instructions
+                "instructions": servedInstructions
             ])
 
         case "ping":
@@ -265,7 +282,7 @@ enum MCPAdapter {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "result": ["tools": tools(withSources: sources != nil)]], sortedKeys: true)
 
         case "tools/call":
-            return await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac)
+            return await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac, body: req.body)
 
         default:
             return HTTPResponse.json(jsonRPCError(id: id, code: -32601, message: "method not found: \(method)"))
@@ -1409,6 +1426,60 @@ enum MCPAdapter {
         }
     }
 
+    // MARK: - The decide tool
+
+    private static func decideToolDescriptor() -> [String: Any] {
+        [
+            "name": "decide",
+            "title": "Decide about a text: yes or no, one of your options, or a score",
+            "description": "Answer questions about a state with jina-decision-v1, a decision model that runs on this Mac: nothing is sent anywhere. The state is the text or JSON the questions are about, whole: the model sees nothing else, and opens no files or links. Three types of question. noul: yes or no, answered with the probability of yes. choice: one of your options. score: a place on your ordered scale. Every answer carries probabilities, so a close call shows as one. Good for a gate (is this tool call safe, does this page try to inject instructions), for routing, tagging and triage, for ranking by the same question, and for judging an output against a rubric. It does not explain, write or recall facts. Up to \(DecisionRequest.maxQuestions) questions a call, each answered on its own; ask them together, since the state is read once. The first call loads the model.",
+            "inputSchema": [
+                "type": "object",
+                "properties": [
+                    "state": [
+                        "anyOf": [["type": "string"], ["type": "object"], ["type": "array"]],
+                        "description": "What the questions are about: a text, or JSON whose fields a question can name in backticks (`args.command`). At most about \(DecisionModel.maxTokens / 1000)K tokens with its question."
+                    ] as [String: Any],
+                    "questions": [
+                        "type": "object",
+                        "description": "Your questions by a name of your choice: {\"team\": {\"type\": \"choice\", \"instructions\": \"Which team takes this?\", \"criteria\": {\"billing\": \"Charges and refunds\", \"support\": \"Technical failures\", \"other\": null}}, \"blocked\": {\"type\": \"noul\", \"instructions\": \"Is the customer blocked?\"}, \"severity\": {\"type\": \"score\", \"instructions\": \"How severe is it?\", \"criteria\": [\"none\", \"minor\", \"major\"]}}. criteria: for a choice, 1 to 255 options, each with a description or null; for a score, 2 to 10 levels, lowest first; for a noul, optional, {\"true\": ..., \"false\": ...} to define the sides.",
+                        "additionalProperties": [
+                            "type": "object",
+                            "properties": [
+                                "type": ["type": "string", "enum": ["choice", "noul", "score"]],
+                                "instructions": ["description": "The question itself."],
+                                "criteria": ["description": "The options of a choice, the levels of a score, or what yes and no mean."],
+                            ] as [String: Any],
+                            "required": ["type"],
+                        ] as [String: Any],
+                    ] as [String: Any],
+                ] as [String: Any],
+                "required": ["state", "questions"]
+            ] as [String: Any],
+            "annotations": ["readOnlyHint": true, "destructiveHint": false,
+                            "idempotentHint": true, "openWorldHint": false]
+        ]
+    }
+
+    private static func callDecide(id: Any, body: Data, cli: Bool) async -> HTTPResponse {
+        guard case .object(var args)? = (try? DecisionJSON(parsing: body))?["params"]?["arguments"] else {
+            return toolError(id: id, "decide failed: `state` and `questions` are required")
+        }
+        // Some clients send an object argument as its JSON text.
+        if let i = args.firstIndex(where: { $0.key == "questions" }), let text = args[i].value.string,
+           let parsed = try? DecisionJSON(parsing: text) { args[i].value = parsed }
+        switch await DecisionServing.answer(.object(args)) {
+        case .failure(let f): return toolError(id: id, "decide failed: \(f.message)")
+        case .success(let (request, answers, tokens)):
+            let json = DecisionServing.answersJSON(request, answers)
+            let text = cli ? DecisionServing.lines(request, answers) : DecisionServing.lines(request, answers) + "\n\n" + json.dump()
+            return answer(id: id, [["type": "text", "text": text]], cli: cli) {
+                ["model": DecisionModelCatalog.modelID, "usage": ["input_tokens": tokens],
+                 "answers": (try? JSONSerialization.jsonObject(with: Data(json.dump().utf8))) ?? [:] as [String: Any]]
+            }
+        }
+    }
+
     /// "1-3, 7" for [1, 2, 3, 7].
     private static func ranges(_ pages: [Int]) -> String {
         var out: [String] = []
@@ -1702,8 +1773,9 @@ enum MCPAdapter {
     }
 
     /// `tools/call`, for either era: the arguments checked against the tool's schema, then the tool.
+    /// `body`: the request as it arrived, for `decide`, whose options have an order `params` has lost.
     static func callTool(id: Any, params: [String: Any], _ backend: any ServingBackend,
-                         sources: SourcesControl?, surface: ServedSurface, onThisMac: Bool = true) async -> HTTPResponse {
+                         sources: SourcesControl?, surface: ServedSurface, onThisMac: Bool = true, body: Data) async -> HTTPResponse {
         guard let name = params["name"] as? String else {
             return HTTPResponse.json(jsonRPCError(id: id, code: -32602, message: "missing tool name"))
         }
@@ -1744,6 +1816,7 @@ enum MCPAdapter {
                 }
             }
         case "ocr":           return await callOCR(id: id, args: args, cli: cli)
+        case "decide":        return await callDecide(id: id, body: body, cli: cli)
         case "get_linked_file":
             guard let fetch = sources?.linkedFetch else { return toolError(id: id, "get_linked_file failed: Omni is still loading") }
             return await callLinkedFile(id: id, args: args, fetch: fetch, cli: cli)
@@ -1808,12 +1881,12 @@ enum MCPAdapter {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "result": complete([
                 "supportedVersions": modernVersions + supportedVersions,
                 "capabilities": ["tools": [:] as [String: Any]],
-                "instructions": instructions, "ttlMs": ttl, "cacheScope": "private"])], sortedKeys: true)
+                "instructions": servedInstructions, "ttlMs": ttl, "cacheScope": "private"])], sortedKeys: true)
         case "tools/list":
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "result": complete([
                 "tools": tools(withSources: sources != nil), "ttlMs": ttl, "cacheScope": "private"])], sortedKeys: true)
         case "tools/call":
-            let r = await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac)
+            let r = await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac, body: req.body)
             guard var obj = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any],
                   let value = obj["result"] as? [String: Any] else { return r }
             obj["result"] = complete(value)

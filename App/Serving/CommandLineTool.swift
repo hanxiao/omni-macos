@@ -18,7 +18,7 @@ enum CommandLineTool {
     /// SKILL.md for the command, rendered from the MCP tools themselves (AgentSkill) - the same
     /// text `omni skill` prints - so it cannot drift from them the way the hand-written one did.
     nonisolated static var skillMarkdown: String {
-        AgentSkill.render(instructions: MCPAdapter.instructions, tools: MCPAdapter.tools(withSources: true),
+        AgentSkill.render(instructions: MCPAdapter.servedInstructions, tools: MCPAdapter.tools(withSources: true),
                           command: bundledPath)
     }
 

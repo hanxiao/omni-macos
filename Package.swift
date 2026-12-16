@@ -11,6 +11,7 @@ let package = Package(
         .executable(name: "omni-pages", targets: ["omni-pages"]),
         .executable(name: "omni-verify", targets: ["omni-verify"]),
         .executable(name: "ocr-verify", targets: ["ocr-verify"]),
+        .executable(name: "decision-verify", targets: ["decision-verify"]),
         .executable(name: "profbench", targets: ["profbench"]),
         .executable(name: "filterbench", targets: ["filterbench"]),
         .executable(name: "opentime", targets: ["opentime"]),
@@ -71,6 +72,10 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "decision-verify",
+            dependencies: ["OmniKit"]
+        ),
+        .executableTarget(
             name: "profbench",
             dependencies: ["OmniKit"]
         ),
@@ -116,6 +121,7 @@ let package = Package(
             resources: [
                 .copy("Resources/text_fixtures.json"),
                 .copy("Resources/text_fixtures_nano.json"),
+                .copy("Resources/decision_fixtures.json"),
                 .copy("Resources/image_ref.safetensors"),
                 .copy("Resources/test_image.png"),
                 .copy("Resources/video_ref.safetensors"),

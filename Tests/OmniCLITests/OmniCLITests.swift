@@ -105,4 +105,22 @@ final class OmniCLITests: XCTestCase {
         XCTAssertTrue(md.contains("--help-all") && md.contains("--json") && md.contains("Exit codes"))
         XCTAssertFalse(md.contains("--min-score"), "options are for --help, not the skill")
     }
+
+    /// `decide` offers the options of a choice in the order they were typed, and JSONSerialization
+    /// would send them in another.
+    func testAnObjectIsSentAsItWasTyped() throws {
+        let decide: [String: Any] = [
+            "name": "decide",
+            "inputSchema": ["type": "object", "required": ["state", "questions"],
+                            "properties": ["state": ["anyOf": [["type": "string"]]], "questions": ["type": "object"]] as [String: Any]] as [String: Any],
+            "_meta": [CLIProtocol.examplesKey: [["state": "a b", "questions": ["q": ["type": "noul"]]] as [String: Any]]],
+        ]
+        let typed = #"{"q": {"type": "choice", "criteria": {"zebra": 1.50, "apple": "it's", "mango": null, "kiwi": null}}}"#
+        let a = try arguments(for: decide, ["the state", "--questions", typed])
+        let sent = RawJSON.splice(into: try JSONSerialization.data(withJSONObject: ["arguments": a]))
+        XCTAssertTrue(String(decoding: sent, as: UTF8.self).contains(typed))
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: sent) as? [String: [String: Any]])?["arguments"]?["state"] as? String, "the state")
+        XCTAssertThrowsError(try arguments(for: decide, ["s", "--questions", "[1]"]))
+        XCTAssertEqual(Examples.commands(for: decide, command: "omni"), [#"omni decide 'a b' --questions '{"q":{"type":"noul"}}'"#])
+    }
 }

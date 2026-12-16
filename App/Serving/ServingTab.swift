@@ -28,7 +28,7 @@ struct ServingTab: View {
 
     /// Top-level example category: the search endpoint, or an embedding endpoint.
     private enum ExampleKind: String, CaseIterable, Identifiable {
-        case search = "Search", embed = "Embed", tags = "Tags", ocr = "OCR"
+        case search = "Search", embed = "Embed", tags = "Tags", ocr = "OCR", decide = "Decide"
         var id: String { rawValue }
     }
     /// The embedding API schema styles the server speaks (all served at once).
@@ -310,6 +310,9 @@ struct ServingTab: View {
         }
         if exampleKind == .ocr {
             return "curl -N \(base)/v1/chat/completions\(ct)\(auth) -d '{\"model\":\"jina-ocr-v1\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"file:///path/to/scan.pdf\"}}]}]}'"
+        }
+        if exampleKind == .decide {
+            return "curl \(base)/v1/decisions\(ct)\(auth) -d '{\"state\":\"Customers cannot publish.\",\"questions\":{\"blocked\":{\"type\":\"noul\",\"instructions\":\"Is the customer blocked?\"},\"team\":{\"type\":\"choice\",\"instructions\":\"Which team takes this?\",\"criteria\":{\"support\":\"Technical failures\",\"billing\":\"Charges and refunds\"}}}}'"
         }
         // QUERY AND DOCUMENT, both, in every schema. The two roles embed differently, and a single
         // example taught one of them: the OpenAI line had no role at all, which is the document

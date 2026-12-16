@@ -1001,6 +1001,7 @@ enum HealthAdapter {
         // and /v1/ocr answer with, and a client that checks the list before calling should find it.
         var models: [[String: Any]] = [["id": backend.modelName, "object": "model"]]
         if let ocr = OCRServing.modelID { models.append(["id": ocr, "object": "model"]) }
+        if DecisionServing.available { models.append(["id": DecisionModelCatalog.modelID, "object": "model"]) }
         return HTTPResponse.json(["object": "list", "data": models])
     }
 }

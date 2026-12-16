@@ -201,7 +201,7 @@ var requestID = 0
 
 @MainActor func rpc(_ method: String, _ params: [String: Any] = [:]) throws -> [String: Any] {
     requestID += 1
-    let body = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params])
+    let body = RawJSON.splice(into: try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params]))
     let (status, data): (Int, Data)
     if let remoteURL {
         (status, data) = try httpExchange(remoteURL, body: body)
@@ -389,10 +389,10 @@ func arguments(for tool: [String: Any], _ words: [String]) throws -> [String: An
             out[p.name] = list
         case "object":
             let v = try next()
-            guard let o = try? JSONSerialization.jsonObject(with: Data(v.utf8)) else {
+            guard (try? JSONSerialization.jsonObject(with: Data(v.utf8))) is [String: Any] else {
                 throw Failure(message: "omni \(name): --\(p.flag) takes a JSON object, e.g. --\(p.flag) '{\"key\": \"value\"}'")
             }
-            out[p.name] = o
+            out[p.name] = RawJSON.hold(v)
         default:
             let v = try next()
             try checkEnum(v)

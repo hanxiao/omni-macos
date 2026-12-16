@@ -65,6 +65,25 @@ enum CLIProtocol {
     static let bareWordsKey = "io.hanxiao.omni/bare"
 }
 
+/// A JSON object typed on the command line, sent as it was typed: JSONSerialization loses the order
+/// of its keys, and `decide` offers the options of a choice in their order.
+enum RawJSON {
+    nonisolated(unsafe) private static var held: [String: String] = [:]      // one thread: the command's
+
+    static func hold(_ text: String) -> String {
+        let mark = "raw-json-\(UUID().uuidString)"
+        held[mark] = text
+        return mark
+    }
+
+    static func splice(into body: Data) -> Data {
+        guard !held.isEmpty else { return body }
+        var text = String(decoding: body, as: UTF8.self)
+        for (mark, raw) in held { text = text.replacingOccurrences(of: "\"\(mark)\"", with: raw) }
+        return Data(text.utf8)
+    }
+}
+
 /// A tool's examples (`_meta` in tools/list, MCPAdapter.examples), as command lines.
 enum Examples {
     static let metaKey = CLIProtocol.examplesKey
@@ -83,11 +102,17 @@ enum Examples {
                 if p.type == "boolean" {
                     words.append((v as? Bool ?? true) ? "--\(p.flag)" : "--no-\(p.flag)")
                 } else {
-                    for item in (v as? [Any] ?? [v]) { words += ["--\(p.flag)", shellQuote("\(item)")] }
+                    for item in (v as? [Any] ?? [v]) { words += ["--\(p.flag)", shellQuote(written(item))] }
                 }
             }
             return words.joined(separator: " ")
         }
+    }
+
+    /// A value as the command line takes it: an object as its JSON.
+    private static func written(_ v: Any) -> String {
+        guard v is [String: Any], let d = try? JSONSerialization.data(withJSONObject: v, options: .sortedKeys) else { return "\(v)" }
+        return String(decoding: d, as: UTF8.self)
     }
 
     static func shellQuote(_ s: String) -> String {

@@ -1444,6 +1444,7 @@ private struct IndexTab: View {
                 .disabled(model.isDownloading || model.isIndexing || model.isPaperRunning)
 
                 OCRModelRow()
+                DecisionModelRow()
 
                 if model.isDownloading {
                     VStack(alignment: .leading, spacing: 4) {
@@ -1590,6 +1591,42 @@ private struct OCRModelRow: View {
             }
         }
         .task { model.refreshOCRInstalled() }
+    }
+}
+
+/// The optional decision model, below the OCR model. Off until it is downloaded, and then used only
+/// by what asks for it: the `decide` tool and /v1/decisions.
+private struct DecisionModelRow: View {
+    private let install = DecisionInstall.shared
+
+    var body: some View {
+        Group {
+            if install.downloading {
+                VStack(alignment: .leading, spacing: 4) {
+                    ProgressView(value: install.fraction)
+                    HStack(spacing: 8) {
+                        Text(install.label).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(install.speed).font(.caption).foregroundStyle(.secondary)
+                        Button("Cancel") { install.cancel() }.controlSize(.small)
+                    }
+                }
+            } else if install.installed {
+                LabeledContent("Decision model", value: DecisionModelCatalog.modelID)
+            } else if !DecisionModelCatalog.runsHere {
+                LabeledContent("Decision model", value: "Needs \(DecisionModelCatalog.minimumMemoryGB) GB of memory")
+            } else {
+                HStack(spacing: 8) {
+                    Text("Decision model")
+                    if !install.failure.isEmpty {
+                        Text(install.failure).font(.caption).foregroundStyle(.red).lineLimit(2)
+                    }
+                    Spacer()
+                    Button("Download\u{2026}") { install.download() }.controlSize(.small)
+                }
+            }
+        }
+        .task { install.refresh() }
     }
 }
 

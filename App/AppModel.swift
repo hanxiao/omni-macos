@@ -3381,6 +3381,7 @@ final class AppModel {
         // path would read as missing.
         DispatchQueue.global(qos: .utility).async { OCRModelCatalog.migrateLegacyInstall() }
         watchModelFolder()
+        DecisionInstall.shared.refresh()
         loadRoots()
         loadPhotoSources()
         loadSettings()
@@ -5625,7 +5626,7 @@ final class AppModel {
         }
     }
     private var ocrHoldsMemory = false
-    enum OCRHolder: Hashable { case session, served }
+    enum OCRHolder: Hashable { case session, served, decision }
     private var ocrResidentHolders: Set<OCRHolder> = []
     /// Runs in flight: the workspace's, plus one per served decode. `ocrRunActive` is their OR.
     private var ocrRuns = 0
@@ -6001,6 +6002,7 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(1))
             self.ocrRefreshPending = false
             self.refreshOCRInstalled()
+            DecisionInstall.shared.refresh()
         }
     }
 
@@ -6208,6 +6210,14 @@ final class AppModel {
                             }
                         }
                     }))
+                // The decision model's weights want the same lifted cap. Indexing is not stood down for
+                // it: an answer is one burst of a fraction of a second (docs/DECISION.md, "Beside
+                // indexing").
+                await DecisionModelHost.shared.setResidentHook { on in
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { AppModel.shared?.setOCRResident(on, holder: .decision) }
+                    }
+                }
             }
             EngineServingBackend.minScore = self.minScore   // one floor, window and server
             self.passageRecovery = self.indexer.map { PassageRecovery(indexer: $0, store: store, settings: self.effectiveSettings()) }

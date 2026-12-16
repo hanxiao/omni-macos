@@ -215,6 +215,11 @@ codebase were already measured there, and many were rejected.
   strays` with `MUT_ROOTS`, 0.16 ms median on the bench clone, 34 ms the first after a cold open.
 - The proofs (index.md, "The link that led out of the folder, and the invariants proved"): `cd Proofs
   && lake build` (Lean 4.36 through elan, no Mathlib, 90 s).
+- The decision model (docs/DECISION.md): `decision-verify ref <build> <requests> <official answers>` (token
+  ids exact, scores within the official model's own bf16-to-fp32 spread), `self <build> <requests>` (together,
+  again and grown against alone), `speed <build>`, `bench <build> <prepared> --out f`. The build, requests
+  and references are in `/Volumes/han2tb/ai-models/jina-decision-v1-ref`. Current on an idle M3 Ultra: a
+  64-token state 85 ms, 1,024 tokens 404 ms, 2,500 tok/s past that, the next question 50 ms.
 - Model-free probes for MLX regressions: `ocr-verify x --probe-qmm | --probe-gather |
   --probe-rowexact [--causal-sweep]`. Re-run them on any MLX or toolchain change.
 
@@ -241,7 +246,8 @@ codebase were already measured there, and many were rejected.
   new path goes through them rather than around them. A test may switch something off only as a
   negative control, restored at once and named as such.
 - NO THIRD-PARTY OR NEW MODELS, AND LEAN DEPENDENCIES (Han, 2026-10-20). Everything runs on the
-  models Omni already ships (v5 Nano/Small, jina-ocr-v1) and Apple frameworks. A new capability is
+  models Omni already ships (v5 Nano/Small, jina-ocr-v1, and since 2026-12-15, on Han's word,
+  jina-decision-v1, an optional download) and Apple frameworks. A new capability is
   built from those, not by adding a model or a package; a parser or codec is written in-tree when
   it is small (the iWork reader, for one) rather than pulled in.
 
@@ -480,7 +486,8 @@ codebase were already measured there, and many were rejected.
   picture: `shotwin:sheet`).
 - `link.md` - Linked Macs: pairing, the TLS link, search across Macs, the measurements and the
   security checks against a real app.
-- Also: `docs/OCR.md` (the OCR port's design and numbers), `docs/schema-v5.md`, `docs/clipboard.md`,
+- Also: `docs/OCR.md` (the OCR port's design and numbers), `docs/DECISION.md` (jina-decision-v1: the
+  port, its quantization, speed, the Neural Engine, serving), `docs/schema-v5.md`, `docs/clipboard.md`,
   `docs/CLI.md` (the command line, its socket, and why `omni` never `open`s a running app).
 
 ## Signing (no Apple creds in the repo - it is public)

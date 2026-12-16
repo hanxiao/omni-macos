@@ -79,6 +79,8 @@ struct Router: Sendable {
             return await ChatOCRAdapter.handle(req)
         case ("POST", "/v1/ocr"):
             return await DocumentOCRAdapter.handle(req)
+        case ("POST", "/v1/decisions"):
+            return await DecisionServing.handle(req)
         default:
             break
         }
@@ -110,7 +112,7 @@ struct Router: Sendable {
 
     /// The routes above that answer POST only: another method on one is a 405, not "no route".
     static let postRoutes: Set<String> = ["/v1/embeddings", "/v1/embed", "/v2/embed", "/v1/search", "/v1/files/status",
-                                          "/v1/files/tags", "/v1/tag", "/v1/chat/completions", "/v1/ocr"]
+                                          "/v1/files/tags", "/v1/tag", "/v1/chat/completions", "/v1/ocr", "/v1/decisions"]
 
     // MARK: - Foreign requests
 

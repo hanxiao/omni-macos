@@ -15,7 +15,7 @@ import os
 /// `wait:<seconds>`, `intent:<text>` (the Shortcuts search action's own search, logged). For recording the intro video: `type:<text>` (a key at a time, searching at
 /// each word), `similar:<path>`, `select:<result index>`, `map:<folder>`, `frame:<w>x<h>[@clear]`
 /// (window size, centered), `front`, `appearance:light|dark`, `ocrview:raw|rendered|split|triple`, `ocrpage:<n>`, `history:<n>`, `sort:<order>`,
-/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotdeleteask:<shot|session|day>`, `shotdeleteresult[:ask]`, `promptanswer:<button>[|<seconds>]`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `about`, `logoclick:<n>[:<ms apart>]`, `shotwin:<main|settings|about>|<path>[|noshadow]`, `ocrrun:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
+/// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotdeleteask:<shot|session|day>`, `shotdeleteresult[:ask]`, `promptanswer:<button>[|<seconds>]`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `about`, `logoclick:<n>[:<ms apart>]`, `shotwin:<main|settings|about>|<path>[|noshadow]`, `ocrrun:on|off`, `decisiondownload:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
 /// CPU is read, so what it set in motion is counted too. `repeat:<n>` before a step repeats it.
 @MainActor
 enum PerfScript {
@@ -209,6 +209,8 @@ enum PerfScript {
         case "bcolumn": if let c = BrowserColumn(rawValue: arg) { BrowserColumnSettings.shared.toggle(c) }   // a browser column's header menu item
         case "browserreload": model.requestBrowserReload()
         case "linkscope": model.linkedScope = AppModel.LinkedScope(peer: arg, folder: nil)   // a linked Mac's row, with no peer needed
+        case "decisiondownload":   // the decision model's Download button, and Cancel: on | off
+            if arg == "off" { DecisionInstall.shared.cancel() } else { DecisionInstall.shared.download() }
         case "ocrdownloadfail": model.ocrDownloadFailed = true; model.ocrDownloadLabel = arg
         case "ignorefolder": model.ignoreFolder(URL(fileURLWithPath: arg, isDirectory: true))   // Remove from Omni on a subfolder
         case "sidebardump": NotificationCenter.default.post(name: .omniPerfSidebarSelect, object: "dump")   // log the sidebar's selection

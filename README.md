@@ -117,6 +117,14 @@ by page as images, so a description of a page finds it.
   <img src="docs/assets/readme/ocr-light.webp" alt="The OCR workspace: a scanned page, its Markdown transcript and the rendered result">
 </picture>
 
+### Decisions
+
+`jina-decision-v1` is an optional download of 16 GB for Macs with 32 GB of memory or more. Given a
+text or JSON and questions about it, it returns a probability for every answer: yes or no, one of a
+set of options, or a level on a scale. It is for agents and scripts that check a command before
+running it, screen a page for injected instructions, route a ticket or rank a list by a question.
+[docs/DECISION.md](docs/DECISION.md) has the request format and the measurements.
+
 ### Folder map
 
 File > Visualize projects the embeddings of the files in a folder to two dimensions with UMAP or
@@ -188,12 +196,13 @@ for agents.
 | `file_status` | Reports whether files are indexed and current |
 | `ocr` | Transcribes a scanned PDF or an image to Markdown |
 | `tag_image` | Returns descriptive tags for images |
+| `decide` | Answers questions about a given text: yes or no, one of your options, or a score |
 | `list_sources` `add_source` `pause_source` `remove_source` | Manage the indexed folders and Photos albums |
 | `get_linked_file` | Copies a file from a linked Mac |
 
-The HTTP API adds embedding endpoints in the OpenAI, Jina, Cohere and Gemini request formats and
-OCR at `/v1/ocr` and `/v1/chat/completions`. Shortcuts, Siri and the Services menu provide Search
-Files by Meaning, Search in Omni and Find Similar in Omni.
+The HTTP API adds embedding endpoints in the OpenAI, Jina, Cohere and Gemini request formats, OCR at
+`/v1/ocr` and `/v1/chat/completions`, and decisions at `/v1/decisions`. Shortcuts, Siri and the
+Services menu provide Search Files by Meaning, Search in Omni and Find Similar in Omni.
 
 ## Privacy
 
