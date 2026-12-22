@@ -5,12 +5,84 @@ import MLX
 import PDFKit
 import Tokenizers
 
-/// The jina-embeddings-v5-omni model variants the app can run.
+/// The jina-embeddings omni sizes the app can run.
 public enum ModelVariant: String, CaseIterable, Sendable {
     case small, nano
-    public var title: String { self == .small ? "Omni Small" : "Omni Nano" }
-    public var detail: String { self == .small ? "~1.7B, higher quality" : "smaller, faster, lighter" }
-    var hfFragment: String { "models--jinaai--jina-embeddings-v5-omni-\(rawValue)-mlx" }
+    public var title: String { self == .small ? "Small" : "Nano" }
+    /// The text width, which is how a model folder's config tells the two sizes apart.
+    var textWidth: Int { self == .small ? 1024 : 768 }
+    /// What the current generation's download is, every file of its release (embed-weights-v5.1).
+    public var downloadBytes: Int64 { self == .small ? 3_130_277_175 : 1_912_516_573 }
+}
+
+/// Which checkpoint of the model. v5.1 keeps v5's text vectors bit for bit (up to a merge's last-place
+/// rounding) and changes the vision tower, its merger, the audio projector and the embeddings of the
+/// media boundary tokens - Small's audio tower too: every vector made from a picture, a video or a
+/// sound moves, no text vector does (docs/notes/index.md, "v5.1").
+public enum ModelGeneration: String, CaseIterable, Sendable, Comparable {
+    case v5 = "v5"
+    case v5_1 = "v5.1"
+
+    /// What a new install downloads and what an older one is offered.
+    public static let current: ModelGeneration = .v5_1
+
+    public static func < (a: Self, b: Self) -> Bool {
+        allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)!
+    }
+
+    /// The vectors of a picture or a sound belong to the generation that made them, so a content
+    /// key over such a file carries it: dedup must never hand a v5 picture's vector to a v5.1 index.
+    /// v5 carries nothing, so every key an existing index holds keeps meaning what it meant.
+    public var mediaKeyMark: String { self == .v5 ? "" : "|omni-\(rawValue)" }
+}
+
+/// What a model folder holds: its size and its generation. "jina-embeddings-v5.1-omni-nano".
+public struct EmbeddingModel: Hashable, Sendable {
+    public let variant: ModelVariant
+    public let generation: ModelGeneration
+
+    public init(_ variant: ModelVariant, _ generation: ModelGeneration) {
+        self.variant = variant; self.generation = generation
+    }
+
+    public init?(name: String) {
+        guard let m = ModelGeneration.allCases.lazy.flatMap({ g in ModelVariant.allCases.lazy.map { (g, $0) } })
+            .first(where: { "jina-embeddings-\($0.0.rawValue)-omni-\($0.1.rawValue)" == name }) else { return nil }
+        self.init(m.1, m.0)
+    }
+
+    public var name: String { "jina-embeddings-\(generation.rawValue)-omni-\(variant.rawValue)" }
+    /// As the window names it: "v5.1-omni-nano".
+    public var shortName: String { "\(generation.rawValue)-omni-\(variant.rawValue)" }
+
+    /// The Hugging Face repository with these weights in MLX layout: v5's holds the base and its
+    /// adapters (merged at load), v5.1's the retrieval merge already applied.
+    public var hubRepo: String {
+        generation == .v5 ? "jinaai/jina-embeddings-v5-omni-\(variant.rawValue)-mlx"
+                          : "jinaai/jina-embeddings-\(generation.rawValue)-omni-\(variant.rawValue)-retrieval-mlx"
+    }
+    var hfFragment: String { "models--" + hubRepo.replacingOccurrences(of: "/", with: "--") }
+
+    /// Read from the folder's config.json. Omni's own release names it (`omni_model`, written by
+    /// `omni-verify exportmerged`); a Hugging Face MLX export is told by its model_type - v5's is
+    /// `jina_embeddings_v5_omni`, v5.1's `jina_omni_<size>_mlx` - and its size by the text width.
+    /// nil: not a folder of these models.
+    public static func read(modelDir: URL) -> EmbeddingModel? {
+        guard let data = try? Data(contentsOf: modelDir.appendingPathComponent("config.json")),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return read(config: root)
+    }
+
+    static func read(config root: [String: Any]) -> EmbeddingModel? {
+        if let name = root["omni_model"] as? String { return EmbeddingModel(name: name) }
+        guard let width = (root["text_config"] as? [String: Any])?["hidden_size"] as? Int,
+              let variant = ModelVariant.allCases.first(where: { $0.textWidth == width }) else { return nil }
+        switch root["model_type"] as? String {
+        case "jina_embeddings_v5_omni": return EmbeddingModel(variant, .v5)
+        case "jina_omni_\(variant.rawValue)_mlx": return EmbeddingModel(variant, .v5_1)
+        default: return nil
+        }
+    }
 }
 
 /// Locates a usable model directory (one containing model.safetensors).
@@ -43,46 +115,48 @@ public enum ModelLocator {
         return out
     }
 
-    public static func candidates() -> [URL] {
-        overrides() + (resolve(variant: .nano).map { [$0] } ?? []) + (resolve(variant: .small).map { [$0] } ?? [])
-    }
-
-    /// Default model: an explicit override, else Nano (smaller and faster) when present,
-    /// else Small.
+    /// Default model: an explicit override, else the newest generation Omni downloaded, Nano before
+    /// Small within it, else the same from the caches. A new install has exactly one (ModelDownloader
+    /// fetches only the current Nano); an older one keeps the v5 folder it had until it upgrades. Its
+    /// own downloads first: a Hugging Face cache that happens to hold a newer model must not move an
+    /// install onto it unasked - the upgrade indexes every picture again, and Settings asks first.
     public static func resolve() -> URL? {
-        firstWithWeights(overrides()) ?? resolve(variant: .nano) ?? resolve(variant: .small)
+        if let dir = firstWithWeights(overrides()) { return dir }
+        let order = ModelGeneration.allCases.reversed().flatMap { g in [ModelVariant.nano, .small].map { EmbeddingModel($0, g) } }
+        for own in [true, false] {
+            for m in order { if let dir = resolve(m, ownOnly: own) { return dir } }
+        }
+        return nil
     }
 
-    /// Resolve a specific variant's model directory (staged dev path / HuggingFace cache /
-    /// App Support).
-    public static func resolve(variant: ModelVariant) -> URL? {
+    /// Where a model's folder can be: the one Omni downloads (App Support), the staged dev paths
+    /// and the Hugging Face cache. A candidate is taken only when its own config says it holds
+    /// this model - v5's App Support folder is named by size alone, and a size is no longer a model.
+    /// `ownOnly`: Omni's own download alone, no cache.
+    public static func resolve(_ model: EmbeddingModel, ownOnly: Bool = false) -> URL? {
         let fm = FileManager.default
         var dirs: [URL] = []
         if let appSup = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
-            dirs.append(appSup.appendingPathComponent("Omni/\(variant.rawValue)"))
+            dirs.append(appSup.appendingPathComponent("Omni/\(ModelDownloader.installName(for: model))"))
         }
+        if ownOnly { return firstWithWeights(dirs.filter { EmbeddingModel.read(modelDir: $0) == model }) }
         #if DEBUG
-        switch variant {
-        case .small: dirs.append(URL(fileURLWithPath: "/private/tmp/omni-model"))
-        case .nano: dirs.append(URL(fileURLWithPath: "/private/tmp/omni-nano"))
+        if model.generation == .v5 {
+            switch model.variant {
+            case .small: dirs.append(URL(fileURLWithPath: "/private/tmp/omni-model"))
+            case .nano: dirs.append(URL(fileURLWithPath: "/private/tmp/omni-nano"))
+            }
         }
         #endif
-        dirs.append(contentsOf: variantSnapshots(variant))
-        return firstWithWeights(dirs)
+        dirs.append(contentsOf: snapshots(model))
+        return firstWithWeights(dirs.filter { EmbeddingModel.read(modelDir: $0) == model })
     }
 
-    /// Which variants are installed and where.
-    public static func installedVariants() -> [ModelVariant: URL] {
-        var out: [ModelVariant: URL] = [:]
-        for v in ModelVariant.allCases { if let u = resolve(variant: v) { out[v] = u } }
-        return out
-    }
-
-    private static func variantSnapshots(_ variant: ModelVariant) -> [URL] {
+    private static func snapshots(_ model: EmbeddingModel) -> [URL] {
         let fm = FileManager.default
         var out: [URL] = []
         for hub in hubRoots {
-            let snaps = hub.appendingPathComponent("\(variant.hfFragment)/snapshots")
+            let snaps = hub.appendingPathComponent("\(model.hfFragment)/snapshots")
             if let dirs = try? fm.contentsOfDirectory(at: snaps, includingPropertiesForKeys: nil) {
                 out.append(contentsOf: dirs)
             }
@@ -349,6 +423,9 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     private let mediaSuffix: [Int]
     public let dim: Int
     public let modelDir: URL
+    /// The weights' size and generation, from the folder's config.json; v5 when it does not say
+    /// (OmniConfig would have refused a folder that is not one of these models).
+    public let generation: ModelGeneration
     /// Mel-bin count for the audio path, kept so `loadValidated` can build a synthetic self-test input.
     private let audioMelBins: Int
     // Retained for recoverMediaPath(): a runtime weight reload reuses the parsed tokenizer and
@@ -375,6 +452,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     public init(modelDir: URL, gpuCacheBytes: Int = 0, keepVision: Bool = true, keepAudio: Bool = true) async throws {
         if gpuCacheBytes > 0 { MLX.Memory.cacheLimit = gpuCacheBytes }
         self.modelDir = modelDir
+        self.generation = EmbeddingModel.read(modelDir: modelDir)?.generation ?? .v5
         let config = try OmniConfig(modelDir: modelDir)
         // Parse the BPE tokenizer concurrently with the (synchronous) weight load.
         let began = CFAbsoluteTimeGetCurrent()
@@ -982,7 +1060,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         //    serves everything until step 4.
         let prefix = name.replacingOccurrences(of: "_text", with: "")
         ANEBlocks.sweepLeftovers(cache: cache)
-        guard let compiled = ANEProgram.compiled(name, weights: weightStore, cache: cache),
+        guard let compiled = ANEProgram.compiled(name, weights: weightStore, generation: generation, cache: cache),
               let text = try? ANETextBackend(compiled: compiled, config: config, weights: weightStore,
                                              lengths: ANETextBackend.defaultLengths,
                                              blocks: ANEBlocks.settled(prefix + "_textblocks", cache: cache), program: name) else {

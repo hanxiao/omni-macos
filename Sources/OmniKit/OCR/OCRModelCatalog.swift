@@ -87,6 +87,8 @@ public enum OCRModelCatalog {
     /// GitHub release the weights are published under. Kept separate from the app's own version
     /// tags so republishing the app does not imply republishing 4 GB of weights.
     public static let releaseTag = "ocr-weights-v1"
+    /// `balanced`, the build the app offers: every file of it.
+    public static let downloadBytes: Int64 = 4_544_815_503
     public static let repository = "hanxiao/omni-macos"
 
     /// Files a variant needs at runtime. `omni-ocr.json` records the quantization policy the

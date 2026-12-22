@@ -797,7 +797,7 @@ private struct EmptyResults: View {
                            action: ("Add\u{2026}", { SourcePicker.add(to: model) }),
                            prominent: true)
         } else if let err = model.queryError {
-            CenteredStatus(symbol: "exclamationmark.magnifyingglass", title: "Couldn't search by that file",
+            CenteredStatus(symbol: "exclamationmark.magnifyingglass", title: "Couldn\u{2019}t search by that file",
                            subtitle: err, showSpinner: false)
         } else if model.indexObsolete && model.hasQuery {
             // A dim/model mismatch makes every search return nothing; explain it and offer both the
@@ -812,7 +812,7 @@ private struct EmptyResults: View {
                                ? "Built with \(built!.title). \(model.modelVariant.title) is loaded."
                                : "Built with a different model than the one loaded.",
                            showSpinner: false,
-                           action: built.map { v in ("Switch to \(v.title)", { model.selectVariant(v) }) },
+                           action: built.map { v in ("Switch to \(v.title)", { model.chooseModel(EmbeddingModel(v, .current)) }) },
                            secondary: ("Reindex", { model.resumeIndexing() }),
                            // Two ways out, and switching back is the cheap one: it keeps the index
                            // that reindexing would spend an hour rebuilding.
@@ -950,7 +950,7 @@ struct EngineFailedView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
-            Text("Omni can't load its model").font(.title)
+            Text("Omni can\u{2019}t load its model").font(.title)
             HStack {
                 Button("Retry") { model.retryBootstrap() }.buttonStyle(.borderedProminent)
                 Button("Choose Model Folder\u{2026}") { pickModel() }

@@ -947,7 +947,7 @@ final class OCRSession {
             }
         }
         guard !enumerated.isEmpty else {
-            let message = "Could not read any pages from that drop."
+            let message = "Couldn\u{2019}t read any pages from that drop."
             if adding { post(notice: message) } else { phase = .failed(message) }
             return
         }
@@ -1745,7 +1745,7 @@ final class OCRSession {
                     self.discardQueue()
                     self.phase = .finished
                     self.scheduleReadoutDismissal()
-                    self.post(notice: "Could not load the OCR model.")
+                    self.post(notice: "Couldn\u{2019}t load the OCR model.")
                 } else {
                     self.phase = .failed("Loading \(modelDir.lastPathComponent): \(error)")
                 }
@@ -2074,7 +2074,7 @@ final class OCRSession {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: url)
         } catch {
-            return reject("Couldn't save the pasted image: \(error.localizedDescription)")
+            return reject("Couldn\u{2019}t save the pasted image: \(error.localizedDescription)")
         }
         open(urls: [url])
     }
@@ -2103,7 +2103,7 @@ final class OCRSession {
                 if let id = self.visibleDocument?.id, let text = self.edits[id]?.text { self.edits[id]?.saved = text }
                 done(true)
             } catch {
-                self.post(notice: "Could not save: \(error.localizedDescription)")
+                self.post(notice: "Couldn\u{2019}t save: \(error.localizedDescription)")
                 done(false)
             }
         }

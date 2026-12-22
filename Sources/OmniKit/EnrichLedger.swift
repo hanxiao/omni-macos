@@ -78,6 +78,11 @@ public final class EnrichLedger: @unchecked Sendable {
         if recipe.isEmpty { recipe = Self.recipe(IndexSettings()) }
         if metaLocked("recipe") != recipe { resetLocked() }
         exec("CREATE TABLE IF NOT EXISTS done(d TEXT PRIMARY KEY) WITHOUT ROWID;")
+        // A process that ended with the screen-text lane's text owed (noteLaneOwed): the enrichment
+        // looks again.
+        if metaLocked("lane_owed") != nil {
+            exec("INSERT OR REPLACE INTO meta(k, v) VALUES('backfilled', '0'); DELETE FROM meta WHERE k = 'lane_owed';")
+        }
         return true
     }
 
@@ -147,6 +152,19 @@ public final class EnrichLedger: @unchecked Sendable {
     }
     public func clearPassesWithFailures() {
         lock.withLock { if openLocked() { exec("DELETE FROM meta WHERE k = 'failed_passes';") } }
+    }
+
+    /// THE SCREEN-TEXT LANE OWES TEXT: files whose pictures are stored and whose text is not added
+    /// yet (Indexer.ScreenTextLane). In the ledger, not in memory: a process killed between the two
+    /// left those files indexed without their text, and with `backfilled` set nothing looked at them
+    /// again (a model upgrade reads every screenshot and scan again, and a kill during it lost the
+    /// text of nine of nine). The next process to open the ledger finds the mark and clears
+    /// `backfilled`, so the enrichment adds the text.
+    public func noteLaneOwed() {
+        lock.withLock { if openLocked() { exec("INSERT OR REPLACE INTO meta(k, v) VALUES('lane_owed', '1');") } }
+    }
+    public func clearLaneOwed() {
+        lock.withLock { if openLocked() { exec("DELETE FROM meta WHERE k = 'lane_owed';") } }
     }
 
     /// Every file the index held has been enriched; new ones are as they are indexed.

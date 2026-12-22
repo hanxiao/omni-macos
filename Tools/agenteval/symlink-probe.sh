@@ -11,6 +11,7 @@
 #   SEED=1 first indexes a file through a link with OMNI_SYMLINK_SEED_APP (an older build), then
 #   starts <app bundle> on that index: what the new build does with rows an old one left.
 set -uo pipefail
+NANO=$("${0:A:h}/../installed-model.sh") || exit 1
 APP=${1:?app bundle}; SCRATCH=${2:?scratch dir (must not exist)}; PORT=${3:-51397}
 [[ -e $SCRATCH ]] && { echo "$SCRATCH exists" >&2; exit 1; }
 curl -s -m 1 "http://127.0.0.1:$PORT/health" >/dev/null && { echo "something already serves $PORT" >&2; exit 1; }
@@ -29,7 +30,7 @@ mcp() { curl -s -m 20 -X POST "http://127.0.0.1:$PORT/mcp" -H 'Content-Type: app
 start() {  # <app>
   "$1/Contents/MacOS/Omni" \
     -omni.dbDir "$SCRATCH/index" -omni.addedFolders "(\"$A\")" \
-    -omni.modelDir "$HOME/Library/Application Support/Omni/nano" \
+    -omni.modelDir "$NANO" \
     -omni.ephemeralUIState YES -omni.serving.enabled YES -omni.serving.port $PORT \
     -omni.socketPath "$SCRATCH/omni.sock" \
     -omni.link.bonjour NO -omni.link.port $((PORT + 100)) -omni.link.name symlinkprobe \

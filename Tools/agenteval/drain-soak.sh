@@ -12,6 +12,7 @@
 # 2,500 files every 75 s (reconciles longer than the 30 s events wait limit). Load: four clients
 # searching back to back. Port 51399 is the eval instance's, 51299 a real install's.
 set -u
+NANO=$("${0:A:h}/../installed-model.sh") || exit 1
 APP=${1:?app bundle}; S=${2:?new scratch dir}; MIN=${3:-20}; PORT=${4:-51398}
 [[ -e $S ]] && { echo "$S exists; give a new scratch dir" >&2; exit 1; }
 curl -s -m 1 "http://127.0.0.1:$PORT/health" >/dev/null && { echo "something already serves $PORT" >&2; exit 1; }
@@ -30,7 +31,7 @@ for d, n, seed in ((sys.argv[1], int(sys.argv[2]), int(sys.argv[3])), (sys.argv[
         open(os.path.join(sub, f"doc-{i:06d}.txt"), "w").write(f"Document {i}. " + " ".join(words) + "\n")
 EOF
 OMNI_PERF_LOG=1 "$APP/Contents/MacOS/Omni" -omni.dbDir $S/db -omni.addedFolders "(\"$R\")" \
-  -omni.modelDir "$HOME/Library/Application Support/Omni/nano" -omni.ephemeralUIState YES \
+  -omni.modelDir "$NANO" -omni.ephemeralUIState YES \
   -omni.serving.enabled YES -omni.serving.port $PORT -omni.socketPath $S/omni.sock \
   -omni.link.bonjour NO -omni.link.port $((PORT + 100)) -omni.link.name drainsoak -omni.clipboard.enabled NO \
   -omni.ocr.cache.dir $S/ocr -omni.benchmark.shareResults NO -NSAppSleepDisabled YES > $S/omni.log 2>&1 &

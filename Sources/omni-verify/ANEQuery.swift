@@ -106,7 +106,7 @@ enum ANEQuery {
         let ref = try await OmniTextEncoder(modelDir: modelDir, weights: wsRef, config: cfg)
         for (k, v) in saved { if let v { setenv(k, v, 1) } else { unsetenv(k) } }
         var t0 = Date()
-        guard let name = OmniEngine.aneProgramName(cfg), let compiled = ANEProgram.compiled(name, weights: ws, cache: cache) else {
+        guard let name = OmniEngine.aneProgramName(cfg), let compiled = ANEProgram.compiled(name, weights: ws, generation: EmbeddingModel.read(modelDir: modelDir)?.generation ?? .v5, cache: cache) else {
             print("ANEProgram: no program (see the perf log)"); return
         }
         print(String(format: "program ready in %.1f s at %@", -t0.timeIntervalSinceNow, compiled.path))
@@ -398,7 +398,7 @@ enum ANEBatchAB {
         let cfg = try OmniConfig(modelDir: modelDir)
         let ws = try WeightStore(modelDir: modelDir, loraScale: cfg.loraScale, keepVision: false, keepAudio: false)
         let enc = try await OmniTextEncoder(modelDir: modelDir, weights: ws, config: cfg)
-        guard let name = OmniEngine.aneProgramName(cfg), let compiled = ANEProgram.compiled(name, weights: ws, cache: cache) else {
+        guard let name = OmniEngine.aneProgramName(cfg), let compiled = ANEProgram.compiled(name, weights: ws, generation: EmbeddingModel.read(modelDir: modelDir)?.generation ?? .v5, cache: cache) else {
             print("no program"); return
         }
         let ane = try ANETextBackend(compiled: compiled, config: cfg, weights: ws, lengths: ANETextBackend.defaultLengths)

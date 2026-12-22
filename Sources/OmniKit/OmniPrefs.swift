@@ -18,6 +18,16 @@ public enum OmniPrefs {
         if writesEnabled { UserDefaults.standard.set(value, forKey: key) }
     }
 
+    /// `set`, for a value the app itself reads back later in the session: an isolated run holds it in
+    /// its own argument domain, which goes with the process. Without it a model switched in a test run
+    /// was the default model again at the reload.
+    public static func hold(_ value: Any, forKey key: String) {
+        if writesEnabled { UserDefaults.standard.set(value, forKey: key); return }
+        var args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        args[key] = value
+        UserDefaults.standard.setVolatileDomain(args, forName: UserDefaults.argumentDomain)
+    }
+
     public static func remove(_ key: String) {
         if writesEnabled { UserDefaults.standard.removeObject(forKey: key) }
     }

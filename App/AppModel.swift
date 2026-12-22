@@ -2750,16 +2750,25 @@ final class AppModel {
     private static let pressureSettle: Duration = .seconds(30)
     var physicalMemoryGB: Double { Double(omniPhysicalMemory()) / 1_000_000_000 }
 
-    // Model variant (small / nano).
+    // The loaded embedding model: its size and its generation (read from its config.json).
     var modelVariant: ModelVariant = .small
-    var installedVariants: [ModelVariant: URL] = [:]
+    var modelGeneration: ModelGeneration = .current
+    var loadedModel: EmbeddingModel { EmbeddingModel(modelVariant, modelGeneration) }
+    /// What an older generation is offered in Settings: the current one, at the same size.
+    var modelUpgrade: EmbeddingModel? { modelGeneration < .current ? EmbeddingModel(modelVariant, .current) : nil }
+    /// What Settings offers: the current generation's two sizes, and an older model while it is the one loaded.
+    var modelChoices: [EmbeddingModel] {
+        let now = [ModelVariant.nano, .small].map { EmbeddingModel($0, .current) }
+        return now.contains(loadedModel) ? now : [loadedModel] + now
+    }
 
-    // Model download.
-    var isDownloading = false
-    var downloadFraction: Double = 0
-    var downloadLabel = ""
-    var downloadFailed = false   // explicit error state; the view branches on this, not on label text
-    private var downloader: ModelDownloader?
+    // The three models' downloads. The embedding model is the one Omni cannot start without; the OCR
+    // and decision models are fetched only when asked for.
+    let embeddingDownload = ModelDownload()
+    let ocrDownload = ModelDownload()
+    let decisionDownload = ModelDownload()
+    /// The decision model (jina-decision-v1) is on disk, whole.
+    private(set) var decisionInstalled = false
 
     /// Content area shows the OCR workspace instead of search results. Not persisted: it is a
     /// mode you step into for a task, and a relaunch should land back in search.
@@ -2771,20 +2780,9 @@ final class AppModel {
     // Optional OCR model (jina-ocr-v1). Separate from the embedding variants in every way that
     // matters: a different model family, ~4 GB, not on the indexing path, and NEVER fetched
     // unless the user asks for it. Nothing in launch or indexing touches these.
-    var ocrVariant: OCRModelCatalog.Variant = .balanced
     var ocrInstalled: [OCRModelCatalog.Variant] = []
-    var isOCRDownloading = false
-    var ocrDownloadFraction: Double = 0
-    var ocrDownloadLabel = ""
-    /// Throughput, smoothed. Sampled from the bytes the downloader reports rather than timed
-    /// inside it: a rate computed per callback swings between 0 and the link speed.
-    var ocrDownloadSpeed = ""
-    @ObservationIgnored private var ocrSpeedMark: (at: Date, bytes: Int64)?
-    @ObservationIgnored private var ocrSpeedRate: Double = 0
     @ObservationIgnored private var ocrFolderWatch: DispatchSourceFileSystemObject?
     @ObservationIgnored private var ocrRefreshPending = false
-    var ocrDownloadFailed = false
-    private var ocrDownloader: OCRModelDownloader?
 
     // The index is always kept fresh in the background (FSEvents).
     private var watcher: FSWatcher?
@@ -3381,7 +3379,7 @@ final class AppModel {
         // path would read as missing.
         DispatchQueue.global(qos: .utility).async { OCRModelCatalog.migrateLegacyInstall() }
         watchModelFolder()
-        DecisionInstall.shared.refresh()
+        refreshDecisionInstalled()
         loadRoots()
         loadPhotoSources()
         loadSettings()
@@ -5103,6 +5101,7 @@ final class AppModel {
             self.clearQueryEmbedCache()
             self.applyComputeUnit()
             let indexer = Indexer(store: store, embedder: loaded)
+            store.mediaGeneration = loaded.generation   // the scale its media rows are lifted by (kindScale)
             indexer.onPolicyFile = Self.policyFileReporter(self)
             indexer.deferredKinds = { [weak loaded] in loaded?.deferredKinds ?? [] }
             self.indexer = indexer
@@ -5554,7 +5553,7 @@ final class AppModel {
     // MARK: - Model dir
 
     func setModelDir(_ url: URL) {
-        OmniPrefs.set(url.path, forKey: "omni.modelDir")
+        OmniPrefs.hold(url.path, forKey: "omni.modelDir")
         retryBootstrap()
     }
     func retryBootstrap() {
@@ -5800,64 +5799,52 @@ final class AppModel {
         applyMemoryLimit()
     }
 
-    /// Switch model variant (small/nano). Reloads the engine; the index is flagged
-    /// out-of-date and can be rebuilt.
-    func switchVariant(_ v: ModelVariant) {
-        guard v != modelVariant else { return }
-        // resolve(variant:) walks model dirs (incl. the external volume) - off the main actor so a slow
-        // volume can't beachball the Settings click.
-        Task { @MainActor in
-            guard let dir = await Task.detached(priority: .userInitiated, operation: { ModelLocator.resolve(variant: v) }).value else { return }
-            modelVariant = v
-            setModelDir(dir)
+    /// Another embedding model, after a yes: the current one for an older generation, or the other
+    /// size. What is indexed again is said, since that is the cost. At the same size only the pictures
+    /// and sounds are (Indexer.Rereads, `media`): v5.1 keeps v5's text space, and the old vectors answer
+    /// meanwhile. The other size is other vectors altogether, and the index is made again.
+    func chooseModel(_ to: EmbeddingModel, on window: NSWindow? = NSApp.keyWindow) {
+        guard to != loadedModel, !embeddingDownload.running else { return }
+        let there = ModelLocator.resolve(to, ownOnly: true) != nil
+        // Back to the size the index was built with, before it was made again: nothing is lost by it.
+        let back = indexObsolete && to.variant == indexBuiltVariant
+        if back, there { return switchModel(to) }
+        let a = NSAlert()
+        let upgrade = to.variant == modelVariant
+        a.messageText = "\(upgrade ? "Upgrade" : "Switch") to \(to.shortName)?"
+        var says: [String] = []
+        if !there { says.append("Downloads \(ByteSize.file(to.variant.downloadBytes - ModelDownloader.begun(to.variant))).") }
+        if upgrade {
+            says.append("Pictures, videos and recordings are indexed again. Text stays, and search keeps working.")
+        } else if !back {
+            says.append("Everything is indexed again. Search finds files as they are done.")
         }
+        a.informativeText = says.joined(separator: " ")
+        a.addButton(withTitle: upgrade ? "Upgrade" : "Switch"); a.addButton(withTitle: "Cancel")
+        // A sheet on the window the choice was made in, as the update prompt is.
+        let answer: (NSApplication.ModalResponse) -> Void = { r in if r == .alertFirstButtonReturn { self.switchModel(to) } }
+        if let window { a.beginSheetModal(for: window, completionHandler: answer) } else { answer(a.runModal()) }
     }
 
-    /// Download a model variant (GitHub release, Hugging Face fallback) and load it when finished.
+    /// Onto Omni's own copy of it, downloaded unless it is there. Never one in a Hugging Face cache,
+    /// which may be on a drive that is not always there.
+    private func switchModel(_ to: EmbeddingModel) {
+        guard !embeddingDownload.running else { return }
+        if let dir = ModelLocator.resolve(to, ownOnly: true) { setModelDir(dir) } else { downloadModel(to.variant) }
+    }
+
+    /// What an earlier attempt at this size left, for the first-run screen's button.
+    func refreshEmbeddingBegun(_ v: ModelVariant) { embeddingDownload.refresh { ModelDownloader.begun(v) } }
+
+    /// Download the current generation of `variant` and load it when it is all there.
     func downloadModel(_ variant: ModelVariant) {
-        guard !isDownloading, let dest = ModelDownloader.installDir(for: variant) else { return }
-        isDownloading = true; downloadFraction = 0; downloadLabel = "Preparing\u{2026}"; downloadFailed = false
-        downloadSpeed = ""; embedSpeedMark = nil; embedSpeedRate = 0
-        let dl = ModelDownloader(); downloader = dl
-        Task {
-            do {
-                try await dl.download(variant: variant, to: dest) { p in
-                    Task { @MainActor in
-                        self.noteDownloadSpeed(received: p.received)
-                        if p.file == "model.safetensors" {
-                            self.downloadFraction = p.total > 0 ? Double(p.received) / Double(p.total) : 0
-                            let gb = Double(p.received) / 1_000_000_000, tgb = Double(p.total) / 1_000_000_000
-                            self.downloadLabel = p.total > 0 ? String(format: "%.2f / %.2f GB", gb, tgb) : "Downloading\u{2026}"
-                        } else {
-                            self.downloadLabel = "Preparing\u{2026}"
-                        }
-                    }
-                }
-                await MainActor.run {
-                    self.isDownloading = false
-                    self.downloadSpeed = ""
-                    self.installedVariants = ModelLocator.installedVariants()
-                    self.modelVariant = variant
-                    self.setModelDir(dest)
-                }
-            } catch {
-                await MainActor.run {
-                    self.isDownloading = false
-                    self.downloadSpeed = ""
-                    if (error as? URLError)?.code == .cancelled {
-                        // User-cancelled from onboarding: back to the variant picker, quietly.
-                        self.downloadFailed = false
-                        self.downloadLabel = ""
-                    } else {
-                        self.downloadFailed = true
-                        self.downloadLabel = "Download failed: \(error.localizedDescription)"
-                    }
-                }
-            }
-        }
+        guard let dest = ModelDownloader.installDir(for: EmbeddingModel(variant, .current)) else { return }
+        embeddingDownload.start(ModelDownloader(), leftover: { ModelDownloader.begun(variant) }) { d, note in
+            try await d.download(variant: variant, to: dest, onProgress: note)
+        } finished: { self.setModelDir(dest) }
     }
 
-    // MARK: - OCR model (optional add-on)
+    // MARK: - The OCR and decision models (optional add-ons)
 
     /// Refresh which OCR variants are on disk. Called from Settings and the OCR workspace, after a
     /// download, and when the watched Application Support folder changes (modelFolderChanged, a
@@ -5867,97 +5854,32 @@ final class AppModel {
         Task.detached {
             OCRModelCatalog.migrateLegacyInstall()
             let installed = OCRModelCatalog.installedVariants()
-            await MainActor.run { self.ocrInstalled = installed }
+            await MainActor.run { if self.ocrInstalled != installed { self.ocrInstalled = installed } }
         }
+        ocrDownload.refresh { OCRModelDownloader.begun(.balanced) }
     }
 
-    func downloadOCRModel(_ variant: OCRModelCatalog.Variant) {
-        guard !isOCRDownloading, let dest = OCRModelCatalog.installDir(for: variant) else { return }
-        isOCRDownloading = true
-        ocrDownloadFraction = 0
-        ocrDownloadLabel = "Preparing\u{2026}"
-        ocrDownloadSpeed = ""
-        ocrSpeedMark = nil
-        ocrSpeedRate = 0
-        ocrDownloadFailed = false
-        let dl = OCRModelDownloader(); ocrDownloader = dl
-        Task {
-            do {
-                try await dl.download(variant: variant, to: dest) { p in
-                    Task { @MainActor in
-                        // The whole download, not the shard in flight: how the weights are
-                        // packaged is not the reader's business, and a per-file bar could only be
-                        // read next to a "part k of n" that said so.
-                        let whole = Double(p.documentTotal)
-                        self.ocrDownloadFraction = whole > 0
-                            ? min(1, Double(p.documentReceived) / whole) : 0
-                        self.noteOCRSpeed(received: p.documentReceived)
-                        self.ocrDownloadLabel = p.documentTotal > 0
-                            ? String(format: "%.2f / %.2f GB",
-                                     Double(p.documentReceived) / 1_000_000_000, whole / 1_000_000_000)
-                            : "Preparing\u{2026}"
-                    }
-                }
-                await MainActor.run {
-                    self.isOCRDownloading = false
-                    self.ocrDownloadLabel = ""
-                    self.ocrDownloadSpeed = ""
-                    self.ocrVariant = variant
-                    self.refreshOCRInstalled()
-                }
-            } catch {
-                await MainActor.run {
-                    self.isOCRDownloading = false
-                    self.ocrDownloadSpeed = ""
-                    if (error as? URLError)?.code == .cancelled {
-                        self.ocrDownloadFailed = false
-                        self.ocrDownloadLabel = ""
-                    } else {
-                        self.ocrDownloadFailed = true
-                        self.ocrDownloadLabel = "Download failed: \(error.localizedDescription)"
-                    }
-                    self.refreshOCRInstalled()
-                }
-            }
-        }
+    func downloadOCRModel() {
+        guard let dest = OCRModelCatalog.installDir(for: .balanced) else { return }
+        ocrDownload.start(OCRModelDownloader(), leftover: { OCRModelDownloader.begun(.balanced) }) { d, note in
+            try await d.download(variant: .balanced, to: dest, onProgress: note)
+        } finished: { self.refreshOCRInstalled() }
     }
 
-    func cancelOCRDownload() { ocrDownloader?.cancel() }
-
-    /// Throughput of the embedding download, sampled the same way.
-    var downloadSpeed = ""
-    @ObservationIgnored private var embedSpeedMark: (at: Date, bytes: Int64)?
-    @ObservationIgnored private var embedSpeedRate: Double = 0
-
-    private func noteDownloadSpeed(received: Int64) {
-        let now = Date()
-        guard let mark = embedSpeedMark, received >= mark.bytes else {
-            embedSpeedMark = (now, received)
-            return
+    func refreshDecisionInstalled() {
+        Task.detached {
+            let there = DecisionModelCatalog.isInstalled()
+            DecisionServing.available = there && DecisionModelCatalog.runsHere
+            await MainActor.run { if self.decisionInstalled != there { self.decisionInstalled = there } }
         }
-        let elapsed = now.timeIntervalSince(mark.at)
-        guard elapsed >= 0.5 else { return }
-        let rate = Double(received - mark.bytes) / elapsed
-        embedSpeedRate = embedSpeedRate == 0 ? rate : embedSpeedRate * 0.6 + rate * 0.4
-        downloadSpeed = String(format: "%.1f MB/s", embedSpeedRate / 1_000_000)
-        embedSpeedMark = (now, received)
+        decisionDownload.refresh { DecisionModelDownloader.begun() }
     }
 
-    /// Bytes per second, sampled at half-second intervals and smoothed. `received` is per FILE, so
-    /// it goes backwards when the downloader moves to the next shard; that restarts the sample
-    /// rather than reporting a negative rate.
-    private func noteOCRSpeed(received: Int64) {
-        let now = Date()
-        guard let mark = ocrSpeedMark, received >= mark.bytes else {
-            ocrSpeedMark = (now, received)
-            return
-        }
-        let elapsed = now.timeIntervalSince(mark.at)
-        guard elapsed >= 0.5 else { return }
-        let rate = Double(received - mark.bytes) / elapsed
-        ocrSpeedRate = ocrSpeedRate == 0 ? rate : ocrSpeedRate * 0.6 + rate * 0.4
-        ocrDownloadSpeed = String(format: "%.1f MB/s", ocrSpeedRate / 1_000_000)
-        ocrSpeedMark = (now, received)
+    func downloadDecisionModel() {
+        guard let dest = DecisionModelCatalog.installDir else { return }
+        decisionDownload.start(DecisionModelDownloader(), leftover: { DecisionModelDownloader.begun() }) { d, note in
+            try await d.download(to: dest, onProgress: note)
+        } finished: { self.refreshDecisionInstalled() }
     }
 
     /// Notice the model folder being emptied from the Finder.
@@ -6002,13 +5924,9 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(1))
             self.ocrRefreshPending = false
             self.refreshOCRInstalled()
-            DecisionInstall.shared.refresh()
+            self.refreshDecisionInstalled()
         }
     }
-
-    /// Cancel the in-flight model download (the onboarding Cancel button). Partial files stay on
-    /// disk and are resumed/skipped by the next attempt.
-    func cancelDownload() { downloader?.cancel() }
 
     /// One bootstrap at a time: a model switch and a finished download landing together used to
     /// load two engines at once. A call that arrives while one runs is coalesced into one rerun.
@@ -6041,9 +5959,6 @@ final class AppModel {
         pendingRetag.removeAll()
         retagSeen.removeAll()
         explicitRetag.removeAll(); explicitRetagSince = nil
-        // installedVariants is Settings-only - compute it off the launch critical path (it walks
-        // every variant dir, slow on the external model volume).
-        Task.detached { let v = ModelLocator.installedVariants(); await MainActor.run { self.installedVariants = v } }
         // Resolve the model dir off the main actor: it stats candidate dirs including the hardcoded
         // external model volume, which blocks for seconds if that USB volume is mounted-but-spun-down.
         // A test seam, the same shape as `-omni.ocrOpen`: launch arguments land in NSUserDefaults'
@@ -6051,11 +5966,15 @@ final class AppModel {
         // to reach the first-run screen on a machine that already has the model - short of hiding
         // the user's copy of it.
         if UserDefaults.standard.bool(forKey: "omni.forceOnboarding") { phase = .noModel; return }
-        guard let dir = await Task.detached(priority: .userInitiated, operation: { Self.resolvedModelDir() }).value
+        guard let (dir, found) = await Task.detached(priority: .userInitiated, operation: {
+            Self.resolvedModelDir().map { ($0, EmbeddingModel.read(modelDir: $0)) }
+        }).value
         else { phase = .noModel; return }
         omniPerfLog("launch model-dir")
         modelPath = dir.path
-        modelVariant = dir.path.contains("nano") ? .nano : .small
+        // A folder that does not say (a hand-made copy): its size from its path, v5 as before v5.1.
+        modelVariant = found?.variant ?? (dir.path.contains("nano") ? .nano : .small)
+        modelGeneration = found?.generation ?? .v5
         // REAL launch progress, not an animation: the store reports its row-load fraction directly,
         // and the engine side is MLX's live GPU allocation against the total bytes KNOWN up front
         // (weights file + persisted quant replica - everything that must materialize before ready).
@@ -6180,6 +6099,7 @@ final class AppModel {
             OCRBatchPlan.coresidentBytes = engineTotalBytes ?? 0
             self.clearQueryEmbedCache()   // cached query vectors are model-specific
             self.indexer = Indexer(store: store, embedder: engine)
+            store.mediaGeneration = engine.generation   // the scale its media rows are lifted by (kindScale)
             self.indexer?.onPolicyFile = Self.policyFileReporter(self)
             self.indexer?.deferredKinds = { [weak engine] in engine?.deferredKinds ?? [] }
             // Hand the live engine and store to the serving layer. attach() swaps in the new
@@ -6300,6 +6220,7 @@ final class AppModel {
             indexRetryDelay = 2
             indexRecoveryTried = false
             omniPerfLog("launch ready")
+            removeUpgradedModel(loaded: dir)
             // Deletes held by this switch's hold, or a move's: for a paused folder nothing else
             // comes back for them, and the file stayed searchable until the next Resume.
             flushHeldRemovals()
@@ -6670,7 +6591,7 @@ final class AppModel {
             // so the open waits and tries again. As any other error this read as "Omni can't load its
             // model", with a button to go and pick one.
             do { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
-            catch { throw OmniError.storeUnavailable("The index's folder can't be reached right now.") }
+            catch { throw OmniError.storeUnavailable("The index\u{2019}s folder can\u{2019}t be reached right now.") }
             return dir.appendingPathComponent("index.sqlite")
         }
         let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -6744,29 +6665,19 @@ final class AppModel {
     /// True while the index files are being copied - search, indexing and serving are all down.
     private(set) var migratingIndex = false
 
-    /// Storage-tab model picker action: switch if the variant is installed, otherwise confirm and
-    /// download it (no separate Download button - selecting the variant is the trigger).
-    func selectVariant(_ v: ModelVariant) {
-        let rebuildNote = "The index will be rebuilt."
-        if installedVariants[v] != nil {
-            guard v != modelVariant else { return }
-            // Switching back to the variant the index was built with is the RECOVERY action for a
-            // model/index mismatch: it keeps the index (bootstrap re-checks the fingerprint), so
-            // no destructive confirmation - the banner that sent the user here promises exactly
-            // "switch back to keep your index".
-            if indexObsolete, v == indexBuiltVariant { switchVariant(v); return }
-            // Any other switch wipes and rebuilds the whole index - never on a bare menu click.
-            let a = NSAlert()
-            a.messageText = "Switch to \(v.title)?"
-            a.informativeText = rebuildNote
-            a.addButton(withTitle: "Switch"); a.addButton(withTitle: "Cancel")
-            if a.runModal() == .alertFirstButtonReturn { switchVariant(v) }
-        } else if !isDownloading {
-            let a = NSAlert()
-            a.messageText = "Download \(v.title)?"
-            a.informativeText = rebuildNote
-            a.addButton(withTitle: "Download"); a.addButton(withTitle: "Cancel")
-            if a.runModal() == .alertFirstButtonReturn { downloadModel(v) }
+    /// Omni's own copies of the old generation, once Omni's own copy of the current one has loaded:
+    /// nothing offers them any more. Read off the folders, not remembered from the upgrade, so a quit
+    /// between the download and the load does not leave gigabytes behind. Never a folder the user chose
+    /// or a Hugging Face cache; the current generation's other size stays, to switch back to.
+    private func removeUpgradedModel(loaded: URL) {
+        guard modelGeneration == .current,
+              ModelDownloader.installDir(for: loadedModel)?.standardizedFileURL.path == loaded.standardizedFileURL.path else { return }
+        Task.detached(priority: .utility) {
+            for v in ModelVariant.allCases {
+                guard let old = ModelDownloader.installDir(for: EmbeddingModel(v, .v5)), FileManager.default.fileExists(atPath: old.path) else { continue }
+                do { try FileManager.default.removeItem(at: old) }
+                catch { Self.rootLog.error("could not remove the upgraded model at \(old.path, privacy: .public): \(error.localizedDescription, privacy: .public)") }
+            }
         }
     }
 
@@ -8008,13 +7919,13 @@ final class AppModel {
         // A shot of the screen history is its path: the search takes the vector the index holds.
         if !FileManager.default.isReadableFile(atPath: url.path), !(ResultPath.isShot(url.path) && ShotActions.exists(url.path)) {
             queryError = FileManager.default.fileExists(atPath: url.path)
-                ? "\(url.lastPathComponent) can't be read (permission denied)."
+                ? "\(url.lastPathComponent) can\u{2019}t be read (permission denied)."
                 : "\(url.lastPathComponent) no longer exists."
             fileQuery = nil; rawResults = []; resolvedQuery = ""
             return
         }
         guard let kind = FileExtractor.kind(for: url) else {
-            queryError = "\(url.lastPathComponent) isn't a searchable file type."
+            queryError = "\(url.lastPathComponent) isn\u{2019}t a searchable file type."
             fileQuery = nil; rawResults = []; resolvedQuery = ""
             return
         }
@@ -8071,7 +7982,7 @@ final class AppModel {
     /// a friendly name (the file-query chip shows that name) and runs the standard file-query path.
     func searchByImage(data: Data, suggestedExtension ext: String = "png") {
         guard phase == .ready else { return }
-        guard let base = Self.queryImagesDir else { queryError = "Couldn't read the dropped image."; return }
+        guard let base = Self.queryImagesDir else { queryError = "Couldn\u{2019}t read the dropped image."; return }
         do {
             // Content-addressed: the same image always maps to one dir, so re-searching it dedups and
             // an explicit bookmark of it survives launches. setFileQuery marks it transient (out of
@@ -8082,7 +7993,7 @@ final class AppModel {
             if !FileManager.default.fileExists(atPath: url.path) { try data.write(to: url) }
             setFileQuery(url, transient: true, fromPasteboard: pastingFromClipboard)
         } catch {
-            queryError = "Couldn't read the dropped image."
+            queryError = "Couldn\u{2019}t read the dropped image."
         }
     }
 
@@ -8114,7 +8025,7 @@ final class AppModel {
     func searchByImage(_ image: NSImage) {
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else {
-            queryError = "Couldn't read that image."; return
+            queryError = "Couldn\u{2019}t read that image."; return
         }
         searchByImage(data: png)
     }
@@ -8574,7 +8485,7 @@ final class AppModel {
                     // is real memory pressure. It now reclaims ~OMNI_IDLE_TRIM s after the user stops.
                     self.engine?.indexingIdle()
                     guard let vec, let hits else {
-                        self.queryError = "Couldn't read \(url.lastPathComponent) as a query."
+                        self.queryError = "Couldn\u{2019}t read \(url.lastPathComponent) as a query."
                         self.rawResults = []; self.resolvedQuery = self.fileToken(url)
                         return
                     }

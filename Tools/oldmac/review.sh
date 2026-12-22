@@ -22,7 +22,7 @@ set -euo pipefail
 cd "${0:A:h}/../.."
 VM=${1:?tart machine name}; APP=${2:?a renamed copy of Omni.app}; OUT=${3:?new out dir}; DOCS=${4:-}
 TART=${TART:-tart}
-NANO="$HOME/Library/Application Support/Omni/nano"
+NANO="$("${0:A:h}/../installed-model.sh")"
 OCR="$HOME/Library/Application Support/Omni/jina-ocr-v1-q8-mtp-mlx"
 [[ -e $OUT ]] && { echo "$OUT exists" >&2; exit 1; }
 [[ -d $NANO ]] || { echo "no Nano model at $NANO" >&2; exit 1; }

@@ -18,7 +18,7 @@ APP=${3:-.build/xcode-rel/Build/Products/Release/Omni.app}
 ONLY=(${@:4})
 DEMO=${DEMO:A}; RUN=${RUN:A}
 OUT=$PWD/docs/assets/readme
-NANO="$HOME/Library/Application Support/Omni/nano"
+NANO="$("${0:A:h}/../installed-model.sh")"
 [ -d "$NANO" ] || { echo "no Nano model at $NANO: launch Omni once" >&2; exit 1; }
 command -v cwebp >/dev/null || { echo "cwebp not found: brew install webp" >&2; exit 1; }
 mkdir -p "$RUN"/{index,steps,ocr,png} "$OUT"

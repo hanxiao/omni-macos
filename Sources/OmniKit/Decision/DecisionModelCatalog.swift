@@ -11,6 +11,8 @@ public enum DecisionModelCatalog {
     public static let releaseTag = "decision-weights-v1"
     public static let repository = "hanxiao/omni-macos"
     public static let manifestFile = "omni-decision.json"
+    /// Every file of the release, for the button that downloads it.
+    public static let downloadBytes: Int64 = 16_119_404_119
     static let build = "jina-decision-v1-q4-mlx"
 
     public struct File: Decodable, Sendable { public let name: String; public let bytes: Int; public let sha256: String }

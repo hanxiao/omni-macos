@@ -3584,13 +3584,10 @@ public final class VectorStore: @unchecked Sendable {
                     // Keyed by the file, so the entry cannot outlive the file it describes, and
                     // the path is not written a second time.
                     //
-                    // insert: true, and that is load-bearing. The indexer records keys in batches
-                    // of 64 while the CHUNKS are staged in batches of 256, so a key routinely
-                    // arrives before its file has any rows - and `insert: false` dropped it
-                    // silently, taking content dedup with it for most of a pass. v3 keyed this
-                    // table by path and so never noticed. Over-recording is the safe direction and
-                    // always was: a key whose chunks never land fails duplicateChunks' lockstep
-                    // check against `modified`, so it is an unused row, not a wrong vector.
+                    // The indexer records a key once its file's rows have landed (KeyLanding). A
+                    // key recorded ahead of them named whatever rows the file held at the same date
+                    // - an unchanged file's old rows, read again under a new key - and duplicateChunks'
+                    // check against `modified` let those through as the new content's vectors.
                     guard let fid = fileIDLocked(e.path, insert: true) else { continue }
                     let digest = StoreSchema.contentKeyDigest(e.key)
                     sqlite3_reset(stmt)
@@ -4871,6 +4868,32 @@ public final class VectorStore: @unchecked Sendable {
             }
         }
         return out
+    }
+
+    /// Whether a file holds rows of a picture or a sound (any kind but text) and its rows were last
+    /// written before `since`: the media re-read's question (Indexer.mediaOwed). Its own rows, in
+    /// its window (the dedup paths' containment window: a row missed there is a picture read again);
+    /// the date only for a file that has one.
+    public func holdsMedia(path: String, writtenBefore since: Double) -> Bool {
+        queue.sync {
+            guard dbOpen(), let id = filePaths.id(path), Int(id) < fileChunkCount.count, fileChunkCount[Int(id)] > 0,
+                  kindCode.count == rows.count else { return false }
+            let text = kindID[FileKind.text.rawValue].map(Int.init) ?? -1
+            let dead = deadRows
+            var media = false
+            for i in containmentWindowLocked(id) where fileID[i] == id && Int(kindCode[i]) != text && !dead.contains(Int32(i)) {
+                media = true
+                break
+            }
+            guard media else { return false }
+            var stmt: OpaquePointer?
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_prepare_v2(db, """
+                SELECT f.indexed_at FROM files f JOIN dirs d ON d.id = f.dir_id WHERE d.path = ? AND f.name = ?;
+                """, -1, &stmt, nil) == SQLITE_OK else { return false }
+            bindPath(stmt, 1, path)
+            return sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_double(stmt, 0) < since
+        }
     }
 
     /// Index status for ONLY the given paths, for the serving layer's per-file lookup. Same shape
@@ -7053,9 +7076,29 @@ public final class VectorStore: @unchecked Sendable {
     /// of a text query lifted by it inside the scan: MRR Nano 0.870 -> 0.909, Small 0.916 -> 0.921
     /// against the one 0.615 applied by how far a query leaned to a kind's centroid (which did
     /// not fire on the real index: no visual query of eight leaned past the band).
-    public static func mediaScale(dim: Int?) -> Double { dim == 1024 ? 0.77 : 0.66 }
-    public static func kindScale(_ kind: String, dim: Int? = nil) -> Double {
-        kind == FileKind.text.rawValue ? 1 : mediaScale(dim: dim)
+    ///
+    /// PER GENERATION: v5.1 moved its pictures toward their captions. The same COCO pairs, the same
+    /// measure (index.md, "v5.1"): a caption's own image 0.577 where v5's scored 0.426 (Small 0.588
+    /// where 0.482), its sibling captions 0.650 (0.628) as before: a ratio of 0.89 (0.94).
+    public static func mediaScale(dim: Int?, generation: ModelGeneration = .v5) -> Double {
+        switch generation {
+        case .v5: return dim == 1024 ? 0.77 : 0.66
+        case .v5_1: return dim == 1024 ? 0.94 : 0.89
+        }
+    }
+    public static func kindScale(_ kind: String, dim: Int? = nil, generation: ModelGeneration = .v5) -> Double {
+        if kind == FileKind.text.rawValue { return 1 }
+        // A recording's gap did not close with the pictures': v5's scale (index.md, "v5.1").
+        if kind == FileKind.audio.rawValue { return mediaScale(dim: dim, generation: .v5) }
+        return mediaScale(dim: dim, generation: generation)
+    }
+
+    /// The generation the store's media rows are scored as: the engine's, which an upgraded index's
+    /// media re-reads converge on (the Indexer sets it). Until they finish, the rows of the older one
+    /// are under-lifted by the difference; v5 until told.
+    public var mediaGeneration: ModelGeneration {
+        get { scanGeneration.withLock { $0 } }
+        set { scanGeneration.withLock { $0 = newValue } }
     }
 
     /// The WEAKER MATCHES of a result list, folded under a button rather than shown: a hit whose
@@ -7231,16 +7274,17 @@ public final class VectorStore: @unchecked Sendable {
         scanDim.withLock { $0 = d }
         guard on else { return nil }
         var t = [Float](repeating: 1, count: 256)
-        for (k, code) in kindID { t[Int(code)] = Float(1 / Self.kindScale(k, dim: dim)) }
+        let g = mediaGeneration
+        for (k, code) in kindID { t[Int(code)] = Float(1 / Self.kindScale(k, dim: dim, generation: g)) }
         return t.allSatisfy { $0 == 1 } ? nil : t
     }
 
     /// The scale every hit of this store's model scores on, and the lift a lifted scan applied.
     private func scaled(_ hits: [SearchHit], lifted: Bool = false) -> [SearchHit] {
-        let d = scanDim.withLock { $0 }
+        let d = scanDim.withLock { $0 }, g = mediaGeneration
         return hits.map { h in
             var h = h
-            if h.modelScale == nil { h.modelScale = Self.kindScale(h.kind, dim: d) }
+            if h.modelScale == nil { h.modelScale = Self.kindScale(h.kind, dim: d, generation: g) }
             if lifted, h.kind != FileKind.text.rawValue { h.lift = 1 / h.scale }
             return h
         }
@@ -14460,6 +14504,7 @@ public final class VectorStore: @unchecked Sendable {
     /// second trip through the store queue (one queue.sync after the scan waits behind whatever
     /// maintenance the scan scheduled: 0.2-0.7 ms on every query of the bench).
     private let scanDim = OSAllocatedUnfairLock(initialState: 0)
+    private let scanGeneration = OSAllocatedUnfairLock(initialState: ModelGeneration.v5)
     private var bitWords: Int { dim / 32 }
     /// Signs for the 1-bit tier's rotation. This tier always rotates, so it always has them.
     private var bitSigns: MLXArray? = nil

@@ -3,7 +3,7 @@
 # system's power by unit every second and the bench process's own GPU time every 2 s.
 #   benchgoal.sh <out dir> <nano|small> <gpu|ane> <ane cache>
 D=$1; MODEL=$2; ARM=$3; CACHE=$4; B=${0:A:h}
-N="$HOME/Library/Application Support/Omni/nano"
+N="$("${0:A:h}/../../installed-model.sh")"
 SM=/Volumes/han2tb/ai-models/huggingface/hub/models--jinaai--jina-embeddings-v5-omni-small-mlx/snapshots/716c5b684db3f6ba574dd9b4f6b14af3b2eb8bda
 dir=$N; [ $MODEL = small ] && dir=$SM
 O=$D/$MODEL-$ARM; rm -rf $O; mkdir -p $O

@@ -127,7 +127,7 @@ struct OCRView: View {
 
     @ViewBuilder private var content: some View {
         if visibleDocumentUnreadable {
-            CenteredHint(symbol: "exclamationmark.triangle", title: "Could not read this file", detail: "")
+            CenteredHint(symbol: "exclamationmark.triangle", title: "Couldn\u{2019}t read this file", detail: "")
         } else if !session.hasSections {
             // Say which of the two waits this is. "Queued" was shown for both, and for the first
             // run of a session it was simply wrong: nothing is queued behind anything, the app is
@@ -1671,7 +1671,7 @@ private struct Failure: View {
             Image(systemName: isNothingToDo ? "doc.text" : "exclamationmark.triangle")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(isNothingToDo ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.orange))
-            Text(isNothingToDo ? "Nothing to transcribe" : "Could not transcribe that document")
+            Text(isNothingToDo ? "Nothing to transcribe" : "Couldn\u{2019}t transcribe that document")
                 .font(.title)
             ScrollView {
                 Text(message)
@@ -1716,35 +1716,11 @@ struct OCRDownloadAction: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.isOCRDownloading {
-            VStack(spacing: 8) {
-                ProgressView(value: model.ocrDownloadFraction).frame(width: 300)
-                HStack(spacing: 10) {
-                    Text(model.ocrDownloadLabel)
-                    Text(model.ocrDownloadSpeed).foregroundStyle(.secondary)
-                }
-                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                Button("Cancel") { model.cancelOCRDownload() }.controlSize(.small)
-            }
-        } else {
-            VStack(spacing: 6) {
-                Button { model.downloadOCRModel(.balanced) } label: {
-                    HStack {
-                        Image(systemName: "arrow.down.circle")
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Download OCR Model").fontWeight(.medium)
-                            Text("~4.5 GB").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .font(.callout)
-                    .fixedSize(horizontal: true, vertical: false)
-                }
-                .controlSize(.large).buttonStyle(.borderedProminent)
-                if model.ocrDownloadFailed {
-                    Text(model.ocrDownloadLabel).font(.caption).foregroundStyle(.red)
-                }
-            }
-        }
+        ModelDownloadButton(title: "OCR Model", detail: "", bytes: OCRModelCatalog.downloadBytes,
+                            download: model.ocrDownload, prominent: true) { model.downloadOCRModel() }
+            // Alone, the button is as wide as its words; its progress as wide as the first run's.
+            .frame(width: model.ocrDownload.running ? ModelDownloadButton.width : nil)
+            .fixedSize(horizontal: !model.ocrDownload.running, vertical: false)
     }
 }
 

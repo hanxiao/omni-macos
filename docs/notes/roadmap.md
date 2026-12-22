@@ -470,3 +470,12 @@ tag, Nano / Small: deck 1.000 / 1.000, deck-pic 1.000 / 1.000, sheet (10) 1.000 
 picture is a picture), the lease queries against the new lease PDF, the rest as on eval-bed-1. One
 Korean voice-memo query sits on a near tie between two recordings and flips between rank 1 and 2
 from run to run.
+
+### Eval baselines, v5.1 (2026-12-21, 155 queries)
+
+The same bed, fresh indexes named by the model (`index-<model>-<width>-<tree>`), the shipped lift
+(pictures, scans and video at v5.1's COCO ratio, recordings at v5's). ALL R@1 / MRR: v5.1 Nano 0.86 /
+0.914 (v5 0.85 / 0.896), v5.1 Small 0.92 / 0.947 (v5 0.87 / 0.917); image 0.885 / 1.000, image-ml
+0.677 / 0.834, audio 0.781 / 0.847. Per tag, the lift's three arms and what was lost: index.md, "v5.1".
+The modality gap measured again there: v5.1 closed most of it for pictures (Nano 0.66 -> 0.89, Small
+0.77 -> 0.94), not for speech.

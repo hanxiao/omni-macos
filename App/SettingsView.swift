@@ -462,7 +462,7 @@ private struct ActivityTab: View {
             // No drag grip. The whole row is the drag source (`.draggable` below), and a standing
             // `line.3.horizontal` handle is an iOS edit-mode idiom - macOS reorders rows by
             // dragging them, with nothing drawn. The footer says so.
-            Label(k.title, systemImage: k.symbol)
+            KindLabel(kind: k)
             Spacer()
             // Titled, then hidden: `Toggle("")` leaves VoiceOver reading an unnamed switch. And no
             // `.controlSize(.mini)` - every other switch in Settings is the default size, and two
@@ -599,14 +599,14 @@ private struct ContentTypesTab: View {
             // The header states it, so each row is just a modality and a number and no footer is
             // needed to explain which way it cuts.
             Section("Skip files smaller than") {
-                MinimumField(kind: .image, label: "Images", unit: "px",
+                MinimumField(kind: .image, unit: "px",
                              value: Binding(get: { Double(model.minImageDimension) },
                                             set: { model.minImageDimension = Int($0.rounded()) }))
-                MinimumField(kind: .audio, label: "Audio", unit: "sec", decimals: 1,
+                MinimumField(kind: .audio, unit: "sec", decimals: 1,
                              value: Binding(get: { model.minAudioSeconds }, set: { model.minAudioSeconds = $0 }))
-                MinimumField(kind: .video, label: "Video", unit: "sec", decimals: 1,
+                MinimumField(kind: .video, unit: "sec", decimals: 1,
                              value: Binding(get: { model.minVideoSeconds }, set: { model.minVideoSeconds = $0 }))
-                MinimumField(kind: .text, label: "Text", unit: "chars",
+                MinimumField(kind: .text, unit: "chars",
                              value: Binding(get: { Double(model.minTextChars) },
                                             set: { model.minTextChars = Int($0.rounded()) }))
             }
@@ -1195,6 +1195,15 @@ private struct DiskBreakdown: View {
     }
 }
 
+/// A kind of file by its symbol and name, the same wherever Settings lists them. The symbol has a
+/// column of its own: they are not as wide as each other, and the names started where each one ended.
+private struct KindLabel: View {
+    let kind: FileKind
+    var body: some View {
+        Label { Text(kind.title) } icon: { Image(systemName: kind.symbol).frame(width: 18) }
+    }
+}
+
 /// A minimum, typed rather than chosen. These were dropdowns of four preset values, which is the
 /// wrong control for a threshold: the right number depends on what someone keeps in their folders,
 /// and 0 (index everything) has to be reachable in the same place as 300.
@@ -1205,7 +1214,6 @@ private struct DiskBreakdown: View {
 /// error nobody can act on.
 private struct MinimumField: View {
     let kind: FileKind
-    let label: String
     let unit: String
     var decimals: Int = 0
     @Binding var value: Double
@@ -1218,8 +1226,7 @@ private struct MinimumField: View {
         // Explicit HStack rather than LabeledContent: the label and the field are centred on each
         // other here, which a label column does not promise once the row holds a bordered control.
         HStack(alignment: .center, spacing: 6) {
-            // Same symbols as the File types list, so a modality looks the same wherever it appears.
-            Label(label, systemImage: kind.symbol)
+            KindLabel(kind: kind)
             Spacer(minLength: 8)
             // BORDERED, AND THE STANDARD ROW HEIGHT. Both stock styles fail one of those: the
             // default draws no border (the number reads as static text, not something you can
@@ -1304,7 +1311,7 @@ private struct IndexTab: View {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Index doesn't match the loaded model")
+                            Text("Index doesn\u{2019}t match the loaded model")
                             if let v = model.indexBuiltVariant {
                                 // The FACT. The clause that followed it named the two buttons in
                                 // the row below, which already say what they do.
@@ -1319,8 +1326,8 @@ private struct IndexTab: View {
                                     // isPaperRunning: a variant switch tears the engine down and
                                     // rebuilds it, and the paper run is holding that exact engine
                                     // on a detached thread for up to 25 minutes.
-                                    Button("Switch to \(v.title)") { model.selectVariant(v) }
-                                        .disabled(model.isDownloading || model.isPaperRunning)
+                                    Button("Switch to \(v.title)") { model.chooseModel(EmbeddingModel(v, .current)) }
+                                        .disabled(model.embeddingDownload.running || model.isPaperRunning)
                                 }
                                 Button("Reindex") { model.resumeIndexing() }
                                     .disabled(model.isIndexing || !model.canIndex)
@@ -1393,9 +1400,10 @@ private struct IndexTab: View {
                     // THE VERSION, AND NOTHING ELSE. It read "v4, upgrading to v5" - a sentence
                     // in a column of values, where every neighbour is a date, a size or a count.
                     // An index still on its way to the current format shows both numbers, as values.
+                    // A bare number: "v5" beside "v5.1-omni-nano" read as the model it was made with.
                     LabeledContent("Format", value: model.indexSchemaVersion >= VectorStore.currentSchemaVersion
-                                   ? "v\(model.indexSchemaVersion)"
-                                   : "v\(model.indexSchemaVersion) \u{2192} v\(VectorStore.currentSchemaVersion)")
+                                   ? "\(model.indexSchemaVersion)"
+                                   : "\(model.indexSchemaVersion) \u{2192} \(VectorStore.currentSchemaVersion)")
                 }
                 // Manual row instead of LabeledContent: a long path makes LabeledContent
                 // wrap the value side under the label. The path gets the whole value side
@@ -1428,34 +1436,12 @@ private struct IndexTab: View {
                 }
             }
             Section {
-                // Selecting a variant switches to it if installed, or downloads it if not - no
-                // separate download button.
-                Picker("Embedding model", selection: Binding(
-                    get: { model.modelVariant },
-                    set: { model.selectVariant($0) }
-                )) {
-                    ForEach(ModelVariant.allCases, id: \.self) { v in
-                        Text(model.installedVariants[v] != nil ? v.title : "Download \(v.title)\u{2026}")
-                            .tag(v)
-                    }
-                }
-                // isPaperRunning for the same reason as the banner's switch button: the run holds
-                // the loaded engine, and selectVariant replaces it.
-                .disabled(model.isDownloading || model.isIndexing || model.isPaperRunning)
+                EmbeddingModelRow()
 
                 OCRModelRow()
                 DecisionModelRow()
 
-                if model.isDownloading {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ProgressView(value: model.downloadFraction)
-                        HStack {
-                            Text(model.downloadLabel).font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Cancel") { model.cancelDownload() }.controlSize(.small)
-                        }
-                    }
-                } else if !model.modelPath.isEmpty {
+                if !model.modelPath.isEmpty {
                     // Same layout as the Index section's Location row: the path gets the whole
                     // value side of the label line, the buttons drop to a second line.
                     VStack(spacing: 6) {
@@ -1499,7 +1485,7 @@ private struct IndexTab: View {
             .filter { !FileManager.default.fileExists(atPath: url.appendingPathComponent($0).path) }
         guard missing.isEmpty else {
             let a = NSAlert()
-            a.messageText = "That folder doesn't contain a model"
+            a.messageText = "That folder doesn\u{2019}t contain a model"
             a.informativeText = "Missing \(missing.joined(separator: ", "))"
             a.runModal()
             return
@@ -1520,7 +1506,7 @@ private struct IndexTab: View {
         // Refuse BEFORE anything is copied and before the setting is touched.
         if let refusal = IndexRelocation.refusal(from: src, to: url, payload: payload) {
             let a = NSAlert()
-            a.messageText = "Can't use that folder"
+            a.messageText = "Can\u{2019}t use that folder"
             a.informativeText = refusal
             a.runModal()
             return
@@ -1558,75 +1544,91 @@ private struct IndexTab: View {
 /// are measurably worse (the 4-bit build scores CER 0.25 on handwriting). The app picks.
 private struct OCRModelRow: View {
     @Environment(AppModel.self) private var model
-    private let variant = OCRModelCatalog.Variant.balanced
 
     var body: some View {
-        Group {
-            if model.isOCRDownloading {
-                VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: model.ocrDownloadFraction)
-                    HStack(spacing: 8) {
-                        Text(model.ocrDownloadLabel)
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(model.ocrDownloadSpeed)
-                            .font(.caption).foregroundStyle(.secondary)
-                        Button("Cancel") { model.cancelOCRDownload() }.controlSize(.small)
-                    }
-                }
-            } else if model.ocrInstalled.contains(variant) {
-                // No Remove button. Deleting four gigabytes is something a person does where they
-                // can see what they are deleting; the folder is watched, so this row is right
-                // whether it goes from here or from the Finder.
-                LabeledContent("OCR model", value: "jina-ocr-v1")
-            } else {
-                HStack(spacing: 8) {
-                    Text("OCR model")
-                    if model.ocrDownloadFailed {
-                        Text(model.ocrDownloadLabel).font(.caption).foregroundStyle(.red).lineLimit(2)
-                    }
-                    Spacer()
-                    Button("Download\u{2026}") { model.downloadOCRModel(variant) }.controlSize(.small)
-                }
-            }
-        }
-        .task { model.refreshOCRInstalled() }
+        // No Remove button once it is here. Deleting four gigabytes is something a person does where
+        // they can see what they are deleting; the folder is watched, so this row is right whether it
+        // goes from here or from the Finder.
+        OptionalModelRow(title: "OCR model", name: "jina-ocr-v1", installed: !model.ocrInstalled.isEmpty,
+                         download: model.ocrDownload) { model.downloadOCRModel() }
+            .task { model.refreshOCRInstalled() }
     }
 }
 
 /// The optional decision model, below the OCR model. Off until it is downloaded, and then used only
 /// by what asks for it: the `decide` tool and /v1/decisions.
 private struct DecisionModelRow: View {
-    private let install = DecisionInstall.shared
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         Group {
-            if install.downloading {
-                VStack(alignment: .leading, spacing: 4) {
-                    ProgressView(value: install.fraction)
-                    HStack(spacing: 8) {
-                        Text(install.label).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(install.speed).font(.caption).foregroundStyle(.secondary)
-                        Button("Cancel") { install.cancel() }.controlSize(.small)
-                    }
-                }
-            } else if install.installed {
-                LabeledContent("Decision model", value: DecisionModelCatalog.modelID)
-            } else if !DecisionModelCatalog.runsHere {
-                LabeledContent("Decision model", value: "Needs \(DecisionModelCatalog.minimumMemoryGB) GB of memory")
+            if DecisionModelCatalog.runsHere || model.decisionInstalled {
+                OptionalModelRow(title: "Decision model", name: DecisionModelCatalog.modelID, installed: model.decisionInstalled,
+                                 download: model.decisionDownload) { model.downloadDecisionModel() }
             } else {
-                HStack(spacing: 8) {
-                    Text("Decision model")
-                    if !install.failure.isEmpty {
-                        Text(install.failure).font(.caption).foregroundStyle(.red).lineLimit(2)
-                    }
-                    Spacer()
-                    Button("Download\u{2026}") { install.download() }.controlSize(.small)
-                }
+                LabeledContent("Decision model", value: "Needs \(DecisionModelCatalog.minimumMemoryGB) GB of memory")
             }
         }
-        .task { install.refresh() }
+        .task { model.refreshDecisionInstalled() }
+    }
+}
+
+/// A model fetched only when asked for: its name once it is here, else the button that gets it.
+private struct OptionalModelRow: View {
+    let title: String
+    let name: String
+    let installed: Bool
+    let download: ModelDownload
+    let action: () -> Void
+
+    var body: some View {
+        if download.running {
+            ModelDownloadProgress(title: title, download: download)
+        } else if installed {
+            LabeledContent(title, value: name)
+        } else {
+            HStack(spacing: 8) {
+                Text(title)
+                Spacer()
+                if !download.failure.isEmpty {
+                    Text(download.failure).font(.caption).foregroundStyle(.red).lineLimit(2)
+                }
+                Button(download.begun > 0 ? "Resume" : "Download", action: action).controlSize(.small)
+            }
+        }
+    }
+}
+
+/// The embedding model: the current generation's two sizes, and an older one while it is loaded, with
+/// the upgrade to the current one beside it. Another is chosen after a confirmation that says what is
+/// indexed again (AppModel.chooseModel); the picker shows the loaded one until then.
+private struct EmbeddingModelRow: View {
+    @Environment(AppModel.self) private var model: AppModel
+
+    var body: some View {
+        if model.embeddingDownload.running {
+            ModelDownloadProgress(title: "Embedding model", download: model.embeddingDownload)
+        } else {
+            // The button under the picker, as the Location row below: side by side they broke the
+            // name in two.
+            VStack(spacing: 6) {
+                Picker("Embedding model", selection: Binding(get: { model.loadedModel }, set: { model.chooseModel($0) })) {
+                    ForEach(model.modelChoices, id: \.self) { Text($0.shortName).tag($0) }
+                }
+                if model.modelUpgrade != nil || !model.embeddingDownload.failure.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(model.embeddingDownload.failure).font(.caption).foregroundStyle(.red).lineLimit(2)
+                        Spacer()
+                        if let to = model.modelUpgrade {
+                            Button("Upgrade to \(to.generation.rawValue)\u{2026}") { model.chooseModel(to) }.controlSize(.small)
+                        }
+                    }
+                }
+            }
+            // Not while the benchmark holds the engine it would replace. A pass is no reason: the
+            // download runs beside it, and the switch stops it and starts the next (bootstrap).
+            .disabled(model.isPaperRunning)
+        }
     }
 }
 
@@ -1717,7 +1719,7 @@ private struct OCRCacheSection: View {
         let payload = OCRCache.storedBytes()
         if let refusal = IndexRelocation.refusal(from: folder, to: url, payload: payload) {
             let a = NSAlert()
-            a.messageText = "Can't use that folder"
+            a.messageText = "Can\u{2019}t use that folder"
             a.informativeText = refusal
             a.runModal()
             return

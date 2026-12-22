@@ -58,12 +58,27 @@ struct ComputeChoiceView: View {
     }
 
     private func card(_ unit: OmniEngine.ComputeUnit, _ lines: [String]) -> some View {
-        let on = choice == unit
-        return Button { choice = unit } label: {
+        ChoiceCard(title: ComputeUnitFacts.name(unit), symbol: ComputeUnitFacts.symbol(unit), lines: lines,
+                   on: choice == unit) { choice = unit }
+            .accessibilityIdentifier("compute.card.\(unit.rawValue)")
+    }
+}
+
+/// One of a few things to choose between on a first-run screen: what it is and what comes with it.
+struct ChoiceCard: View {
+    let title: String
+    var symbol: String?
+    let lines: [String]
+    var width: CGFloat = 210
+    let on: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: ComputeUnitFacts.symbol(unit))
-                    Text(ComputeUnitFacts.name(unit)).fontWeight(.medium)
+                    if let symbol { Image(systemName: symbol) }
+                    Text(title).fontWeight(.medium)
                     Spacer(minLength: 8)
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(on ? Color.accentColor : .secondary)
@@ -72,7 +87,7 @@ struct ComputeChoiceView: View {
             }
             .font(.callout)
             .padding(12)
-            .frame(width: 210, alignment: .leading)
+            .frame(width: width, alignment: .leading)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(on ? Color.accentColor : .clear, lineWidth: 2))
@@ -81,7 +96,6 @@ struct ComputeChoiceView: View {
         .buttonStyle(.plain)
         .focusEffectDisabled()
         .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("compute.card.\(unit.rawValue)")
     }
 }
 

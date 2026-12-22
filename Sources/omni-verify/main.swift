@@ -297,10 +297,15 @@ if args.count >= 4 && args[1] == "dumpbackbone" {
 
 // The release weights: the runtime merge, written once and checked bit-identical on reload.
 if args.count >= 4 && args[1] == "exportmerged" {
-    exit(try exportMergedRun(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])))
+    exit(try exportMergedRun(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3]),
+                             name: args.count >= 5 ? args[4] : nil))
+}
+// A checkpoint's towers against its official PyTorch reference (Tools/gen_torch_fixtures.py).
+if args.count >= 4 && args[1] == "mediaparity" {
+    exit(try mediaParityRun(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])))
 }
 if args.count >= 4 && args[1] == "fetchmodel" {
-    exit(try await fetchModelRun(args[2], URL(fileURLWithPath: args[3])))
+    exit(try await fetchModelRun(args[2], URL(fileURLWithPath: args[3]), stopAfterMB: args.count > 4 ? Int64(args[4]) : nil))
 }
 
 // The benchmark's store at any size, kept: omni-verify benchstore <new dir> [scale]
@@ -4377,6 +4382,26 @@ if args.count >= 4 && args[1] == "soundcost" {
 // What the screen history costs as video against one picture at a time: see ShotBench.
 if args.count >= 2 && args[1] == "sheet" { SheetTool.run(Array(args[2...])); exit(0) }
 if args.count >= 2 && args[1] == "picturevecs" { try await PictureVectors.run(Array(args[2...])); exit(0) }
+// Two indexes row by row (VecDiff): omni-verify vecdiff <index A> <index B> [--within <cosine>]
+if args.count >= 4 && args[1] == "vecdiff" {
+    let within = args.firstIndex(of: "--within").flatMap { $0 + 1 < args.count ? Float(args[$0 + 1]) : nil } ?? 0
+    exit(try VecDiff.run(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3]), within: within))
+}
+if args.count >= 2 && args[1] == "audiogap" { try await AudioGap.run(Array(args[2...])); exit(0) }
+// The Neural Engine text program's weight file for a model: omni-verify anerecipe <model>. Its SHA-256
+// is what a new checkpoint over the same graph adds to the recipe's `generations` (ANEProgram.Recipe).
+if args.count >= 3 && args[1] == "anerecipe" {
+    let dir = URL(fileURLWithPath: args[2])
+    let cfg = try OmniConfig(modelDir: dir)
+    let ws = try WeightStore(modelDir: dir, loraScale: cfg.loraScale, keepVision: false, keepAudio: false)
+    guard let name = OmniEngine.aneProgramName(cfg) else { print("anerecipe: no program for this model"); exit(1) }
+    let out = FileManager.default.temporaryDirectory.appendingPathComponent("anerecipe-\(UUID().uuidString).bin")
+    defer { try? FileManager.default.removeItem(at: out) }
+    if #available(macOS 15.0, *), let digest = try ANEProgram.weightDigest(name, weights: ws, to: out) {
+        print("anerecipe \(name) \(EmbeddingModel.read(modelDir: dir)?.name ?? "?") \(digest)")
+    }
+    exit(0)
+}
 if args.count >= 2 && args[1] == "shotbench" {
     if args.count >= 3, args[2] == "frameembed" { try await ShotBench.frameEmbed(Array(args[3...])); exit(0) }
     if args.count >= 3, args[2] == "recode" { try await ShotBench.recode(Array(args[3...])); exit(0) }
@@ -4721,6 +4746,7 @@ if args.count >= 4 && args[1] == "searchreal" {
     let engine = try await OmniEngine.loadValidated(modelDir: URL(fileURLWithPath: args[2]))
     let store = try VectorStore(dbURL: URL(fileURLWithPath: args[3]))
     defer { store.close() }
+    store.mediaGeneration = engine.generation   // the lift the app gives this model's media (index.md, "v5.1")
     let reps = (args.count >= 5 ? Int(args[4]) : nil) ?? 30
     let probes = ["distributed search index", "coverage claim positions", "the vector file",
                   "swift test failure", "chunk key content hash", "folder scoped search",

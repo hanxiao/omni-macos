@@ -17,23 +17,34 @@ public enum ANEProgram {
             var heads: Int?, scaled: Bool?, transpose: Bool?, value: Double?, count: Int?
         }
         let format: Int, weightBytes: Int, headDim: Int, blobs: [Blob], sha256: String
+        /// The weight file of a later checkpoint over the same graph, by generation ("v5.1"): the same
+        /// blobs from its weights, built and measured as `sha256` was for v5's (`anerecipe`).
+        var generations: [String: String]?
+        /// The weight file these weights must write, or nil when no program was built for them.
+        func digest(_ g: ModelGeneration) -> String? { g == .v5 ? sha256 : generations?[g.rawValue] }
     }
 
     /// The compiled program for `name` ("nano_text"), from `cache` when it is there and current,
     /// else written, checked and compiled into it. Slow the first time (the compile and the Neural
     /// Engine's own first load are about 40 s for Nano); call off the main actor.
-    public static func compiled(_ name: String, weights: WeightStore, cache: URL) -> URL? {
+    /// `generation`: the weights' (OmniEngine.generation), which names the file they must write.
+    public static func compiled(_ name: String, weights: WeightStore, generation: ModelGeneration, cache: URL) -> URL? {
         guard let graphURL = Bundle.module.url(forResource: name, withExtension: "mlmodel", subdirectory: "ANE"),
               let recipeURL = Bundle.module.url(forResource: name + ".recipe", withExtension: "json", subdirectory: "ANE"),
               let recipe = try? JSONDecoder().decode(Recipe.self, from: Data(contentsOf: recipeURL)), recipe.format == 2 else { return nil }
+        guard let expected = recipe.digest(generation) else {
+            omniPerfLog("ane \(name): no program built for \(generation.rawValue): GPU")
+            return nil
+        }
         let fm = FileManager.default
         let dir = cache.appendingPathComponent(name, isDirectory: true)
         let stamp = dir.appendingPathComponent("weights.sha256")
         let model = dir.appendingPathComponent(name + ".mlmodelc", isDirectory: true)
         // The weights AND the graph: a new graph over the same weights (another set of lengths) left
-        // the old compiled program in place, its functions not the ones asked for.
+        // the old compiled program in place, its functions not the ones asked for. The weights by the
+        // file they write: an upgrade to v5.1 must not run the program compiled over v5's.
         guard let graph = try? Data(contentsOf: graphURL) else { return nil }
-        let built = recipe.sha256 + " " + SHA256.hash(data: graph).map { String(format: "%02x", $0) }.joined()
+        let built = expected + " " + SHA256.hash(data: graph).map { String(format: "%02x", $0) }.joined()
         if (try? String(contentsOf: stamp, encoding: .utf8)) == built, fm.fileExists(atPath: model.path) { return model }
         try? fm.removeItem(at: dir)
         let work = cache.appendingPathComponent(name + ".building-\(UUID().uuidString)", isDirectory: true)
@@ -45,8 +56,8 @@ public enum ANEProgram {
             try fm.copyItem(at: graphURL, to: data.appendingPathComponent("model.mlmodel"))
             try manifest.write(to: pkg.appendingPathComponent("Manifest.json"), atomically: true, encoding: .utf8)
             let digest = try writeWeights(recipe, weights: weights, to: data.appendingPathComponent("weights/weight.bin"))
-            guard digest == recipe.sha256 else {
-                omniPerfLog("ane \(name): the weights written are not the ones built (\(digest.prefix(12)) vs \(recipe.sha256.prefix(12))): GPU")
+            guard digest == expected else {
+                omniPerfLog("ane \(name): the weights written are not the ones built (\(digest.prefix(12)) vs \(expected.prefix(12))): GPU")
                 return nil
             }
             let compiled = try awaitCompile(pkg)
@@ -66,10 +77,18 @@ public enum ANEProgram {
     /// file's SHA-256, hex.
     /// The weight file `name` would get from these weights, written to `url`, and whether it is the
     /// one built and measured (its SHA-256 is the recipe's). No compile: the test of the writer.
-    public static func writeWeightsChecked(_ name: String, weights: WeightStore, to url: URL) throws -> Bool {
+    public static func writeWeightsChecked(_ name: String, weights: WeightStore, generation: ModelGeneration, to url: URL) throws -> Bool {
         guard let recipeURL = Bundle.module.url(forResource: name + ".recipe", withExtension: "json", subdirectory: "ANE") else { return false }
         let recipe = try JSONDecoder().decode(Recipe.self, from: Data(contentsOf: recipeURL))
-        return try writeWeights(recipe, weights: weights, to: url) == recipe.sha256
+        return try writeWeights(recipe, weights: weights, to: url) == recipe.digest(generation)
+    }
+
+    /// The SHA-256 of the weight file these weights write for `name`'s recipe: what a new checkpoint
+    /// over the same graph adds to the recipe's `generations` once its program is measured
+    /// (`omni-verify anerecipe`).
+    public static func weightDigest(_ name: String, weights: WeightStore, to url: URL) throws -> String? {
+        guard let recipeURL = Bundle.module.url(forResource: name + ".recipe", withExtension: "json", subdirectory: "ANE") else { return nil }
+        return try writeWeights(JSONDecoder().decode(Recipe.self, from: Data(contentsOf: recipeURL)), weights: weights, to: url)
     }
 
     static func writeWeights(_ r: Recipe, weights: WeightStore, to url: URL) throws -> String {

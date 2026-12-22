@@ -150,16 +150,12 @@ final class EngineStateTests: XCTestCase {
 
     /// A cancel that lands after the loop's check, before the next part's task exists.
     func testACancelBetweenTwoDownloadsIsNotLost() async throws {
-        let d = ModelDownloader(configuration: stubbed())
+        let d = ReleaseDownloader(configuration: stubbed())
         d.cancel()
         let url = URL(string: "https://example.invalid/part2")!
-        let ended = await finishes(within: 5) { _ = try await d.downloadOne(url) }
+        let dest = FileManager.default.temporaryDirectory
+        let ended = await finishes(within: 5) { try await d.fetch("part2-\(UUID().uuidString)", from: [url], into: dest, complete: { _ in false }) }
         XCTAssertTrue(ended, "the next part started as if nothing had happened")
-
-        let o = OCRModelDownloader(configuration: stubbed())
-        o.cancel()
-        let endedOCR = await finishes(within: 5) { _ = try await o.downloadOne(url) }
-        XCTAssertTrue(endedOCR, "the next shard started as if nothing had happened")
     }
 
     // MARK: - 16, 19. Neural Engine stamps and switches (compiles on first use: run one at a time)

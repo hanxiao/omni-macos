@@ -2,24 +2,38 @@ import Foundation
 import MLX
 import OmniKit
 
-/// omni-verify exportmerged <modelDir> <outDir>
+/// omni-verify exportmerged <modelDir> <outDir> [jina-embeddings-<generation>-omni-<size>]
 ///
 /// Writes the weights exactly as WeightStore holds them after load (retrieval LoRA merged, backbone
 /// bf16) as one model.safetensors with the runtime's config and tokenizer, then reloads that
 /// directory through WeightStore and checks every tensor is bit-identical to the merge it came from.
 /// A directory without adapters/ loads as-is, so the app reads the result with no merge at all.
-func exportMergedRun(_ src: URL, _ out: URL) throws -> Int32 {
+/// The name, when given, is written into config.json as `omni_model` and into the weights' metadata:
+/// what EmbeddingModel.read reports for the folder, whatever Hugging Face's own config calls it.
+func exportMergedRun(_ src: URL, _ out: URL, name: String? = nil) throws -> Int32 {
+    if let name, EmbeddingModel(name: name) == nil { print("unknown model name \(name)"); return 2 }
     let cfg = try OmniConfig(modelDir: src)
     let merged = try WeightStore(modelDir: src, loraScale: cfg.loraScale, keepVision: true, keepAudio: true)
     let fm = FileManager.default
     try fm.createDirectory(at: out, withIntermediateDirectories: true)
     let target = out.appendingPathComponent("model.safetensors")
     try? fm.removeItem(at: target)
-    try save(arrays: merged.weights, metadata: ["format": "mlx", "omni": "retrieval-lora-merged"], url: target)
+    var metadata = ["format": "mlx", "omni": "retrieval-lora-merged"]
+    if let name { metadata["omni_model"] = name }
+    try save(arrays: merged.weights, metadata: metadata, url: target)
     for f in ["config.json", "tokenizer.json", "tokenizer_config.json"] {
         let dst = out.appendingPathComponent(f)
         try? fm.removeItem(at: dst)
         try fm.copyItem(at: src.appendingPathComponent(f).resolvingSymlinksInPath(), to: dst)   // HF snapshots are symlinks
+    }
+    if let name {
+        let url = out.appendingPathComponent("config.json")
+        guard var root = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] else {
+            print("config.json is not an object"); return 1
+        }
+        root["omni_model"] = name
+        try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+        guard EmbeddingModel.read(modelDir: out)?.name == name else { print("config.json does not read back as \(name)"); return 1 }
     }
     let reloaded = try WeightStore(modelDir: out, loraScale: cfg.loraScale, keepVision: true, keepAudio: true)
     var bad = 0
@@ -35,13 +49,40 @@ func exportMergedRun(_ src: URL, _ out: URL) throws -> Int32 {
     return bad == 0 ? 0 : 1
 }
 
-/// omni-verify fetchmodel <nano|small> <outDir>: run the app's downloader into a scratch directory.
-func fetchModelRun(_ variant: String, _ out: URL) async throws -> Int32 {
-    guard let v = ModelVariant(rawValue: variant) else { print("unknown variant \(variant)"); return 2 }
+/// omni-verify fetchmodel <nano|small|ocr|decision> <outDir> [stop after MB]: the app's own download
+/// into a scratch directory. Stopped part-way (as Cancel does, or by a kill) and run again, it goes on.
+func fetchModelRun(_ what: String, _ out: URL, stopAfterMB: Int64?) async throws -> Int32 {
     let t0 = Date()
-    try await ModelDownloader().download(variant: v, to: out) { p in
-        if p.received == p.total { print("\(p.file) \(p.total / 1_000_000) MB") }
+    let first = Locked<Int64?>(nil)
+    func note(_ d: ReleaseDownloader) -> @Sendable (ReleaseDownloader.Progress) -> Void {
+        { [weak d] p in
+            if first.set(p.received) { print("from \(p.received / 1_000_000) of \(p.total / 1_000_000) MB\(p.waiting ? ", waiting" : "")") }
+            if let stopAfterMB, p.received >= stopAfterMB * 1_000_000 { d?.cancel() }
+        }
     }
-    print(String(format: "fetchmodel: %@ done in %.1f s", variant, Date().timeIntervalSince(t0)))
+    do {
+        switch what {
+        case "ocr":
+            let d = OCRModelDownloader()
+            try await d.download(variant: .balanced, to: out, onProgress: note(d))
+        case "decision":
+            let d = DecisionModelDownloader()
+            try await d.download(to: out, onProgress: note(d))
+        default:
+            guard let v = ModelVariant(rawValue: what) else { print("unknown model \(what)"); return 2 }
+            let d = ModelDownloader()
+            try await d.download(variant: v, to: out, onProgress: note(d))
+        }
+    } catch let e as URLError where e.code == .cancelled {
+        print(String(format: "fetchmodel: %@ stopped after %.1f s", what, Date().timeIntervalSince(t0))); return 0
+    }
+    print(String(format: "fetchmodel: %@ done in %.1f s", what, Date().timeIntervalSince(t0)))
     return 0
+}
+
+/// A value set once.
+private final class Locked<T>: @unchecked Sendable {
+    private let lock = NSLock(); private var value: T
+    init(_ v: T) { value = v }
+    func set(_ v: Int64) -> Bool where T == Int64? { lock.withLock { if value != nil { return false }; value = v; return true } }
 }

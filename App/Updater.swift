@@ -63,10 +63,10 @@ enum Updater {
                     if !userInitiated, UserDefaults.standard.string(forKey: "omni.skipVersion") == m.version { return }
                     await promptAndInstall(m)
                 } else if userInitiated {
-                    info("You're up to date", "Omni \(currentVersion) is the latest version.")
+                    info("You\u{2019}re up to date", "Omni \(currentVersion) is the latest version.")
                 }
             } catch {
-                if userInitiated { info("Couldn't check for updates", error.localizedDescription) }
+                if userInitiated { info("Couldn\u{2019}t check for updates", error.localizedDescription) }
             }
         }
     }
@@ -262,7 +262,7 @@ enum Updater {
                 progressUI.indeterminate()
                 if let want = m.md5?.lowercased() {
                     let actual = await Task.detached(priority: .userInitiated) { md5Hex(file) }.value
-                    if actual != want { throw UpdateError("The download's checksum did not match the published MD5.") }
+                    if actual != want { throw UpdateError("The download\u{2019}s checksum did not match the published MD5.") }
                 }
 
                 progressUI.status("Installing\u{2026}")
@@ -274,7 +274,7 @@ enum Updater {
                 let dest = Bundle.main.bundleURL
                 let parent = dest.deletingLastPathComponent()
                 guard FileManager.default.isWritableFile(atPath: parent.path) else {
-                    throw UpdateError("Omni can't write to \(parent.path). Move Omni to your Applications folder, or install the update manually.")
+                    throw UpdateError("Omni can\u{2019}t write to \(parent.path). Move Omni to your Applications folder, or install the update manually.")
                 }
                 progressUI.status("Omni will relaunch to finish updating\u{2026}")
                 launchReplaceAndQuit(staged: staged, dest: dest)   // does not return - quits the app
@@ -328,7 +328,7 @@ enum Updater {
         let out = try runProcessData("/usr/bin/hdiutil", ["attach", "-nobrowse", "-noverify", "-noautoopen", "-plist", dmg.path])
         guard let plist = try PropertyListSerialization.propertyList(from: out, options: [], format: nil) as? [String: Any],
               let entities = plist["system-entities"] as? [[String: Any]] else {
-            throw UpdateError("Could not mount the disk image.")
+            throw UpdateError("Couldn\u{2019}t mount the disk image.")
         }
         for e in entities { if let mp = e["mount-point"] as? String, !mp.isEmpty { return URL(fileURLWithPath: mp) } }
         throw UpdateError("The disk image mounted with no mount point.")
@@ -361,7 +361,7 @@ enum Updater {
             try p.run()
         } catch {
             progressUI.close()
-            info("Update failed", "Couldn't start the installer: \(error.localizedDescription)")
+            info("Update failed", "Couldn\u{2019}t start the installer: \(error.localizedDescription)")
             return
         }
         NSApp.terminate(nil)
@@ -371,7 +371,7 @@ enum Updater {
     /// it so the user can drag the new Omni onto Applications themselves.
     private static func fallback(_ m: Manifest, dmg: URL?, reason: String) {
         let a = NSAlert()
-        a.messageText = "Couldn't install the update automatically"
+        a.messageText = "Couldn\u{2019}t install the update automatically"
         a.informativeText = reason
         a.addButton(withTitle: "Open Disk Image")
         a.addButton(withTitle: "Cancel")

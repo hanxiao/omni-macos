@@ -326,7 +326,9 @@ public enum FileExtractor {
 
     /// The documents whose words come out of a drawing (below): reading one runs the helper and
     /// Quick Look, most of a second, where every other text file is read in a millisecond or two.
-    static func wordsAreDrawn(_ ext: String) -> Bool { ext == "numbers" }
+    static func wordsAreDrawn(_ ext: String) -> Bool { wordsDrawnExtensions.contains(ext) }
+    /// Those documents: their sheets' pictures come back with their words, and are embedded.
+    static let wordsDrawnExtensions: Set<String> = ["numbers"]
 
     /// A deck's slides or a workbook's sheets. A Numbers document's words are read from the pages
     /// Quick Look draws (its tables live in IWA tiles IWorkText does not read), so those pictures

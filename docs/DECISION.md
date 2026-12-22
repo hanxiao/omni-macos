@@ -5,7 +5,7 @@ Mac's GPU. Given a state (a text or JSON) and questions about it, the model retu
 every allowed answer. It generates nothing: the answer is read at the prompt's last token by a head
 that knows 267 markers and no words.
 
-It is an optional add-on: downloaded only from Settings > Storage, and used only by `decide` (MCP and
+It is an optional add-on: downloaded only when asked for (the first-run screen or Settings > Storage), and used only by `decide` (MCP and
 the command line) and `/v1/decisions`. It is not on the indexing or search path.
 
 | file | what |
@@ -15,7 +15,8 @@ the command line) and `/v1/decisions`. It is not on the indexing or search path.
 | `Sources/OmniKit/Decision/DecisionWeights.swift` | the mapped weights |
 | `Sources/OmniKit/Decision/DecisionModel.swift` | the forward pass, what is kept between requests |
 | `Sources/OmniKit/Decision/DecisionModelCatalog.swift`, `DecisionModelDownloader.swift` | the release, the checked download |
-| `App/DecisionModelHost.swift` | the one loaded model in the app, and its download |
+| `App/DecisionModelHost.swift` | the one loaded model in the app |
+| `Sources/OmniKit/ReleaseDownloader.swift`, `App/ModelDownloads.swift` | the download the three models share, and its rows |
 | `App/Serving/DecisionServing.swift` | `/v1/decisions` and the answers of `decide` |
 | `Sources/decision-verify/` | parity, self-consistency and speed |
 | `Tools/decision/` | reference dumps, the quantization study, `convert.py`, `publish.sh`, the Neural Engine probe |
@@ -222,8 +223,8 @@ is back where it was.
 ## Weights and license
 
 Release `decision-weights-v1`, 11 shards under 1.9 GB each, fetched manifest first, every file checked
-against its SHA-256, a dropped connection going on within the shard and a cancelled
-download at the first shard it lacks. CC BY-NC 4.0, as the original: not for commercial use
+against its SHA-256, a download that was dropped, cancelled or cut off by a quit going on where it
+stopped. CC BY-NC 4.0, as the original: not for commercial use
 without a license from Jina AI.
 
     python Tools/decision/convert.py <hf model dir> <out>

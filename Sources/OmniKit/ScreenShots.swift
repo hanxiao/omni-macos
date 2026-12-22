@@ -122,10 +122,10 @@ struct ScreenContentSource: ContentSource {
     /// Keyed on the shot, as a Photos asset is on the asset: the frame is not a run of bytes to
     /// hash, and two shots are never the same picture (the recorder stores a screen once).
     func contentKey(_ file: CrawledFile, kind: FileKind, dim: Int,
-                    chunkOverlap: Int, settings: IndexSettings) -> String? {
+                    chunkOverlap: Int, settings: IndexSettings, generation: ModelGeneration) -> String? {
         guard kind == .image, let shot = history.shot(atPath: file.path) else { return nil }
         return "2|shot|m\(dim)|t\(shot.time.bitPattern)|n\(shot.display)|d\(settings.maxImageDimension)"
-            + Indexer.screenTextMark(file, settings: settings)
+            + Indexer.screenTextMark(file, settings: settings) + generation.mediaKeyMark
     }
 
     func content(_ file: CrawledFile, kind: FileKind, settings: IndexSettings) -> ExtractedContent {

@@ -17,7 +17,7 @@ enum DecisionServing {
                                   message: "the decision model needs a Mac with \(DecisionModelCatalog.minimumMemoryGB) GB of memory or more")
 
     /// Installed on a Mac that can run it: whether the tool is listed. Kept rather than looked up,
-    /// since every tool call reads the tool list; `DecisionInstall.refresh` sets it at launch, after a
+    /// since every tool call reads the tool list; `AppModel.refreshDecisionInstalled` sets it at launch, after a
     /// download and when the model folder changes.
     static var available: Bool {
         get { flag.withLock { $0 } }

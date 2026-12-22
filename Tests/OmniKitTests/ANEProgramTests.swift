@@ -17,7 +17,9 @@ final class ANEProgramTests: XCTestCase {
         let ws = try WeightStore(modelDir: modelDir, loraScale: cfg.loraScale, keepVision: false, keepAudio: false)
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("ane-\(UUID().uuidString).bin")
         defer { try? FileManager.default.removeItem(at: out) }
-        XCTAssertTrue(try ANEProgram.writeWeightsChecked(name, weights: ws, to: out), "\(name): the weights written are not the ones built")
+        let generation = EmbeddingModel.read(modelDir: modelDir)?.generation ?? .v5
+        XCTAssertTrue(try ANEProgram.writeWeightsChecked(name, weights: ws, generation: generation, to: out),
+                      "\(name): the \(generation.rawValue) weights written are not the ones built")
     }
 
     func testNanoWeightsAreTheOnesBuilt() throws { try check("OMNI_NANO_MODEL_DIR", "nano_text") }

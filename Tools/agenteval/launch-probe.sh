@@ -9,7 +9,7 @@
 # <scratch>/stderr.log. The instance is quit when the search has answered.
 #
 #   Tools/agenteval/launch-probe.sh <bed dir> <new scratch dir> <renamed Omni.app>
-#   MODEL=<model dir> VARIANT=small ... for another model: the bed's index of that variant
+#   MODEL=<model dir> VARIANT=small ... for another model: the bed's index of that model
 #   (`omni-verify eval <model> <bed>` builds it) and its weights.
 #
 # Two builds are compared in turn, each from its own copy: old, new, old, new. A copy's first launch
@@ -20,9 +20,10 @@ BED=${1:?bed dir}; RUN=${2:?scratch dir (must not exist)}; APP=${3:?a renamed co
 ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist")
 [[ $ID == io.hanxiao.omni ]] && { echo "that is the app itself: give a renamed copy (Scripts/chaos-app.sh), never the user's Omni" >&2; exit 1; }
 [[ -e $RUN ]] && { echo "$RUN exists" >&2; exit 1; }
-MODEL=${MODEL:-$HOME/Library/Application Support/Omni/nano}; VARIANT=${VARIANT:-nano}
-INDEX=$(ls -d "$BED"/index-$VARIANT-* | grep -v -- '-[a-z]*$' | head -1)
-[[ -d $INDEX ]] || { echo "no $VARIANT index under $BED (run omni-verify eval <model> <bed> first)" >&2; exit 1; }
+VARIANT=${VARIANT:-nano}; MODEL=${MODEL:-$("${0:A:h}/../installed-model.sh" $VARIANT)}
+NAME=$("${0:A:h}/../installed-model.sh" name "$MODEL")
+INDEX=$(ls -d "$BED"/index-$NAME-* | grep -v -- '-[a-z]*$' | head -1)
+[[ -d $INDEX ]] || { echo "no $NAME index under $BED (run omni-verify eval $MODEL $BED first)" >&2; exit 1; }
 mkdir -p "$RUN"; cp -c -R "$INDEX" "$RUN/index"
 python3 - "$BED" "$RUN" "$APP" "$MODEL" <<'PY'
 import subprocess, sys, time, json, urllib.request, os

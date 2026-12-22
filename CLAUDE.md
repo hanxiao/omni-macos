@@ -1,7 +1,8 @@
 # Omni - project notes
 
 Native macOS app for semantic search over local files, powered by an in-process
-MLX-Swift port of `jinaai/jina-embeddings-v5-omni-small-mlx`.
+MLX-Swift port of jina-embeddings-v5.1-omni (Nano by default, Small by choice; an install on v5
+keeps v5 until it upgrades in Settings > Storage > Model: index.md, "v5.1").
 
 This file is the rules and the current state. The dated findings behind them - every measurement,
 every rejected option, every trap and how it was found - are in `docs/notes/` (index at the end).
@@ -81,14 +82,23 @@ codebase were already measured there, and many were rejected.
 - Image: MLX-Swift must match Python `model.py` on a test image: the fp32 tower path at cos >= 0.999,
   the shipped fp16 path at >= 0.998 against it and >= 0.999 against fp32 (VisionEncoderTests).
 - Run: `swift run omni-verify <modelDir> Fixtures/text_fixtures.json`
+- v5.1's media against the official PyTorch model: `Tools/gen_torch_fixtures.py` then `omni-verify
+  mediaparity` (fp32 oracle: the script calls `.float()`; Small's config pins its vision tower bf16).
 
 ## Model layout (reference, on this machine)
 - Snapshot: `/Volumes/han2tb/ai-models/huggingface/hub/models--jinaai--jina-embeddings-v5-omni-small-mlx/snapshots/716c5b684db3f6ba574dd9b4f6b14af3b2eb8bda`
 - Needs: `model.safetensors`, `adapters/retrieval/adapter_model.safetensors`, `tokenizer.json`, `config.json`.
 - Retrieval LoRA: alpha=32, r=32 -> scale 1.0, targets all 7 linear modules in `language_model`.
-- Shipped weights: release `embed-weights-v1`, the Hugging Face checkpoints with that merge applied
-  (`omni-verify exportmerged`, metadata `omni=retrieval-lora-merged`), split into parts with a
-  SHA-256 manifest. A new checkpoint is a new tag, re-exported and re-proven (digest, fixtures).
+- Shipped weights: release `embed-weights-v1` (v5), the Hugging Face checkpoints with that merge
+  applied (`omni-verify exportmerged`, metadata `omni=retrieval-lora-merged`), split into parts with
+  a SHA-256 manifest; `embed-weights-v5.1`, the only one downloaded now, from the
+  `jina-embeddings-v5.1-omni-<size>-retrieval-mlx` repositories (merged already), `omni_model` in its
+  config.json. A new checkpoint is a new tag, re-exported and re-proven (digest, fixtures, media
+  parity), its Neural Engine text digest added to the recipes (`omni-verify anerecipe`), its lift
+  measured (`gapdump`, `audiogap`, the eval), and its generation in the media keys (index.md, "v5.1").
+- v5 Nano for the tests and A/B: /Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano (an upgrade
+  removes Application Support/Omni/nano). v5.1 exports: /Volumes/han2tb/ai-models/omni-v5.1-export.
+  Tools take the installed model from `Tools/installed-model.sh [nano|small]`.
 
 ## Build, test, measure
 
@@ -103,7 +113,8 @@ codebase were already measured there, and many were rejected.
   plans hold the old one; move `Intermediates.noindex/XCBuildData/*.xcbuilddata` aside, in `.build/out`
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
-  snapshot>` and `OMNI_NANO_MODEL_DIR=~/Library/Application Support/Omni/nano` (1,242 tests). A
+  snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,266 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -125,7 +136,7 @@ codebase were already measured there, and many were rejected.
   /Volumes/han2tb/omni-eval-2 [--json out] [--tag t]` - 155 labeled queries through the app's
   own search, scored at the right place and the right file. Any ranking change is judged here, A/B on
   the same cached index; baselines in docs/notes/roadmap.md. `--queries Tools/eval/queries-generated.json`
-  adds 315 known-item and 40 absent queries; `--distractors ~/Documents,~/Downloads,~/Desktop` indexes
+  adds 315 known-item and 40 absent queries; `--ane <cache>` indexes and searches in Neural Engine mode; `--distractors ~/Documents,~/Downloads,~/Desktop` indexes
   the bed beside real documents (a real-scale yardstick; the index stays local, nothing is sent).
 - Passages at real scale (index.md, "Passages at real scale"): `omni-verify passreal <model> <index
   clone>` (the served step's cost and recovery on real files), `recovercheck <model> <scratch> <files>`
@@ -133,11 +144,17 @@ codebase were already measured there, and many were rejected.
   Scan-text reader A/B: `visionab <dir>` on `Tools/ocr/make_vision_pages.py` pages.
 - What an AGENT gets (testing.md, "The agent eval"): `Tools/agenteval/serve-eval.sh <bed> <new dir>
   [app]` starts an isolated instance on the eval testbed, then `uv run Tools/agenteval/agenteval.py
-  probe|load|agent --bed /Volumes/han2tb/omni-eval`. `probe` is the deterministic A/B for anything
+  probe|load|agent --bed /Volumes/han2tb/omni-eval-2`. `probe` is the deterministic A/B for anything
   the tools answer (must agree with `omni-verify eval`); `load` is connector throughput and
   `initialize` latency under N keep-alive clients; `agent` is real CLI episodes, ~$7 for all 125.
-- Search digest on the real index (a CLONE, never the live one): `omni-verify searchreal
-  ~/Library/Application\ Support/Omni/nano <index>` -> 134b9ff183fd2f29, p50 ~4 ms.
+- Search digest on the real index (a CLONE, never the live one): `omni-verify searchreal <model>
+  <index>` -> v5 Nano 134b9ff183fd2f29, v5.1 Nano 09a48eb25f3f752d (its lift), p50 ~4 ms.
+- The upgrade from v5 through the app, at speed and killed: `Tools/agenteval/upgrade-probe.sh <renamed app>
+  <new scratch> <v5 model> <v5.1 model> <corpus> [delays]`. Two indexes row by row: `omni-verify vecdiff
+  <a> <b> [--within 0.999]` (what batches together differs after a kill, so digests do too). Current,
+  1,239 files: 37 s, search p90 78 ms meanwhile, no v5 media row left, 0 failing checks.
+- The models' downloads, by the app's own code: `omni-verify fetchmodel <nano|small|ocr|decision> <dir>
+  [stop after MB]`; stopped or killed and run again, it goes on inside the file (ReleaseDownloader).
 - OCR quality gate (hard pages vs the torch oracle): `ocr-verify <ocrModel>
   /Volumes/han2tb/ai-models/jina-ocr-v1-ref-hard --greedy-only --max-new 1024 [--spec K]` and
   `... --grade-batch --batch 10 --max-new 1024`. Grade CER, not digests.
@@ -233,7 +250,8 @@ codebase were already measured there, and many were rejected.
   model we already run (https://hanxiao.io/tencent-elastic-search-ai-2026/#1).
 - EVERY UI CHANGE IS SHOWN TO HAN and follows macOS Tahoe, Liquid Glass and native macOS design.
   UI text and hints are plain: no mannered prose. The UI writes the Neural Engine as "Neural Engine
-  (ANE)", or "ANE" once it has been named (Han, 2026-10-23).
+  (ANE)", or "ANE" once it has been named (Han, 2026-10-23), and an embedding model by its short name,
+  "v5.1-omni-nano", never "jina-embeddings-..." (Han, 2026-12-21).
 - A FIX FOR AN OLDER macOS NEVER DEGRADES TAHOE (Han, 2026-10-25). Its UI design and Liquid Glass
   stay as they are: gate the fix `#unavailable(macOS 26.0)` where it can be, and compare the Tahoe
   window against the last release, side by side, before it ships.
@@ -337,6 +355,13 @@ codebase were already measured there, and many were rejected.
 - EVERY COPY OMNI MAKES goes through `OmniPasteboard` (the clipboard history must never record it).
 - A FLAG NOTHING CAN TURN OFF IS DELETED, and a settled A/B arm is retired with its numbers recorded
   in the notes. Do not leave experiments in the shipped path.
+- A KEY IS RECORDED WHEN ITS ROWS LAND, NEVER BEFORE. An unchanged file read again under a new content
+  key still holds its old rows at the same date; a key recorded ahead of the batched write named those,
+  and a kill in between made the old vectors the new ones for good, every check passing (14 photos of an
+  upgrade; index.md, "v5.1"). `KeyLanding` for a whole file, `recordWholeFile` for one read in turns; and
+  what a lane still owes is marked on disk before it is queued (`lane_owed`).
+- STATE KEPT BESIDE THE INDEX IS CHECKED AGAINST IT. A long file's cursor (streams.json) outlived the
+  index being wiped, and the file went on from its middle, for good (`Indexer.resumePoint`).
 - A CANCEL IS NOT A PAUSE. A cancelled pass parked the index `.paused` whatever had cancelled it, and a
   restart that arrived while it wound down was dropped: nothing drained again until someone pressed
   Resume (0.18.0 on Han's Mac after an afternoon of agents; index.md, "The index that paused
@@ -452,7 +477,10 @@ codebase were already measured there, and many were rejected.
   collection, tombstones collected off the queue under coverage, owed re-reads made once a process,
   a cancelled watcher batch keeping what it settled, gone paths classified in one pass), and the link
   that led out of the folder (issue #34, rows outside every folder removed at open), with what that
-  review fixed and left, and the invariants proved or refuted in Lean (`Proofs/`).
+  review fixed and left, and the invariants proved or refuted in Lean (`Proofs/`), and v5.1 and
+  the upgrade from v5 (the release, media parity against a torch oracle that was bf16, the eval, the
+  lift by kind, the media campaign through the existing passes, the Neural Engine recipes by generation,
+  the upgrade killed part-way, the other size, the one download transport).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,
@@ -475,7 +503,8 @@ codebase were already measured there, and many were rejected.
   2026-12-02, and a second reader with macOS 14, 15 and 27 in virtual machines (About as a panel,
   the find bar and Back/Forward before Tahoe, the Shortcuts window in three columns, the Link
   sheet's list on Tahoe; what was left for Han), and the History an agent filled in a day (one view
-  type per List element, the served keys taken out of the property while they change).
+  type per List element, the served keys taken out of the property while they change), and the models on
+  the first-run screen and in Settings (short names, one download view, the size as two cards).
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's

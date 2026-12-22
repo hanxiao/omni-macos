@@ -705,7 +705,7 @@ final class IndexerStateTests: XCTestCase {
         }
         try store.replaceMany([(file.path, rows)])
         let key = try XCTUnwrap(Indexer.fileContentKey(CrawledFile(path: file.path, modified: modified, size: Int(st.st_size)), category: .text, dim: 16,
-                                                       chunkOverlap: indexer.chunkOverlap, settings: settings))
+                                                       chunkOverlap: indexer.chunkOverlap, settings: settings, generation: .v5))
         store.recordContentKeys([(file.path, key.replacingOccurrences(of: "|x1", with: ""), modified, Int(st.st_size))])
     }
 

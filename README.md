@@ -26,14 +26,14 @@ Download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
 [Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications. Omni runs
 on Apple silicon with macOS 14 or later.
 
-On first launch Omni downloads the embedding model (1.9 GB) and, optionally, the OCR model (4.5 GB)
-from the releases of this repository. Indexing and search then work with the network off.
+On first launch Omni downloads the embedding model (Nano, 1.9 GB, or Small, 3.1 GB) and, optionally,
+the OCR model (4.5 GB) and the decision model (16.1 GB) from the releases of this repository. Indexing and search then work with the network off.
 
 ## Features
 
 ### Cross-modal search
 
-We ported `jina-embeddings-v5-omni-nano` to MLX-Swift and run it in-process on the GPU. A query
+We ported `jina-embeddings-v5.1-omni-nano` to MLX-Swift and run it in-process on the GPU. A query
 written in natural language ranks files of every kind in one list, and the list updates while the
 query is typed. The index follows the file system: additions, edits, renames and deletions are
 indexed as they happen.

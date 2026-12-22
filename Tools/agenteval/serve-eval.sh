@@ -9,13 +9,15 @@
 #   Tools/agenteval/serve-eval.sh <bed dir> <new scratch dir> [app bundle] [cap GB]
 #   EXTRA_ARGS="-omni.hangwatch YES ..." adds launch arguments; OMNI_PERF_SCRIPT etc. pass through.
 set -euo pipefail
+NANO=$("${0:A:h}/../installed-model.sh")
 BED=${1:?bed dir}; SCRATCH=${2:?scratch dir (must not exist)}
 APP=${3:-.build/xcode-rel/Build/Products/Release/Omni.app}
 CAP_GB=${4:-24}
 PORT=51399
 [[ -e $SCRATCH ]] && { echo "$SCRATCH exists; give a new scratch dir so the index clone is fresh" >&2; exit 1; }
-INDEX=$(ls -d "$BED"/index-nano-768-* | grep -v -- '-[a-z]*$' | head -1)
-[[ -d $INDEX ]] || { echo "no nano index under $BED (run omni-verify eval first)" >&2; exit 1; }
+NAME=$("${0:A:h}/../installed-model.sh" name "$NANO")
+INDEX=$(ls -d "$BED"/index-$NAME-* | grep -v -- '-[a-z]*$' | head -1)
+[[ -d $INDEX ]] || { echo "no $NAME index under $BED (run omni-verify eval $NANO $BED first)" >&2; exit 1; }
 curl -s -m 1 "http://127.0.0.1:$PORT/health" >/dev/null && { echo "something already serves $PORT" >&2; exit 1; }
 mkdir -p "$SCRATCH"
 cp -c -R "$INDEX" "$SCRATCH/index"
@@ -23,7 +25,7 @@ cp -c -R "$INDEX" "$SCRATCH/index"
 "$APP/Contents/MacOS/Omni" \
   -omni.dbDir "$SCRATCH/index" \
   -omni.addedFolders "(\"$BED/tree\")" \
-  -omni.modelDir "$HOME/Library/Application Support/Omni/nano" \
+  -omni.modelDir "$NANO" \
   -omni.ephemeralUIState YES \
   -omni.serving.enabled YES -omni.serving.port $PORT \
   -omni.socketPath "$SCRATCH/omni.sock" \

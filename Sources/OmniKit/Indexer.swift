@@ -8,6 +8,10 @@ import os
 /// What the indexer needs from the embedding engine. OmniEngine conforms.
 public protocol Embedder: AnyObject {
     var dim: Int { get }
+    /// The model generation its pictures and sounds are embedded in. A media vector belongs to the
+    /// generation that made it (the text space is shared), so it is part of every media key, and an
+    /// index whose media rows are of another generation reads them again (Rereads, `media`).
+    var generation: ModelGeneration { get }
     /// True while the user is actively running interactive searches. The indexer shrinks its
     /// per-forward batch so a query's GPU work waits behind a short command buffer, not a full one.
     var interactiveQueryActive: Bool { get }
@@ -56,6 +60,9 @@ public protocol Embedder: AnyObject {
 }
 
 public extension Embedder {
+    /// Default: v5, whose keys carry no mark (test doubles keep every key they always had).
+    var generation: ModelGeneration { .v5 }
+
     /// Default: not search-aware (test doubles, simple conformances). OmniEngine overrides.
     var interactiveQueryActive: Bool { false }
 
@@ -125,6 +132,12 @@ public struct IndexProgress: Sendable {
     /// Folders a complete pass could not read, whose files it never saw: set when it ends, for what
     /// the pass's end is taken to prove (`Indexer.stampRereads`).
     public var notRead: [String] = []
+    /// A kind of picture or sound was left for a later pass (Indexer.deferredKinds): files it owes
+    /// the media re-read were not read, so the pass proves nothing of them (`stampRereads`).
+    public var deferredMedia = false
+    /// The generation of the model the pass embedded with (Embedder.generation): what its media rows
+    /// are, whichever model the app has loaded by the time the pass's end is handled.
+    public var generation = ModelGeneration.v5
     public init() {}
 }
 
@@ -148,6 +161,59 @@ private final class ScanPrefetchBox: @unchecked Sendable {
     let doc: PDFDocument
     var result: [(page: Int, raw: OmniVisionPreprocess.RawPatches)] = []
     init(doc: PDFDocument) { self.doc = doc }
+}
+
+/// Whether an item's enrichment failed: shared by the item and the key the pipeline owes for it
+/// (KeyLanding), since a staged item's extras are embedded, and can fail, after it was consumed.
+final class EnrichVerdict: @unchecked Sendable { var failed = false }
+
+/// CONTENT KEYS ARE RECORDED ONCE THE ROWS THEY NAME HAVE LANDED. Content dedup hands out a file's
+/// rows for a key when they carry the file's date (VectorStore.duplicateChunks), and an unchanged file
+/// read again under a new key (another model generation, another picture size) still holds its old
+/// rows at that date. Recorded after the item was consumed, as it was, the new key named the old rows
+/// until the batched write replaced them: a kill inside that window, or a copy decoded inside it, took
+/// the old vectors as the new ones for good (an upgrade to v5.1 killed 4 s in kept 14 photos at v5's
+/// vectors; index.md, "v5.1"). The pipeline owes each item's key; each write of whole files lands
+/// theirs; what landed is recorded 64 at a time and when the run ends. A key whose rows never land (a
+/// failed or empty file, a cancel) is not recorded. A long file read in turns records its own once
+/// its last window is stored (Indexer.recordWholeFile).
+final class KeyLanding: @unchecked Sendable {
+    private struct Owed { let key: String; let modified: Double; let size: Int; let ledger: String?; let verdict: EnrichVerdict }
+    private let store: VectorStore
+    private let lock = NSLock()
+    private var owed: [String: Owed] = [:]
+    private var landed: [String: Owed] = [:]
+    init(store: VectorStore) { self.store = store }
+
+    func owe(_ item: DecodedItem) {
+        guard let ck = item.contentKey, !item.unchanged, !item.abandoned else { return }
+        let ledger = item.enrichable
+            ? EnrichLedger.key(digest: StoreSchema.contentDigestHex(ck), path: item.file.path, textPDF: Indexer.isTextPDF(item)) : nil
+        let o = Owed(key: ck, modified: item.file.modified, size: item.file.size, ledger: ledger, verdict: item.enrichVerdict)
+        lock.withLock { owed[item.file.path] = o }
+    }
+    /// Not this one: it stored nothing (left for a later phase), or its rows are not whole yet.
+    func forgive(_ path: String) { lock.withLock { owed[path] = nil; landed[path] = nil } }
+    /// These files' rows are written, whole.
+    func land<S: Sequence>(_ paths: S) where S.Element == String {
+        lock.withLock { for p in paths { if let o = owed.removeValue(forKey: p) { landed[p] = o } } }
+    }
+    /// Records what landed, once there is enough of it, or all of it.
+    func publish(all: Bool = false) {
+        let out: [String: Owed] = lock.withLock {
+            guard all ? !landed.isEmpty : landed.count >= 64 else { return [:] }
+            defer { landed.removeAll(keepingCapacity: true) }
+            return landed
+        }
+        guard !out.isEmpty else { return }
+        store.recordContentKeys(out.map { ($0.key, $0.value.key, $0.value.modified, $0.value.size) })
+        store.enrichLedger.record(out.values.compactMap { $0.verdict.failed ? nil : $0.ledger })
+    }
+    /// The run is over: what landed is recorded, and what never did is let go.
+    func finish() {
+        publish(all: true)
+        lock.withLock { owed.removeAll() }
+    }
 }
 
 /// Decoded, embed-ready content for one file. @unchecked Sendable so it can cross the
@@ -210,7 +276,8 @@ final class DecodedItem: @unchecked Sendable {
     /// Indexed with its enrichment (screenshot text, soundtrack, audio windows): the ledger
     /// records it once stored, unless an extra failed.
     var enrichable = false
-    var enrichFailed = false
+    var enrichFailed: Bool { get { enrichVerdict.failed } set { enrichVerdict.failed = newValue } }
+    private(set) lazy var enrichVerdict = EnrichVerdict()
     /// It could not be read right now (a save under way, a read error, a dataless file under the
     /// skip policy), which says nothing about what is in it: `.empty` with this set is not "no
     /// content", and the file's rows stay (Indexer.update's acceptCompleted). The full pass already
@@ -1155,11 +1222,11 @@ public final class Indexer: @unchecked Sendable {
                       cancelClearedByCaller: Bool = false,
                       onProgress: @escaping (IndexProgress) -> Void) {
         beginChunkReuse(settings)
-        rereads = Rereads(store: store, settings: settings)
+        rereads = Rereads(store: store, settings: settings, generation: embedder.generation)
         if rereads.signature.isEmpty { rereadCampaign = nil }
         else if rereadCampaign?.rules != rereads.signature { rereadCampaign = (rereads.signature, Date().timeIntervalSince1970) }
         rereads.since = rereadCampaign?.since
-        rereadDoneLock.withLock { rereadDoneMemo.removeAll() }
+        rereadDoneLock.withLock { rereadDoneMemo.removeAll(); mediaOwedMemo.removeAll() }
         rereadsMissedLock.withLock { rereadsMissed.removeAll() }
         let textsAtStart = textsEmbedded.value
         if !cancelClearedByCaller { resetCancelled() }
@@ -1171,6 +1238,7 @@ public final class Indexer: @unchecked Sendable {
         }
         let roots = roots.filter { ScreenShots.history(root: $0.path) == nil }
         var p = IndexProgress()
+        p.generation = embedder.generation
         // The known-files snapshot is an O(rows) walk of the resident row table that shares no
         // resource with the filesystem crawl below, yet it ran strictly before the crawl. Compute it concurrently
         // and join just before its first consumer (the first pipeline / the stale reconcile), so
@@ -1771,6 +1839,8 @@ public final class Indexer: @unchecked Sendable {
                 onProgress(p)
             }
         }
+        let landing = KeyLanding(store: store)
+        defer { landing.finish() }
         func storeChunks(_ path: String, _ raw: [IndexedChunk]) {
             creditChunks(path, raw.count)
             // The file being WRITTEN, not the one being crawled. The crawl sets `currentPath` too,
@@ -1800,6 +1870,7 @@ public final class Indexer: @unchecked Sendable {
                 if raw.isEmpty { Self.log.info("skip \(path, privacy: .public)") }
             } else {
                 do { try Self.writeWaitingOutLocks { try self.store.replace(path: path, chunks: chunks) }
+                     landing.land([path])
                      p.embedded += 1 }
                 catch { p.failed += 1; Self.log.error("fail \(path, privacy: .public): \(String(describing: error), privacy: .public)") }
             }
@@ -1829,7 +1900,7 @@ public final class Indexer: @unchecked Sendable {
             return (WorkUnit(kind: u.kind, sort: u.sort, units: part), u.kind, part)
         }
         /// What a turn's outcome means for the cursor file and the queue. `first`: the file had no
-        /// cursor, so the pipeline records its content key (a one-turn file) and counts it.
+        /// cursor before this turn.
         func settle(_ item: DecodedItem, _ c: StreamCursors.Cursor, _ outcome: StreamStep, first: Bool) {
             let path = item.file.path
             switch outcome {
@@ -1847,11 +1918,7 @@ public final class Indexer: @unchecked Sendable {
             case .done:
                 streams.finish(path)
                 if let s = item.streamSource { try? FileManager.default.removeItem(at: s) }
-                guard !first else { return }
-                Self.recordFinishedKey(item, store: store)
-                if item.enrichable, !item.enrichFailed, let ck = item.contentKey {
-                    store.enrichLedger.record([EnrichLedger.key(digest: StoreSchema.contentDigestHex(ck), path: path, textPDF: Self.isTextPDF(item))])
-                }
+                recordWholeFile(item)
             case .failed:
                 // Cancelled: the cursor stays, and the next pass resumes there. A FIRST turn that
                 // failed stored nothing: start over next time.
@@ -1875,14 +1942,14 @@ public final class Indexer: @unchecked Sendable {
                 guard !f.isPhoto, mediaPlan(item) != nil else { return false }
                 text = false
             }
-            let resume = streams.cursor(path: f.path, modified: f.modified, size: f.size)
+            let resume = resumePoint(f)
             // A text file the index already holds in full that changed - a log that grew, an edited
             // book - goes through the whole-file stream, which reuses every stored window's
             // vectors; splitting it would lose that. Window-at-a-time is for a first index and
             // for a file already part-way.
             if text, resume == nil, known[f.path] != nil, item.streamSource == nil {
                 streams.finish(f.path)   // a cursor left by an older version
-                if storeStreamedText(item, settings: settings) { p.embedded += 1 } else if !isCancelled { p.failed += 1 }
+                if storeStreamedText(item, settings: settings) { recordWholeFile(item); p.embedded += 1 } else if !isCancelled { p.failed += 1 }
                 return true
             }
             var c = resume ?? StreamCursors.Cursor(modified: f.modified, size: f.size, offset: 0, undecoded: Data(),
@@ -1950,7 +2017,11 @@ public final class Indexer: @unchecked Sendable {
 
         for kind in kindOrder {
             guard !isCancelled, let files = byKind[kind], !files.isEmpty else { continue }
-            if deferred.contains(kind) { for f in files { tick(f.path) }; continue }
+            if deferred.contains(kind) {
+                if kind != .text { p.deferredMedia = true }
+                for f in files { tick(f.path) }
+                continue
+            }
             phaseBegin(kind)
             if kind == .text {
                 // Cross-file text batching: buffer chunks from many files and embed them in
@@ -1999,6 +2070,7 @@ public final class Indexer: @unchecked Sendable {
                 func flushStagedStores() {
                     guard !stagedStores.isEmpty else { return }
                     do { try Self.writeWaitingOutLocks { try store.replaceMany(stagedStores) }
+                         landing.land(stagedStores.map(\.path))
                          p.embedded += stagedStores.count }
                     catch {
                         p.failed += stagedStores.count
@@ -2042,7 +2114,7 @@ public final class Indexer: @unchecked Sendable {
                     }
                     flushStagedStores()   // one batched store (replaceMany) per drain
                 }
-                pipeline(files, force: force, known: known, settings: settings) { item in
+                pipeline(files, force: force, known: known, landing: landing, settings: settings) { item in
                     let path = item.file.path
                     // What is being indexed RIGHT NOW, which is what the caption claims to show.
                     p.currentPath = path
@@ -2163,7 +2235,7 @@ public final class Indexer: @unchecked Sendable {
                     }
                     onProgress(p)
                 }
-                pipeline(files, force: force, known: known, settings: settings) { item in
+                pipeline(files, force: force, known: known, landing: landing, settings: settings) { item in
                     let path = item.file.path
                     // What is being indexed RIGHT NOW, which is what the caption claims to show.
                     p.currentPath = path
@@ -2247,7 +2319,7 @@ public final class Indexer: @unchecked Sendable {
                     }
                     onProgress(p)
                 }
-                pipeline(files, force: force, known: known, settings: settings) { item in
+                pipeline(files, force: force, known: known, landing: landing, settings: settings) { item in
                     let path = item.file.path
                     // What is being indexed RIGHT NOW, which is what the caption claims to show.
                     p.currentPath = path
@@ -2264,7 +2336,7 @@ public final class Indexer: @unchecked Sendable {
                 }
                 flushImages()
             } else {
-                pipeline(files, force: force, known: known, settings: settings) { item in
+                pipeline(files, force: force, known: known, landing: landing, settings: settings) { item in
                     p.currentPath = item.file.path
                     if item.unchanged { p.unchanged += 1 }
                     else {
@@ -2278,6 +2350,7 @@ public final class Indexer: @unchecked Sendable {
             }
         }
             phaseBegin(nil)
+            landing.finish()
             inflight.removeAll(keepingCapacity: true)
             textWork.removeAll(keepingCapacity: true)
             servedFromStore.removeAll(keepingCapacity: true)
@@ -2657,6 +2730,27 @@ public final class Indexer: @unchecked Sendable {
     /// Folders a stamped pass did not read: a paused root, a folder it could not open, a volume not
     /// mounted. Their files owe every re-read, when a later pass meets them.
     public static let rereadsOwedMetaKey = "rereads_owed"
+    /// The model generation every picture, page picture, video and sound row is embedded in. Absent:
+    /// v5, every index from before v5.1. While it is not the engine's, each file holding such rows
+    /// written before the campaign began is read again (Rereads, `media`).
+    public static let mediaGenerationMetaKey = "media_generation"
+    /// "<generation> <epoch seconds>": when the index began reading its media again for that
+    /// generation. In the index, not in memory as the other rules' start is: a picture read again is a
+    /// forward on the GPU, and a relaunch must not repeat the ones it has done. Kept once stamped,
+    /// for the files of a folder that pass could not reach (`rereads_owed`).
+    public static let mediaCampaignMetaKey = "media_campaign"
+    /// The text kinds that can hold page pictures: a PDF's pages its text does not carry, a deck's
+    /// slides, a Numbers document's sheets (drawn to read its words). Their content key carries the
+    /// model generation, as a picture's does.
+    static let picturedExtensions = FileExtractor.pdfExtensions.union(FileExtractor.slideExtensions)
+        .union(FileExtractor.wordsDrawnExtensions)
+    /// A file that can hold rows of a picture or a sound, told without asking the index.
+    static func mayHoldMedia(_ file: CrawledFile) -> Bool {
+        if file.isPhoto || ScreenShots.history(holding: file.path) != nil { return true }
+        let ext = file.ext.lowercased()
+        return FileExtractor.imageExtensions.contains(ext) || FileExtractor.videoExtensions.contains(ext)
+            || FileExtractor.audioExtensions.contains(ext) || picturedExtensions.contains(ext)
+    }
 
     /// WHAT THIS PASS READS AGAIN THOUGH ITS DATE HAS NOT MOVED. Three rules, each ended by a stamp
     /// (`stampRereads`), and what no stamp can cover: the stamps say "a pass read every file", and a
@@ -2665,6 +2759,10 @@ public final class Indexer: @unchecked Sendable {
     /// so the folders are remembered instead, and only files found under them owe anything.
     struct Rereads {
         var longText = false, dataCut = false, documents = false
+        /// The index's media rows are not of the engine's generation.
+        var media = false
+        /// When the media re-reads began (`mediaCampaignMetaKey`): nil when no file can owe one.
+        var mediaSince: Double?
         var owed = Set<String>()
         /// The rules as stamped (not as readable now: a folder coming back into reach is the same
         /// rule). Empty when there are none.
@@ -2674,7 +2772,7 @@ public final class Indexer: @unchecked Sendable {
         private var quiet: Bool { !longText && !dataCut && !documents && owed.isEmpty }
 
         init() {}
-        init(store: VectorStore, settings: IndexSettings) {
+        init(store: VectorStore, settings: IndexSettings, generation: ModelGeneration = .v5) {
             longText = store.metaGet(Indexer.textStreamMetaKey) != Indexer.longTextPolicy(settings)
             dataCut = !settings.readLongDataFiles && store.metaGet(Indexer.textCutMetaKey) != "1"
             documents = store.metaGet(Indexer.documentsReadMetaKey) != "1"
@@ -2694,6 +2792,26 @@ public final class Indexer: @unchecked Sendable {
                 signature = "\(Indexer.longTextPolicy(settings)) \(longText) \(dataCut) \(documents)\n"
                     + stamped.sorted().joined(separator: "\n")
             }
+            media = (store.metaGet(Indexer.mediaGenerationMetaKey) ?? ModelGeneration.v5.rawValue) != generation.rawValue
+            // An index with nothing in it holds no other generation's rows: a new install's first pass.
+            if media, store.fileCount == 0 {
+                store.metaSet(Indexer.mediaGenerationMetaKey, generation.rawValue)
+                media = false
+            }
+            let campaign = store.metaGet(Indexer.mediaCampaignMetaKey)?.split(separator: " ")
+            let begun = campaign?.count == 2 && campaign?[0] == Substring(generation.rawValue) ? campaign.flatMap { Double($0[1]) } : nil
+            if media {
+                mediaSince = begun ?? Date().timeIntervalSince1970
+                if begun == nil { store.metaSet(Indexer.mediaCampaignMetaKey, "\(generation.rawValue) \(mediaSince!)") }
+            } else if !owed.isEmpty {
+                mediaSince = begun
+            }
+        }
+
+        /// Asks the index whether this file holds media rows from before `mediaSince`: every file
+        /// that can while the generation differs, and those under a folder a stamped pass missed.
+        func mayOweMedia(_ file: CrawledFile) -> Bool {
+            mediaSince != nil && (media || isOwed(file.path)) && Indexer.mayHoldMedia(file)
         }
 
         private func isOwed(_ path: String) -> Bool {
@@ -2732,7 +2850,7 @@ public final class Indexer: @unchecked Sendable {
         rereadsMissedLock.withLock { _ = rereadsMissed.insert(dir) }
     }
     private func rereadsNow(_ file: CrawledFile) -> Bool {
-        guard rereads.rereads(file), !rereadDone(file) else { return false }
+        guard rereads.rereads(file) && !rereadDone(file) || rereads.mayOweMedia(file) && mediaOwed(file.path) else { return false }
         if FileExtractor.isDataless(file.path) { noteRereadMissed(file.path); return false }
         return true
     }
@@ -2751,6 +2869,19 @@ public final class Indexer: @unchecked Sendable {
     /// a file a pass (a pass asks twice: to order its files, then to read them).
     private let rereadDoneLock = NSLock()
     private var rereadDoneMemo: [String: Bool] = [:]
+    private var mediaOwedMemo: [String: Bool] = [:]
+
+    /// The file holds rows of a picture or a sound written before the media re-reads began: another
+    /// generation's vectors. A path that would keep such rows as they are (the enrichment, a re-tag's
+    /// soundtrack) asks first, or it would write them under today's date and the re-read would pass
+    /// them for done. Memoized for the pass; a stale yes only puts the keeping off to the next one.
+    func mediaOwed(_ path: String) -> Bool {
+        guard let since = rereads.mediaSince else { return false }
+        if let known = rereadDoneLock.withLock({ mediaOwedMemo[path] }) { return known }
+        let owed = store.holdsMedia(path: path, writtenBefore: since)
+        rereadDoneLock.withLock { mediaOwedMemo[path] = owed }
+        return owed
+    }
     private func rereadDone(_ file: CrawledFile) -> Bool {
         guard let since = rereads.since else { return false }
         if let known = rereadDoneLock.withLock({ rereadDoneMemo[file.path] }) { return known }
@@ -2767,14 +2898,31 @@ public final class Indexer: @unchecked Sendable {
     ///
     /// With every rule already settled a folder left out owes nothing new, only what it owed before:
     /// otherwise pausing a folder over any pass would read its long files again on its resume.
+    ///
+    /// And the media rows are all of the pass's model generation from here on (`p.generation`), but
+    /// for the folders left out, and not when a kind of picture or sound waited for a later pass
+    /// (`deferredMedia`).
     public static func stampRereads(store: VectorStore, settings: IndexSettings, progress p: IndexProgress, notWalked: [String]) {
-        // Nothing of the text kind was read, whatever the pass says.
-        guard settings.enabledKinds.contains(.text), p.failed == 0 else { return }
-        let settled = store.metaGet(textStreamMetaKey) == longTextPolicy(settings) && store.metaGet(textCutMetaKey) == "1"
-            && store.metaGet(documentsReadMetaKey) == "1"
-        store.metaSet(textStreamMetaKey, longTextPolicy(settings))
-        store.metaSet(textCutMetaKey, "1")
-        store.metaSet(documentsReadMetaKey, "1")
+        guard p.failed == 0 else { return }
+        let generation = p.generation
+        let text = settings.enabledKinds.contains(.text)
+        let mediaSettled = (store.metaGet(mediaGenerationMetaKey) ?? ModelGeneration.v5.rawValue) == generation.rawValue
+        // A kind switched off with its files kept in the index is read by no pass: its rows are still
+        // the old model's, and switched back on they would be unchanged files. The campaign stays open
+        // until the kind is on again (and read) or its files are removed. Text governs scan pages.
+        let keptOff = FileKind.allCases.filter { $0 != .scan && !settings.enabledKinds.contains($0) }
+            .flatMap { $0 == .text ? [FileKind.text.rawValue, FileKind.scan.rawValue] : [$0.rawValue] }
+        let stampMedia = !mediaSettled && !p.deferredMedia && store.fileCount(kinds: keptOff) == 0
+        // Nothing of the text kind was read, whatever the pass says; and no media rule to end.
+        guard text || stampMedia else { return }
+        let settled = (!text || store.metaGet(textStreamMetaKey) == longTextPolicy(settings) && store.metaGet(textCutMetaKey) == "1"
+            && store.metaGet(documentsReadMetaKey) == "1") && (mediaSettled || !stampMedia)
+        if text {
+            store.metaSet(textStreamMetaKey, longTextPolicy(settings))
+            store.metaSet(textCutMetaKey, "1")
+            store.metaSet(documentsReadMetaKey, "1")
+        }
+        if stampMedia { store.metaSet(mediaGenerationMetaKey, generation.rawValue) }
         let was = store.metaGet(rereadsOwedMetaKey)
         let left = Set(notWalked + p.notRead)
         var owed = left
@@ -2829,6 +2977,16 @@ public final class Indexer: @unchecked Sendable {
         return mediaTurn(item, cursor: &c, plan: plan, settings: settings)
     }
 
+    /// Where earlier turns left this file, WHILE WHAT THEY WROTE STANDS. The place is kept beside the
+    /// index and knows nothing of it: the index wiped for a model of the other size left it, and the next
+    /// pass went on from the middle (893 of a log's 1,953 rows, for good, under its real date); and the
+    /// rows of a recording part-read when the model was upgraded are the old model's (mediaOwed), which
+    /// one more turn dated today. Either way the file starts over, its rows replaced.
+    private func resumePoint(_ f: CrawledFile) -> StreamCursors.Cursor? {
+        guard let c = streams.cursor(path: f.path, modified: f.modified, size: f.size) else { return nil }
+        return c.written == 0 || store.chunkCount(path: f.path) > 0 && !mediaOwed(f.path) ? c : nil
+    }
+
     /// THE CURSOR GOES DOWN BEFORE THE FILE'S FIRST ROW. A turn's rows carry the file's real date and
     /// size, and all that says they are not the whole of it is the cursor: killed between the first
     /// store and the cursor's first save, and on the watcher path never saved at all, the rows read
@@ -2844,7 +3002,7 @@ public final class Indexer: @unchecked Sendable {
         let f = item.file
         var unit: Int? = nil
         if case .pdfTextTurns = item.payload { unit = 0 }
-        var c = streams.cursor(path: f.path, modified: f.modified, size: f.size)
+        var c = resumePoint(f)
             ?? StreamCursors.Cursor(modified: f.modified, size: f.size, offset: 0, undecoded: Data(), carry: "", lineBase: 0, written: 0, unit: unit)
         streams.set(f.path, c)
         var outcome = StreamStep.more
@@ -2856,6 +3014,7 @@ public final class Indexer: @unchecked Sendable {
         case .done:
             streams.finish(f.path)
             if let s = item.streamSource { try? FileManager.default.removeItem(at: s) }
+            recordWholeFile(item)
         case .failed where !isCancelled && c.written == 0:
             // Nothing of it stored: nothing to mark, and the next pass or event starts it over.
             item.enrichFailed = true
@@ -2977,7 +3136,7 @@ public final class Indexer: @unchecked Sendable {
         // A long scan's pages are in: its text goes to the screen-text lane, as a short scan's does
         // from withExtras.
         if last, !keepsExtras, item.needsScreenText, case .pdfScan = item.payload, let ck = item.contentKey {
-            screenLane.add(.init(file: f, digest: StoreSchema.contentDigestHex(ck), settings: settings))
+            enqueueScreenText(.init(file: f, digest: StoreSchema.contentDigestHex(ck), settings: settings))
         }
         return last ? .done : .more
     }
@@ -3152,6 +3311,8 @@ public final class Indexer: @unchecked Sendable {
         private let queue = DispatchQueue(label: "omni.indexer.screen-text", qos: .utility)
         var read: ((Job) -> [TextPiece]?)?
         var readyCount: Int { lock.withLock { reads.count } }
+        /// Nothing queued, being read, or read and not handed over.
+        var isIdle: Bool { lock.withLock { jobs.isEmpty && reads.isEmpty && !running } }
 
         func add(_ job: Job) {
             let start: Bool = lock.withLock {
@@ -3280,7 +3441,27 @@ public final class Indexer: @unchecked Sendable {
     }
 
     /// The end of a pass or an update.
-    func drainScreenText() { addReadScreenText(all: true) }
+    func drainScreenText() {
+        addReadScreenText(all: true)
+        laneOwedLock.withLock {
+            guard laneOwedNoted, screenLane.isIdle else { return }
+            laneOwedNoted = false
+            store.enrichLedger.clearLaneOwed()
+        }
+    }
+
+    private let laneOwedLock = NSLock()
+    private var laneOwedNoted = false
+
+    /// A file's text onto the lane, its picture about to be stored without it: the ledger is told
+    /// first (EnrichLedger.noteLaneOwed), once while the lane has work, so a kill before the text is
+    /// added leaves the enrichment owed.
+    func enqueueScreenText(_ job: ScreenTextLane.Job) {
+        laneOwedLock.withLock {
+            if !laneOwedNoted { store.enrichLedger.noteLaneOwed(); laneOwedNoted = true }
+            screenLane.add(job)
+        }
+    }
 
     /// A file's own chunks and its extra ones. A failed extra keeps the file indexed without it
     /// (the enrichment pass retries it: the ledger is written only on success); a cancel stores
@@ -3294,7 +3475,7 @@ public final class Indexer: @unchecked Sendable {
         }
         if !base.isEmpty, let kept = retagKeptExtras(item, first: base.count, settings: settings) { return base + kept }
         if item.needsScreenText, !base.isEmpty, let ck = item.contentKey {
-            screenLane.add(.init(file: item.file, digest: StoreSchema.contentDigestHex(ck), settings: settings))
+            enqueueScreenText(.init(file: item.file, digest: StoreSchema.contentDigestHex(ck), settings: settings))
             // What is read so far is added once it is a batch: it is held in memory until then.
             if screenLane.readyCount >= 256 { addReadScreenText(all: false) }
         }
@@ -3327,7 +3508,8 @@ public final class Indexer: @unchecked Sendable {
     /// in order, when this is a re-tag of a file unchanged since they were stored and every one the
     /// file should have is there. A long medium's turns keep them in place (mediaTurn).
     func retagStoredExtras(_ item: DecodedItem, wantsSoundtrack: Bool, settings: IndexSettings) -> [IndexedChunk]? {
-        guard settings.forceFreshEmbed, settings.hqMediaTags, item.needsScreenText || wantsSoundtrack,
+        // A soundtrack another generation embedded is embedded again with the pictures (mediaOwed).
+        guard settings.forceFreshEmbed, settings.hqMediaTags, item.needsScreenText || wantsSoundtrack, !mediaOwed(item.file.path),
               let was = store.storedFiles(paths: [item.file.path])[item.file.path],
               was.modified == item.file.modified, was.size == item.file.size,
               let rows = store.storedChunks(path: item.file.path) else { return nil }
@@ -3391,6 +3573,9 @@ public final class Indexer: @unchecked Sendable {
     func enrichOne(_ c: (path: String, kind: String, modified: Double, size: Int, duration: Double), digest: String,
                    settings: IndexSettings) -> Bool {
         let file = CrawledFile(path: c.path, modified: c.modified, size: c.size)
+        // What it would keep (a picture, frames, pages) is another generation's: the media re-read
+        // reads it whole first (Rereads, `media`).
+        if mediaOwed(c.path) { return false }
         if ScreenShots.isShotPath(c.path) {
             guard case .held = ScreenShots.presence(c.path) else { return false }   // a shot never changes; it is there or not
         } else {
@@ -3444,7 +3629,8 @@ public final class Indexer: @unchecked Sendable {
             // now - and its keys become today's, so a copy made later takes its rows and a copy
             // done before it is taken from here. One already under today's key only lacks its text.
             guard let today = ContentSources.source(for: file).contentKey(file, kind: .image, dim: embedder.dim,
-                                                                      chunkOverlap: chunkOverlap, settings: settings) else { return false }
+                                                                      chunkOverlap: chunkOverlap, settings: settings,
+                                                                      generation: embedder.generation) else { return false }
             let now = StoreSchema.contentDigestHex(today)
             func settle() -> Bool {
                 store.recordContentKeys([(c.path, today, c.modified, c.size)])
@@ -3471,7 +3657,8 @@ public final class Indexer: @unchecked Sendable {
             guard case .images(let images) = ContentSources.source(for: file).content(file, kind: .image, settings: settings),
                   let image = images.first else { return false }
             let pictureKey = Self.imagePayloadKey(OmniVisionPreprocess.preprocessRaw(image), settings: settings,
-                                                  screenText: Self.screenTextMark(file, settings: settings), dim: embedder.dim)
+                                                  screenText: Self.screenTextMark(file, settings: settings), dim: embedder.dim,
+                                                  generation: embedder.generation)
             return addScreenText(file, digest: now, pieces: pieces, settings: settings, pictureKey: pictureKey) && settle()
         case FileKind.text.rawValue:
             guard c.path.lowercased().hasSuffix(".pdf"),
@@ -3550,11 +3737,15 @@ public final class Indexer: @unchecked Sendable {
                              firstChunk: firstChunk, replace: replace)
     }
 
-    /// A long file read to its end over several turns: now its content key may be recorded, so
-    /// later copies reuse the complete rows.
-    static func recordFinishedKey(_ item: DecodedItem, store: VectorStore) {
+    /// A long file read to its end, in turns or window by window: now its content key may be
+    /// recorded, so later copies reuse the complete rows, and the ledger may count its enrichment.
+    /// (A whole file's key waits for its write instead: KeyLanding.)
+    func recordWholeFile(_ item: DecodedItem) {
         guard let ck = item.contentKey else { return }
         store.recordContentKeys([(item.file.path, ck, item.file.modified, item.file.size)])
+        if item.enrichable, !item.enrichFailed {
+            store.enrichLedger.record([EnrichLedger.key(digest: StoreSchema.contentDigestHex(ck), path: item.file.path, textPDF: Self.isTextPDF(item))])
+        }
     }
 
     /// ONE WINDOW of a long text file being indexed for the first time (StreamCursors): read the
@@ -4193,13 +4384,15 @@ public final class Indexer: @unchecked Sendable {
         // progress survives a crash mid-reconcile. The store batches each flush as one txn.
         // Failures must not be silent: a dimension mismatch after a model switch would otherwise
         // "succeed" while storing nothing.
+        let landing = KeyLanding(store: store)
+        defer { landing.finish() }
         func flushReplace() {
             guard !toReplace.isEmpty else { return }
             // A DISCARD STOPS THE STORES, as the full pass's image flush does: what this cancel shrank
             // the index by (tags turned off, a root removed) a late store would write back. The app
             // puts a cancelled batch back, so nothing is lost by it.
             if isCancelled, !keepsCompletedWork { toReplace.removeAll(keepingCapacity: true); return }
-            do { try Self.writeWaitingOutLocks { try store.replaceMany(toReplace) } }
+            do { try Self.writeWaitingOutLocks { try store.replaceMany(toReplace) }; landing.land(toReplace.map(\.path)) }
             catch { Self.log.error("update: replaceMany(\(toReplace.count, privacy: .public)) failed: \(String(describing: error), privacy: .public)") }
             toReplace.removeAll(keepingCapacity: true)
         }
@@ -4376,7 +4569,7 @@ public final class Indexer: @unchecked Sendable {
                 off += b.raws.count
             }
         }
-        pipeline(work, force: true, known: .empty, indexed: { known[$0] != nil }, settings: settings) { item in
+        pipeline(work, force: true, known: .empty, indexed: { known[$0] != nil }, landing: landing, settings: settings) { item in
             let path = item.file.path
             // A scan's pages wait for the image phase: returned before embedding, never an empty
             // result (acceptCompleted would delete the file).
@@ -4436,7 +4629,7 @@ public final class Indexer: @unchecked Sendable {
                 // A text file, stored window by window, never through acceptCompleted - whose
                 // empty-result branch would delete the file it just wrote. Whole, so any
                 // window-at-a-time cursor for it is done with: a pass must not resume it and append again.
-                if self.storeStreamedText(item, settings: settings) { self.streams.finish(item.file.path) }
+                if self.storeStreamedText(item, settings: settings) { self.streams.finish(item.file.path); self.recordWholeFile(item) }
             case .textStream, .pdfTextTurns:
                 // A new long document (its text converted into a scratch file: read as a text file,
                 // it was indexed from the zip's raw bytes) or PDF from the watcher.
@@ -4505,7 +4698,7 @@ public final class Indexer: @unchecked Sendable {
     /// save path passes no `known` (it forces every file) but looked its paths up. A file the index
     /// holds does not take turns: it is read in one go and every unchanged chunk's vector is reused.
     private func pipeline(_ files: [CrawledFile], force: Bool, known: VectorStore.KnownFiles,
-                          indexed: ((String) -> Bool)? = nil,
+                          indexed: ((String) -> Bool)? = nil, landing: KeyLanding,
                           settings: IndexSettings, consume: (DecodedItem) -> Void) {
         if files.isEmpty { return }
         let maxInFlight = max(2, ProcessInfo.processInfo.activeProcessorCount)
@@ -4571,12 +4764,6 @@ public final class Indexer: @unchecked Sendable {
             }
         }
 
-        // Content keys recorded for every consumed item, batched into one txn per flush. Recording
-        // is decoupled from store success on purpose: a key row whose chunks never landed (or
-        // landed under a different mtime) fails duplicateChunks' lockstep check, so over-recording
-        // can never leak wrong vectors - it is just an unused row until the file re-embeds.
-        var keyBuf: [(path: String, key: String, modified: Double, size: Int)] = []
-        var ledgerBuf: [String] = []
         for i in 0 ..< files.count {
             cond.lock()
             // WAIT WITH A LIMIT. Unbounded, one read that never returned held the whole pass - and
@@ -4619,6 +4806,8 @@ public final class Indexer: @unchecked Sendable {
             }
             if item.abandoned { continue }   // paused: don't consume/count files left unprocessed
             if item.couldNotRead, rereads.rereads(item.file) { noteRereadMissed(item.file.path) }
+            // Its key is owed now and recorded once its rows land (KeyLanding).
+            landing.owe(item)
             // A pool per item: the consumer is one long call for the whole pass, and what decoding
             // and embedding autorelease (AVFoundation, Vision, CGImage) would otherwise wait for its end.
             autoreleasepool { consume(item) }
@@ -4628,24 +4817,16 @@ public final class Indexer: @unchecked Sendable {
             if !item.unchanged, !item.waitsForPhase, item.holdsContent, !takesTurns(item) { settleCursor(item) }
             // NOT FOR A LONG FILE STILL BEING READ: content dedup would hand its PARTIAL rows to
             // any copy of it - and to itself on the next pass, which then never resumed. Its key
-            // is recorded when its last window is stored (recordFinishedKey).
-            if let ck = item.contentKey, !item.waitsForPhase, !streams.inProgress(item.file.path) {
-                keyBuf.append((item.file.path, ck, item.file.modified, item.file.size))
-                if item.enrichable, !item.enrichFailed, !item.unchanged {
-                    ledgerBuf.append(EnrichLedger.key(digest: StoreSchema.contentDigestHex(ck), path: item.file.path, textPDF: Self.isTextPDF(item)))
-                }
-                // Flush eagerly (small rows, one txn): keys must be VISIBLE for later files in the
-                // same pass to dedup against - a media phase is often well under a few hundred
-                // items, so a lazy flush would publish keys only after every duplicate already
-                // decoded, forfeiting all within-pass hits.
-                if keyBuf.count >= 64 {
-                    store.recordContentKeys(keyBuf); keyBuf.removeAll(keepingCapacity: true)
-                    store.enrichLedger.record(ledgerBuf); ledgerBuf.removeAll(keepingCapacity: true)
-                }
+            // is recorded when its last window is stored (recordWholeFile).
+            // (Not asked of a file passed over: a launch's pass over an unchanged index is 2 us a file.)
+            if item.contentKey != nil {
+                if item.waitsForPhase || streams.inProgress(item.file.path) { landing.forgive(item.file.path) }
+                // Recorded as they land, 64 at a time: keys must be VISIBLE for later files in the same
+                // pass to dedup against, and a media phase is often well under a few hundred items.
+                landing.publish()
             }
         }
-        store.recordContentKeys(keyBuf)
-        store.enrichLedger.record(ledgerBuf)
+        landing.publish(all: true)
     }
 
     /// A file that takes no turns, consumed: no cursor for it, unless its pictures are owed. WHAT MARKS
@@ -4756,13 +4937,13 @@ public final class Indexer: @unchecked Sendable {
         // a real home-folder corpus: 16% of images, 9% of audio, 8% of video and 6% of text
         // files are byte-level duplicates of an already-indexed file; a touched-but-identical
         // file (git checkout, re-save without changes) otherwise re-embeds for nothing. The key
-        // is recorded once the file's chunks land (see pipeline()), and reuse is exact by
+        // is recorded once the file's chunks land (KeyLanding), and reuse is exact by
         // construction: same input + same settings produce the same vectors, so copying the
         // stored rows is the embedding, minus the work.
         var contentKey: String? = nil
         if Self.contentDedup, !settings.forceFreshEmbed {
             contentKey = source.contentKey(file, kind: category, dim: embedder.dim,
-                                           chunkOverlap: chunkOverlap, settings: settings)
+                                           chunkOverlap: chunkOverlap, settings: settings, generation: embedder.generation)
             if let ck = contentKey, let src = store.duplicateChunks(key: ck) {
                 noteDedupHit()
                 return DecodedItem(file: file, kind: kind, payload: .duplicate(Self.rewrite(src, to: file)),
@@ -4912,7 +5093,8 @@ public final class Indexer: @unchecked Sendable {
             let raws = images.map { OmniVisionPreprocess.preprocessRaw($0) }
             let mark = images.count == 1 ? Self.screenTextMark(file, settings: settings) : ""
             let screenshot = !mark.isEmpty
-            let keys = raws.map { Self.imagePayloadKey($0, settings: settings, screenText: mark, dim: embedder.dim) }
+            let gen = embedder.generation
+            let keys = raws.map { Self.imagePayloadKey($0, settings: settings, screenText: mark, dim: embedder.dim, generation: gen) }
             // THE SAME PIXELS ARE THE SAME VECTORS. A known file whose bytes changed but whose
             // pixels did not (an EXIF or XMP edit, a re-save that keeps them) gets its stored rows
             // back - vector, tags and screen text - when their keys are these: no forward.
@@ -4953,8 +5135,10 @@ public final class Indexer: @unchecked Sendable {
     /// extensions - exact, because chunks can only depend on bytes extract() actually reads.
     /// The extension is included so equal bytes under different parsers never alias. Nil on read
     /// failure (no dedup; the normal path decides what to do with the file).
+    /// `generation`: the model's. A file that can hold a picture or a sound carries it
+    /// (ModelGeneration.mediaKeyMark), so a v5 copy's rows are never taken for a v5.1 index.
     static func fileContentKey(_ file: CrawledFile, category: FileKind, dim: Int,
-                               chunkOverlap: Int, settings: IndexSettings) -> String? {
+                               chunkOverlap: Int, settings: IndexSettings, generation: ModelGeneration) -> String? {
         let ext = file.ext.lowercased()
         // WHAT IS INDEXED, AND NO MORE. A streamed text file hashes whole: two files of one size
         // that differ after 2 MB must not share a key (the second would copy the first's vectors).
@@ -4987,6 +5171,7 @@ public final class Indexer: @unchecked Sendable {
             + (settings.soundtrack ? "|a\(OmniAudioPreprocess.segmentMelFrames)" : "")
         case .audio: fp = "s\(OmniAudioPreprocess.segmentMelFrames)"   // segmenting changes long-audio chunking
         }
+        let media = category != .text && category != .scan || picturedExtensions.contains(ext)
         // SIZE is part of the identity, and the version is 2 because of it. The digest covers only
         // the bytes extract() reads - 2 MB for text - so without the size two files that merely
         // SHARE A 2 MB PREFIX hashed identically and the indexer reused one's vectors for the
@@ -4995,7 +5180,8 @@ public final class Indexer: @unchecked Sendable {
         // Genuinely identical copies still dedup - equal bytes implies equal size.
         // u8: text under the cut is decoded with the character the cut splits dropped, not the whole
         // last window as Latin-1 (decodeTextWindow) - a file's old rows must not be copied back to it.
-        return "2|\(category.rawValue)|\(ext)|m\(dim)|s\(file.size)|\(fp)\(cut ? "|u8" : "")|\(digest)"
+        return "2|\(category.rawValue)|\(ext)|m\(dim)|s\(file.size)|\(fp)\(cut ? "|u8" : "")"
+            + (media ? generation.mediaKeyMark : "") + "|\(digest)"
     }
 
     /// Streaming SHA-256 of a file's first `cap` bytes (whole file when cap covers it).
@@ -5030,18 +5216,19 @@ public final class Indexer: @unchecked Sendable {
     /// preprocessed patches, the mel), not the file's bytes, so a change to metadata alone leaves
     /// the key where it was (ChunkKey.media). `screenText`: the file's screenTextMark - a
     /// screenshot's rows include its text, and how it was read.
-    static func imagePayloadKey(_ raw: OmniVisionPreprocess.RawPatches, settings: IndexSettings, screenText: String, dim: Int) -> String {
+    static func imagePayloadKey(_ raw: OmniVisionPreprocess.RawPatches, settings: IndexSettings, screenText: String, dim: Int,
+                                generation: ModelGeneration) -> String {
         let grid = raw.gridTHW.map { "\($0.0)x\($0.1)x\($0.2)" }.joined(separator: ",")
         return raw.pixels.withUnsafeBytes { p in
             ChunkKey.media(kind: .image, slices: [Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: p.baseAddress!), count: p.count, deallocator: .none)],
-                           preprocess: "d\(settings.maxImageDimension)|g\(grid)" + screenText, dim: dim)
+                           preprocess: "d\(settings.maxImageDimension)|g\(grid)" + screenText + generation.mediaKeyMark, dim: dim)
         }
     }
 
-    static func audioPayloadKey(_ mel: [Float], frames: Int, dim: Int) -> String {
+    static func audioPayloadKey(_ mel: [Float], frames: Int, dim: Int, generation: ModelGeneration) -> String {
         mel.withUnsafeBytes { p in
             ChunkKey.media(kind: .audio, slices: [Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: p.baseAddress!), count: p.count, deallocator: .none)],
-                           preprocess: "f\(frames)", dim: dim)
+                           preprocess: "f\(frames)" + generation.mediaKeyMark, dim: dim)
         }
     }
 
@@ -5112,7 +5299,7 @@ public final class Indexer: @unchecked Sendable {
             }
             return out
         case .audioMel(let mel, let frames):
-            let key = Self.audioPayloadKey(mel, frames: frames, dim: embedder.dim)
+            let key = Self.audioPayloadKey(mel, frames: frames, dim: embedder.dim, generation: embedder.generation)
             guard let vec = item.priorVectors[key] ?? reusedVector(key) ?? embedder.embedAudioMel(mel, frames: frames) else { return [] }
             return [IndexedChunk(path: file.path, modified: file.modified, size: file.size, kind: kind,
                                  chunkIndex: 0, snippet: "", embedding: vec, duration: meta.duration, chunkKey: key)]
@@ -5347,7 +5534,7 @@ public final class Indexer: @unchecked Sendable {
             if cur.frames >= (seg == 0 ? 1 : Self.minTailMelFrames) {
                 // Keyed by its samples, so an edit to the file's tags (or a re-mux) that leaves
                 // them alone finds this window's vector among the file's stored ones.
-                let key = Self.audioPayloadKey(cur.mel, frames: cur.frames, dim: embedder.dim)
+                let key = Self.audioPayloadKey(cur.mel, frames: cur.frames, dim: embedder.dim, generation: embedder.generation)
                 guard let vec = prior[key] ?? reusedVector(key) ?? embedder.embedAudioMel(cur.mel, frames: cur.frames) else {
                     _ = waitForRead(sync, of: file)
                     return nil   // audio path unavailable: nothing to index
@@ -5504,10 +5691,10 @@ public final class Indexer: @unchecked Sendable {
     func pictureChunks(_ file: CrawledFile, _ pictures: any PagePictures, first: Int,
                        known: [String: (vector: [Float], snippet: String)], maxDimension: Int,
                        onRefused: (() -> Void)? = nil) -> [IndexedChunk]? {
-        let dim = embedder.dim, side = maxDimension, labels = pictures.labels
+        let dim = embedder.dim, side = maxDimension, labels = pictures.labels, gen = embedder.generation
         guard let embedded = embedPagePictures(0 ..< labels.count, of: file, picture: {
             pictures.image($0, maxDimension: side)
-        }, key: { Self.documentPictureKey($0, maxDimension: side, dim: dim) }, known: known, onRefused: onRefused) else { return nil }
+        }, key: { Self.documentPictureKey($0, maxDimension: side, dim: dim, generation: gen) }, known: known, onRefused: onRefused) else { return nil }
         return embedded.map { e in
             IndexedChunk(path: file.path, modified: file.modified, size: file.size, kind: FileKind.scan.rawValue,
                          chunkIndex: first + e.page, snippet: e.snippet, embedding: e.vector,
@@ -5516,11 +5703,12 @@ public final class Indexer: @unchecked Sendable {
     }
 
     /// A page picture's key: what the image tower sees, as a still's (imagePayloadKey).
-    static func documentPictureKey(_ raw: OmniVisionPreprocess.RawPatches, maxDimension: Int, dim: Int) -> String {
+    static func documentPictureKey(_ raw: OmniVisionPreprocess.RawPatches, maxDimension: Int, dim: Int,
+                                   generation: ModelGeneration) -> String {
         let grid = raw.gridTHW.map { "\($0.0)x\($0.1)x\($0.2)" }.joined(separator: ",")
         return raw.pixels.withUnsafeBytes { p in
             ChunkKey.media(kind: .scan, slices: [Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: p.baseAddress!), count: p.count, deallocator: .none)],
-                           preprocess: "d\(maxDimension)|g\(grid)", dim: dim)
+                           preprocess: "d\(maxDimension)|g\(grid)" + generation.mediaKeyMark, dim: dim)
         }
     }
 

@@ -12,7 +12,7 @@ import OmniKit
 // filename channel), on a testbed whose answers are known.
 //
 //   omni-verify evalbed <dir> [spec.json]     generate the testbed (Tools/eval/bed.json by default)
-//   omni-verify eval <modelDir> <dir> [--json out.json] [--rebuild] [--tag t]
+//   omni-verify eval <modelDir> <dir> [--json out.json] [--rebuild] [--tag t] [--ane <cache>]
 //
 // THE TESTBED is generated on the Mac from the spec and from what every Mac has: the built-in user
 // pictures, the offline voices (`say`), and pages, screenshots and video drawn here. Documents in ten
@@ -544,7 +544,7 @@ enum EvalCommand {
     static func evaluate(_ args: [String]) async throws {
         guard args.count >= 4 else {
             throw Failure("usage: omni-verify eval <modelDir> <dir> [--json out] [--rebuild] [--tag t] [--no-screen-text] "
-                          + "[--no-soundtrack] [--no-pdf-pages] [--no-page-pick] [--no-kind-lift] [--no-name-fusion] [--no-id-lookup] "
+                          + "[--no-soundtrack] [--ane cache] [--no-pdf-pages] [--no-page-pick] [--no-kind-lift] [--no-name-fusion] [--no-id-lookup] "
                           + "[--queries file.json] [--distractors dir,dir,...]")
         }
         let modelDir = URL(fileURLWithPath: (args[2] as NSString).expandingTildeInPath)
@@ -575,6 +575,12 @@ enum EvalCommand {
         let distractors = opt("--distractors").map { $0.split(separator: ",").map { (String($0) as NSString).expandingTildeInPath } } ?? []
 
         let engine = try await OmniEngine(modelDir: modelDir)
+        // --ane <cache>: indexed and searched in Neural Engine mode, its own index beside the GPU's.
+        let ane = opt("--ane").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+        if let ane {
+            guard #available(macOS 15.0, *), engine.setComputeUnit(.neuralEngine, cache: ane) else { throw Failure("no Neural Engine here") }
+        }
+        defer { if ane != nil { print("handed to the GPU: \(engine.neuralEngineFallbacks)") } }
         // A capped buffer cache, as the app keeps one: uncapped, MLX held 240 GB through the
         // 7,048-document distractor index - pressure enough to matter to everything else running.
         MLX.Memory.cacheLimit = 2 << 30
@@ -598,8 +604,11 @@ enum EvalCommand {
         var distractorTag: UInt64 = 0xcbf29ce484222325
         for b in distractors.joined(separator: ",").utf8 { distractorTag = (distractorTag ^ UInt64(b)) &* 0x100000001b3 }
         let arm = (settings.screenText ? "" : "-nst") + (settings.soundtrack ? "" : "-nsd")
-            + (Indexer.shortPDFByPage ? "" : "-npp") + (distractors.isEmpty ? "" : "-d" + String(distractorTag, radix: 16).prefix(8))
-        let indexDir = bed.appendingPathComponent("index-\(modelDir.lastPathComponent)-\(engine.dim)-\(treeHash.prefix(8))\(arm)", isDirectory: true)
+            + (Indexer.shortPDFByPage ? "" : "-npp") + (ane == nil ? "" : "-ane") + (distractors.isEmpty ? "" : "-d" + String(distractorTag, radix: 16).prefix(8))
+        // Named by the model the folder holds, not the folder: v5 and v5.1 Nano are both "nano" folders
+        // of width 768, and the second would have been scored on the first one's cached index.
+        let modelName = EmbeddingModel.read(modelDir: modelDir)?.name ?? modelDir.lastPathComponent
+        let indexDir = bed.appendingPathComponent("index-\(modelName)-\(engine.dim)-\(treeHash.prefix(8))\(arm)", isDirectory: true)
         let doneMark = indexDir.appendingPathComponent("built")
         if args.contains("--rebuild") { try? FileManager.default.removeItem(at: indexDir) }
         try FileManager.default.createDirectory(at: indexDir, withIntermediateDirectories: true)
@@ -619,6 +628,7 @@ enum EvalCommand {
         }
         let store = try VectorStore(dbURL: indexDir.appendingPathComponent("index.sqlite"))
         defer { store.close() }
+        store.mediaGeneration = engine.generation   // as the app pairs them (kindScale)
         // A cached index whose identifier sidecar was dropped (a new token recipe) is brought back
         // the way the app brings it back: a pass, whose end reads the identifiers again.
         if !FileManager.default.fileExists(atPath: doneMark.path) || !store.idIndex.backfilled {

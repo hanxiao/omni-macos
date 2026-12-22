@@ -205,13 +205,13 @@ enum PerfScript {
         case "resign": NSApp.windows.first { $0.isVisible && $0.toolbar != nil }?.makeFirstResponder(nil)   // no text focused, as a click on a thumbnail leaves it
         case "sheetroute":   // the single sheet route: progress | none
             model.activeSheet = arg == "progress" ? .progress : nil
-        case "ocrdownloading": model.isOCRDownloading = arg == "on"
+        case "ocrdownloading": model.ocrDownload.pose(running: arg == "on")
         case "bcolumn": if let c = BrowserColumn(rawValue: arg) { BrowserColumnSettings.shared.toggle(c) }   // a browser column's header menu item
         case "browserreload": model.requestBrowserReload()
         case "linkscope": model.linkedScope = AppModel.LinkedScope(peer: arg, folder: nil)   // a linked Mac's row, with no peer needed
         case "decisiondownload":   // the decision model's Download button, and Cancel: on | off
-            if arg == "off" { DecisionInstall.shared.cancel() } else { DecisionInstall.shared.download() }
-        case "ocrdownloadfail": model.ocrDownloadFailed = true; model.ocrDownloadLabel = arg
+            if arg == "off" { model.decisionDownload.cancel() } else { model.downloadDecisionModel() }
+        case "ocrdownloadfail": model.ocrDownload.pose(failure: arg)
         case "ignorefolder": model.ignoreFolder(URL(fileURLWithPath: arg, isDirectory: true))   // Remove from Omni on a subfolder
         case "sidebardump": NotificationCenter.default.post(name: .omniPerfSidebarSelect, object: "dump")   // log the sidebar's selection
         case "sidebarphotos": NotificationCenter.default.post(name: .omniPerfSidebarSelect, object: "photos:" + arg)   // a click on a Photos row with this key
@@ -356,9 +356,6 @@ enum PerfScript {
         case "modelswitch":  // <small|nano>:<dir>: a model switch, the isolated run's model argument moved with it (process-local)
             let parts = arg.split(separator: ":", maxSplits: 1).map(String.init)
             if parts.count == 2, let v = ModelVariant(rawValue: parts[0]) {
-                var args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-                args["omni.modelDir"] = parts[1]
-                UserDefaults.standard.setVolatileDomain(args, forName: UserDefaults.argumentDomain)
                 model.modelVariant = v
                 model.setModelDir(URL(fileURLWithPath: parts[1]))
             }
@@ -482,7 +479,7 @@ enum PerfScript {
             let w: NSWindow? = switch parts[0] {
             case "about": AboutWindow.window
             case "shortcuts": NSApp.windows.first { $0.isVisible && $0.title == "Keyboard Shortcuts" }
-            case "settings": NSApp.windows.first { $0.isVisible && $0.toolbar != nil && !($0.identifier?.rawValue.hasPrefix("main") ?? false) }
+            case "settings": settingsWindow
             default: NSApp.windows.first { $0.isVisible && ($0.identifier?.rawValue.hasPrefix("main") ?? false) }
             }
             guard let w, let image = windowServerPicture(w, shadow: !parts.dropFirst(2).contains("noshadow")) else {
@@ -525,6 +522,20 @@ enum PerfScript {
                 }
                 omniPerfLog("sheettest \(arg) attached=\(w.attachedSheet != nil)")
             }
+        case "modelupgrade": if let to = model.modelUpgrade { model.chooseModel(to, on: settingsWindow) }   // Settings > Storage > Model's "Upgrade to ..." button (a background instance has no key window)
+        case "choosemodel": if let v = ModelVariant(rawValue: arg) { model.chooseModel(EmbeddingModel(v, .current), on: settingsWindow) }   // its picker: choosemodel:nano | small
+        case "embeddownload": if arg == "off" { model.embeddingDownload.cancel() } else if let v = ModelVariant(rawValue: arg) { model.downloadModel(v) }   // the download itself: nano | small | off
+        case "return":      // Return in the main window: its default button (the first run's download)
+            if let w = NSApp.windows.first(where: { $0.isVisible && ($0.identifier?.rawValue.hasPrefix("main") ?? false) }),
+               let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: w.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                        isARepeat: false, keyCode: 36) {
+                omniPerfLog("return taken=\(w.performKeyEquivalent(with: e))")
+            }
+        case "sheetend":    // the attached sheet answered by its first or second button: sheetend:first | sheetend:second
+            if let parent = NSApp.windows.first(where: { $0.isVisible && $0.attachedSheet != nil }), let sheet = parent.attachedSheet {
+                parent.endSheet(sheet, returnCode: arg == "first" ? .alertFirstButtonReturn : .alertSecondButtonReturn)
+            } else { omniPerfLog("sheetend: no sheet") }
         case "swiftsheet":  // the SwiftUI link sheet, then an AppKit one over nothing: the two routes together
             model.activeSheet = .link
         case "terminate": omniPerfLog("terminate asked"); NSApp.terminate(nil)   // what Cmd-Q and the Dock's Quit call
@@ -752,6 +763,11 @@ enum PerfScript {
         case "ignoreRevert": model.revertIgnore()
         default: omniPerfLog("set: unknown setting \(name)")
         }
+    }
+
+    /// The Settings window, open: the one with a toolbar that is not a main window.
+    @MainActor private static var settingsWindow: NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.toolbar != nil && !($0.identifier?.rawValue.hasPrefix("main") ?? false) }
     }
 
     /// A window of Omni's own as the window server composites it: Liquid Glass, the window's own

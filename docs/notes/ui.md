@@ -2291,3 +2291,25 @@ thread is busy for most of each 2 s batch; a file event waits 2-5 s for it. Fewe
 such a day would be a change to what History shows, which is Han's to make; pacing the served
 batches by what the last one cost, as the history's save is paced, is the other way and is not
 measured.
+
+## The models: the first-run screen and Settings (Han, 2026-12-21)
+
+- MODELS GO BY THEIR SHORT NAME in the window: "v5.1-omni-nano" (`EmbeddingModel.shortName`), never
+  "jina-embeddings-..."; "Nano" and "Small" where a size is what is chosen.
+- FIRST RUN: the size as two cards, the ones the next screen asks its question with (`ChoiceCard`),
+  Nano chosen, so Return downloads it; under them one button a model (embedding, OCR, decision), all
+  in one 300 pt column. Each turns into its own progress in place, and several run at once; before, one
+  bar stood for whichever ran and hid the other buttons. A Mac too small for the decision model is not
+  shown it (Settings says why).
+- ONE STATE AND ONE VIEW for a download (`ModelDownload`, `ModelDownloadProgress`,
+  `ModelDownloadButton`): there were three of each. A round x to cancel, as Safari's and the Finder's.
+  What an earlier attempt left is said by the button: "0.7 of 1.9 GB downloaded" on the first-run
+  screen, "Resume" in Settings.
+- SETTINGS > STORAGE > MODEL: a picker of the two sizes, a v5 install's own model first in it with
+  "Upgrade to v5.1..." under it. Any choice is confirmed on a sheet that says what is downloaded (less
+  what is there) and what is indexed again; the picker shows the loaded model until then.
+- "FORMAT 5", not "v5": beside "v5.1-omni-nano" it read as the model.
+- THE REVIEW THAT WENT WITH IT (every window and pane in light and dark, every string): file kinds in
+  Settings had symbols of different widths and so names starting at different places (`KindLabel`, an
+  18 pt column); "Video" in one pane was "Videos" in the other; "Could not" and "Couldn't", straight
+  and curly apostrophes were mixed. No sentence was cut: there were none left to cut since 2026-11-11.

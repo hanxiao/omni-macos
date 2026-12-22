@@ -6,7 +6,8 @@
 # then the switch to GPU and the same, then back to ANE and the same. Logs: marks.log, gpu.log (per-queue GPU ns of
 # the pid), fp.log (footprint), power.log (system W by unit), load.csv, app.log.
 W=$1; MODEL=$2; CACHE=$3; HD=${4:-$1/drop}; B=${0:A:h}
-APP=${5:-${B:h:h:h}/.build/xcode-rel/Build/Products/Release/Omni.app}; BED=/Volumes/han2tb/omni-eval/tree
+APP=${5:-${B:h:h:h}/.build/xcode-rel/Build/Products/Release/Omni.app}; BED=${BED:-/Volumes/han2tb/omni-eval-2}/tree
+[[ -d $BED/Documents ]] || { echo "no bed at $BED (omni-verify evalbed <dir>, BED=<dir>)" >&2; exit 1; }
 rm -rf $W; mkdir -p $W/index $W/ocr $W/cue $W/drop
 SOCK=/private/tmp/claude-501/ost-$$.sock; rm -f $SOCK
 mark() { echo "$(date +%s.%N | cut -c1-14) $1" >> $W/marks.log; echo "[$(date +%T)] $1"; }

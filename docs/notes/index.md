@@ -4957,3 +4957,180 @@ moved by then; a full disk there leaves the two apart until a relaunch (the tail
 concurrency pool after `ServedWork.run` returns; moving them in caps pictures at four at a time, which
 needs the load eval. The top-k reducers are sized by distinct paths: only a path table that
 repeats one would overrun, and nothing shipped writes one.
+
+## v5.1, and the upgrade from v5 (2026-12-21)
+
+jina-embeddings-v5.1-omni (Nano and Small, the `-retrieval-mlx` repositories) came out with better
+pictures, video and audio and, by Jina's account, the same text space. Only v5.1 is downloaded: Nano
+by default, Small if chosen on the first-run screen or in Settings > Storage > Model. An install on v5
+keeps it until "Upgrade to v5.1..." there (a confirmation, then the download beside the old model, the
+switch, and the old folder removed once the new model is loaded).
+
+THE WEIGHTS. Same tensors, names and shapes as v5. The text tower is v5's to the last bit or so
+(last-place differences); what changed is the vision tower, the merger, the audio projector, the
+media boundary tokens' embedding rows, and Small's audio tower. The MLX repositories have the
+retrieval adapter merged already. Ours: release `embed-weights-v5.1`, written by `exportmerged` as
+v5's was, with `omni_model` in config.json naming the model (`EmbeddingModel.read`; the HF config is
+read when it is not there). The vision tower and merger stay fp16 as published; the backbone bf16.
+- Text against v5's fixtures: worst cosine 0.9999, token ids all exact: the same space, so an index
+  built with v5 keeps every text row.
+- Media against the official PyTorch model in fp32 (`Tools/gen_torch_fixtures.py`, `omni-verify
+  mediaparity`), our fp16 / fp32 tower: Nano image 0.99991 / 0.99986, video 0.99996 / 0.99994,
+  audio 0.99996; Small image 0.99974 / 0.99969, video 0.99937 / 0.99979, audio 0.99990.
+- TRAP: the oracle was bf16 without saying so. Small's config pins its vision tower to bf16, and
+  `from_pretrained(dtype=torch.float32)` leaves it there; our patch embedding matched a float64
+  computation to 2e-6 while torch's was off by 0.026, and Small's image parity read 0.9975. The
+  fixture script now calls `.float()` on the loaded model.
+
+SEARCH QUALITY (`omni-verify eval`, 155 queries, eval-bed-2, fresh indexes; R@1 / MRR):
+
+    tag (n)            Nano v5        Nano v5.1      Small v5       Small v5.1
+    audio (9)          0.67 / 0.794   0.67 / 0.781   0.56 / 0.659   0.78 / 0.847
+    doc (23)           0.87 / 0.918   0.91 / 0.949   0.83 / 0.896   0.91 / 0.943
+    image (13)         0.69 / 0.770   0.77 / 0.885   0.85 / 0.910   1.00 / 1.000
+    image-ml (10)      0.40 / 0.619   0.50 / 0.677   0.60 / 0.728   0.80 / 0.834
+    kind (7)           0.71 / 0.857   0.86 / 0.929   0.71 / 0.857   0.86 / 0.929
+    kind-x (6)         0.83 / 0.917   1.00 / 1.000   0.83 / 0.917   1.00 / 1.000
+    deck-pic (3)       1.00 / 1.000   1.00 / 1.000   1.00 / 1.000   0.67 / 0.681
+    pdf-figure (3)     1.00 / 1.000   0.67 / 0.833   1.00 / 1.000   1.00 / 1.000
+    video-moment (2)   0.50 / 0.500   0.50 / 0.750   1.00 / 1.000   0.50 / 0.750
+    ALL (155)          0.85 / 0.896   0.86 / 0.914   0.87 / 0.917   0.92 / 0.947
+
+  Tags not listed are equal or within one query. Answers folded under "weaker matches": Nano 2,
+  Small 2, none of them in the top 10. Query by query, v5 -> v5.1: Nano 16 better, 8 worse (5 of
+  them by one place; "chess rating of Lena Hofmann" finds the right workbook at another sheet
+  place); Small 14 better, 6 worse (4 by one place). The two that fell far are Small's: "해바라기"
+  (sunflower) 36 -> 104, and "an archery target" (a slide's picture) 1 -> 24 behind bowling, hockey
+  and billiards photos - the model's: a slide picture and a photo get the same lift, so no scale
+  moves one past the other.
+
+THE LIFT (VectorStore.mediaScale). v5.1 closed most of the modality gap for pictures, not for speech.
+`gapdump` on the same 2,000 COCO images and captions (seed 42), a caption's own image against its
+sibling captions: v5 Nano 0.426 / 0.650 = 0.655 (the 0.66 shipped), v5.1 Nano 0.577 / 0.650 = 0.887;
+v5 Small 0.482 / 0.628 = 0.768, v5.1 Small 0.588 / 0.628 = 0.937. Speech (`omni-verify audiogap`: the
+bed's nine spoken queries, a recording against its own transcript as a document; ratio of medians,
+median ratio): v5 Nano 0.490 / 0.543, v5.1 Nano 0.473 / 0.467, v5 Small 0.515 / 0.585, v5.1 Small
+0.554 / 0.602. Three arms on the eval, ALL MRR Nano / Small:
+
+    v5's scale for every kind (0.66 / 0.77)             0.899 / 0.937
+    v5.1's picture ratio for every kind (0.89 / 0.94)   0.899 / 0.939   audio 0.417 / 0.606
+    pictures, scans and video 0.89 / 0.94, audio v5's   0.914 / 0.947   SHIPPED
+
+  So a recording keeps v5's scale (`kindScale`), and the scale follows the model that wrote the rows
+  (`VectorStore.mediaGeneration`, set where the indexer is made). Not measured: the audio ratio on
+  its own (nine queries do not fix a ratio); the fold's 0.6 stays.
+- Pictures stacked as near-identical (ResultGrouping, cosine 0.98; `picturevecs` on the bed's 46
+  pictures with q80, q40 and half-size copies), Nano v5 -> v5.1: q80 copies 35 -> 36 stack, q40 16
+  -> 11, half 12 -> 10, different pictures over 0.98: 0 of 1,035 both (max 0.860 -> 0.840). The
+  threshold stays.
+
+THE UPGRADE, as the index sees it. The stamp holds no model identity (width and version), and the
+same-space probe is text (cosine >= 0.999 between v5 and v5.1), so the index is adopted as it is and
+every text row stays. Media rows are another space and are made again, through the pipeline that
+made them, with dedup on:
+- The model's generation is in every media key: a picture's, a recording's, a video's, a scan's
+  page pictures, a slide's picture, a Photos asset, a screenshot (`ModelGeneration.mediaKeyMark`,
+  empty for v5 so no v5 key moved). A file re-read under v5.1 finds no v5 vector to reuse, and two
+  copies of a picture under v5.1 share one vector as before. Text keys are unchanged: a document's
+  words are reused, not embedded again.
+- Which files: `Rereads.media` (the stamp `media_generation` is not the model's) and a campaign start
+  stored once (`media_campaign`); a pass re-reads a file that may hold media (by kind, by extension,
+  Photos, screenshots) and holds a media row written before the start (`VectorStore.holdsMedia`, one
+  look per file, kept for the pass). Enrichment and the stored-extras re-tag skip such a file until
+  it is read again. An empty index stamps at once.
+- Done when: a pass that ended with no failure and deferred no media kind (Neural Engine mode's
+  phases) stamps `media_generation`; until then every launch's pass carries on where the last
+  stopped. A quit, a kill or a crash in the middle leaves the files already read at the new start
+  time and the rest still before it.
+- The lift follows the loaded model from the start (rows carry no generation): a picture not yet
+  read again is v5's vector under v5.1's smaller lift, so it ranks lower than it will until it is
+  read. The other choice, v5's lift until the stamp, lifts every picture already read too much
+  (0.89 / 0.66 = 1.35x on Nano, 1.22x on Small), and pictures crowding the text out of a search is
+  the worse of the two.
+- A kind switched off with its files kept in the index is read by no pass, and switched back on its
+  files would be unchanged: the stamp waits while such a kind holds files (Text for scan pages).
+- The old models' folders go once Omni's own v5.1 has loaded, and only Omni's own v5 folders
+  (Application Support/Omni/nano and small): read off the folders at every launch, not remembered, so a
+  quit between the download and the load leaves nothing behind. The other size of v5.1 stays, to switch
+  back to without a download. A download that fails
+  leaves the old model in use. The upgrade never takes a copy in a Hugging Face cache.
+- `ModelLocator.resolve()` takes Omni's own downloads before any Hugging Face cache: a cache holding
+  v5.1 must not move a v5 install onto it unasked.
+
+THE UPGRADE RUN THROUGH THE APP, AND KILLED (`Tools/agenteval/upgrade-probe.sh`: v5 index by the app,
+cloned, finished under v5.1 once undisturbed with a search every 200 ms and once SIGKILLed at 3, 6 and
+10 s; 1,239 files, 1,069 of them media). Undisturbed 37.3 s, the 170 text files passed over, no text
+embedded; searches meanwhile p50 / p90 / max 52 / 78 / 283 ms (n=152). Killed: 1,069 -> 876 -> 709
+files still owed at each kill, then a 24.3 s pass over those 709. Both: 0 failing checks, the same rows
+per file and kind as the v5 index, no media row still v5's, every text answer the v5 index's own. The
+two arms' digests differ and must: a kill regroups what is embedded together, and a vector regrouped is
+~0.99994 to itself (`omni-verify vecdiff`: worst 0.99991 over 4,384 rows; shared results' scores within
+0.001, three swaps at the end of a top 10). A probe that wants equality compares rows, not digests.
+v5 itself is untouched on the 9.7M-row bench index: digest 134b9ff183fd2f29, p50 4.0-4.1 ms; v5.1 on
+the same index 09a48eb25f3f752d (its lift), 4.0-4.1 ms. The kill found three faults, none of them new:
+- A CONTENT KEY WAS RECORDED BEFORE THE ROWS IT NAMES. The pipeline recorded an item's key as it was
+  consumed, while pictures, clips, text and duplicates wait for a batched write; the argument was that
+  a key without rows fails duplicateChunks' check of the file's date. An UNCHANGED file read again under
+  a new key (a generation, a picture size) still has its old rows, at that same date: killed between
+  the two, the next pass found the new key naming the v5 rows and copied them over themselves. 14 of 46
+  photos stayed v5's under a v5.1 stamp, with every check passing. `KeyLanding`: the key is owed at
+  decode and recorded when the write lands, with the ledger's entry; a long file read in turns records
+  its own at its last window (`recordWholeFile`).
+- THE SCREEN-TEXT LANE'S WORK WAS IN MEMORY ONLY. A screenshot is stored, then its text read on a lane:
+  killed in between, it kept a picture and no text for good (9 files). `lane_owed` is set in the
+  enrichment ledger before the first job and cleared when the lane is empty; an open that finds it set
+  runs the enrichment again.
+- A NUMBERS DOCUMENT HOLDS PICTURES TOO (its words are read off Quick Look's drawing of it, which is
+  embedded): it was not among `picturedExtensions`, so its key had no generation and the campaign
+  passed it over.
+
+THE OTHER SIZE (Han, 2026-12-21: "small is much better", so both are offered). Nano and Small are
+different widths: the index is made again from nothing, by the launch pass that finds it obsolete.
+Switched through the picker on 239 files: v5 Nano -> v5.1 Small 86.5 s, back to Nano 26.7 s, and Small
+chosen again 12 s into Nano's pass; 0 failing checks each time. That last one found another fault that
+was already there:
+- A LONG FILE'S PLACE OUTLIVED ITS ROWS. The cursor of a file read in turns is kept beside the index
+  (streams.json), and wiping the index left it: the next pass went on from the middle, and a log kept
+  893 of its 1,953 rows for good, under its real date (before, a pause and then a switch did it). The
+  same cursor took a recording part-read under v5 into v5.1 with its first turns' vectors v5's, dated
+  after the campaign began. `Indexer.resumePoint`: a place is resumed only while the rows before it are
+  in the index and not owed a re-read; else the file starts over.
+
+THE DOWNLOAD (`ReleaseDownloader`, under all three models'). The embedding model had its own copy of
+the transport, which began a part (up to 1.9 GB) again when the connection dropped; the other two went
+on from a drop but not from a Cancel, a quit or a crash, since URLSession's resume data lives in the
+process. One transport now: a data task writes to `<file>.partial` beside the file, each request asks for
+the rest (Range, If-Range with the ETag kept in an xattr on the partial file), and an asset split into
+parts goes on inside the part. Against the releases: Nano stopped at 700 MB, killed at 905 MB and
+finished, Small stopped in its second part and finished, both byte-identical to a straight download; OCR
+stopped at 1,200 MB and gone on from there. 20-24 MB/s here before and after: the link's. A partial file
+from another source or of an asset published since starts over (`ReleaseDownloaderTests`), and the
+Hugging Face copy is not turned to while part of the release's is there. `omni-verify fetchmodel
+<nano|small|ocr|decision> <dir> [stop after MB]`.
+
+THE NEURAL ENGINE. The text program is baked (its weight file written from the app's weights and
+checked against the recipe's SHA-256); v5.1's text tower writes another file, so v5.1 had no Neural
+Engine text until the recipes gained `generations` ({"v5.1": digest}, `omni-verify anerecipe <model>`)
+and the compiled program's stamp named the digest it was built from (an upgrade must not run v5's).
+The towers are block programs with the weights passed in: nothing to rebuild. v5.1 against the GPU
+(`aneengine`, `aneprogram`): Nano images 0.99864 / 0.99918 min / median (v5 0.99681 / 0.99902),
+audio 0.99812 / 0.99904 (v5 0.99784 / 0.99899); text against fp32, queries 0.99591 / 0.99902 and
+passages 0.99687 / 0.99828 (Nano), 0.99893 / 0.99991 and 0.99941 / 0.99986 (Small). Small's images
+0.99874 / 0.99925 and audio 0.99915 / 0.99961.
+- SEARCH QUALITY IN THE MODE (`eval --ane <cache>`: indexed and searched there), ALL R@1 / MRR: Nano
+  0.87 / 0.917 (GPU 0.86 / 0.914), Small 0.92 / 0.949 (0.92 / 0.947). Nothing handed to the GPU.
+- IN THE APP (`modestress/stress.sh`, both sizes; the bed is omni-eval-2 now, and a missing bed is an
+  error: it ran on nothing and read as an empty index): the process's own GPU time 4 ms at launch and 0
+  through indexing for Nano, 11 ms for Small's launch and one-time build, 0-2 ms a phase after; every REST,
+  MCP, CLI and tag_image request answered, to the GPU and back. One-time build here 167 s Nano, 407 s
+  Small, search and text ready after 30 and 117 s. A tag_image on Small waited 29.5 s once: the largest
+  picture sizes were still compiling behind it, on the Mac's one compile queue; once per Mac.
+- THE UPGRADE IN THE MODE: v5 Nano to v5.1 with the kinds coming in one after another: the stamp waits
+  for the last of them, 130 s after the click (82 of them the Neural Engine getting ready), every row
+  there, no text embedded.
+
+THE TOOLS. `Tools/installed-model.sh [nano|small]` is the scripts' default model (an upgrade removes
+the v5 folder they used to name) and `installed-model.sh name <dir>` the name the eval's index of it
+carries (`index-<model>-<width>-<tree>`: v5 and v5.1 Nano are both a "nano" folder of width 768, and
+the second was scored on the first one's cached index). v5 Nano is kept at
+/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano for the tests and A/B.

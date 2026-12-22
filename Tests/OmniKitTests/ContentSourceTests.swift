@@ -71,24 +71,24 @@ final class ContentSourceTests: XCTestCase {
         let f = file(photoPath())
         var settings = IndexSettings()
 
-        let base = src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: settings)
+        let base = src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5)
         XCTAssertNotNil(base)
 
         // Model dimension.
-        XCTAssertNotEqual(base, src.contentKey(f, kind: .image, dim: 256, chunkOverlap: 200, settings: settings))
+        XCTAssertNotEqual(base, src.contentKey(f, kind: .image, dim: 256, chunkOverlap: 200, settings: settings, generation: .v5))
         // Preprocess size.
         settings.maxImageDimension = 1024
-        XCTAssertNotEqual(base, src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: settings))
+        XCTAssertNotEqual(base, src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5))
         settings.maxImageDimension = 1568
         // The tower that will run.
-        XCTAssertNotEqual(base, src.contentKey(f, kind: .video, dim: 512, chunkOverlap: 200, settings: settings))
+        XCTAssertNotEqual(base, src.contentKey(f, kind: .video, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5))
         // The asset's own mtime/size.
         XCTAssertNotEqual(base, src.contentKey(file(photoPath(), modified: 1_700_000_001),
-                                               kind: .image, dim: 512, chunkOverlap: 200, settings: settings))
+                                               kind: .image, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5))
         // A DIFFERENT asset must never share a key with this one.
         let other = photoPath("BBBB1111-2222-3333-4444-555566667777/L0/001")
         XCTAssertNotEqual(base, PhotosContentSource(ref: PhotoLibrary.Ref(other)!)
-            .contentKey(file(other), kind: .image, dim: 512, chunkOverlap: 200, settings: settings))
+            .contentKey(file(other), kind: .image, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5))
     }
 
     /// Same asset, same settings, twice: dedup only works if the key is stable.
@@ -96,8 +96,8 @@ final class ContentSourceTests: XCTestCase {
         let src = PhotosContentSource(ref: PhotoLibrary.Ref(photoPath())!)
         let f = file(photoPath())
         let s = IndexSettings()
-        XCTAssertEqual(src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: s),
-                       src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: s))
+        XCTAssertEqual(src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: s, generation: .v5),
+                       src.contentKey(f, kind: .image, dim: 512, chunkOverlap: 200, settings: s, generation: .v5))
     }
 
     /// The same asset reached through two different albums is the same content and must dedup to
@@ -109,9 +109,9 @@ final class ContentSourceTests: XCTestCase {
         let s = IndexSettings()
 
         let a = PhotosContentSource(ref: PhotoLibrary.Ref(viaAll)!)
-            .contentKey(file(viaAll), kind: .image, dim: 512, chunkOverlap: 200, settings: s)
+            .contentKey(file(viaAll), kind: .image, dim: 512, chunkOverlap: 200, settings: s, generation: .v5)
         let b = PhotosContentSource(ref: PhotoLibrary.Ref(viaAlbum)!)
-            .contentKey(file(viaAlbum), kind: .image, dim: 512, chunkOverlap: 200, settings: s)
+            .contentKey(file(viaAlbum), kind: .image, dim: 512, chunkOverlap: 200, settings: s, generation: .v5)
         XCTAssertEqual(a, b, "the same asset in two albums must embed once")
     }
 
@@ -119,7 +119,7 @@ final class ContentSourceTests: XCTestCase {
     func testFileAndPhotoKeyspacesAreDisjoint() {
         let s = IndexSettings()
         let photoKey = PhotosContentSource(ref: PhotoLibrary.Ref(photoPath())!)
-            .contentKey(file(photoPath()), kind: .image, dim: 512, chunkOverlap: 200, settings: s)
+            .contentKey(file(photoPath()), kind: .image, dim: 512, chunkOverlap: 200, settings: s, generation: .v5)
         XCTAssertEqual(photoKey?.hasPrefix("2|photo|"), true)
 
         // The file keyspace is "2|<kind>|...", never "2|photo|...", because FileKind has no
@@ -133,7 +133,7 @@ final class ContentSourceTests: XCTestCase {
     func testFileContentKeyIsNilWhenTheFileCannotBeRead() {
         let missing = file("/nonexistent-\(UUID().uuidString)/nope.txt")
         XCTAssertNil(FileContentSource().contentKey(missing, kind: .text, dim: 512,
-                                                    chunkOverlap: 200, settings: IndexSettings()))
+                                                    chunkOverlap: 200, settings: IndexSettings(), generation: .v5))
     }
 
     /// Text keys must move with the chunking parameters: the same bytes chunked differently are
@@ -151,20 +151,20 @@ final class ContentSourceTests: XCTestCase {
         let src = FileContentSource()
         var settings = IndexSettings()
 
-        let base = src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 200, settings: settings)
+        let base = src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5)
         XCTAssertNotNil(base)
-        XCTAssertEqual(base, src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 200, settings: settings),
+        XCTAssertEqual(base, src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5),
                        "same file, same settings must be stable")
         // OVERLAP IS A GRID PARAMETER. The content cutter has none - its boundaries come from the
         // bytes - so under generation 2 the key correctly does not move when it changes, and the
         // parameter that does move it is the cutter fingerprint, which the size check below
         // exercises for both.
         if !Indexer.contentDefinedChunking {
-            XCTAssertNotEqual(base, src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 120, settings: settings),
+            XCTAssertNotEqual(base, src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 120, settings: settings, generation: .v5),
                               "overlap changes the chunks")
         }
         settings.maxCharsPerChunk = 900
-        XCTAssertNotEqual(base, src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 200, settings: settings),
+        XCTAssertNotEqual(base, src.contentKey(f, kind: .text, dim: 512, chunkOverlap: 200, settings: settings, generation: .v5),
                           "chunk size changes the chunks")
     }
 

@@ -74,7 +74,7 @@ protocol ContentSource: Sendable {
     /// on a hit rather than running the towers, so anything that changes the vectors (preprocess
     /// settings, model dimension) belongs in the key.
     func contentKey(_ file: CrawledFile, kind: FileKind, dim: Int,
-                    chunkOverlap: Int, settings: IndexSettings) -> String?
+                    chunkOverlap: Int, settings: IndexSettings, generation: ModelGeneration) -> String?
 
     /// Text, still images, or a scanned-PDF handle. The shared decode turns this into a payload.
     func content(_ file: CrawledFile, kind: FileKind, settings: IndexSettings) -> ExtractedContent
@@ -127,8 +127,8 @@ struct FileContentSource: ContentSource {
     }
 
     func contentKey(_ file: CrawledFile, kind: FileKind, dim: Int,
-                    chunkOverlap: Int, settings: IndexSettings) -> String? {
-        Indexer.fileContentKey(file, category: kind, dim: dim, chunkOverlap: chunkOverlap, settings: settings)
+                    chunkOverlap: Int, settings: IndexSettings, generation: ModelGeneration) -> String? {
+        Indexer.fileContentKey(file, category: kind, dim: dim, chunkOverlap: chunkOverlap, settings: settings, generation: generation)
     }
 
     func content(_ file: CrawledFile, kind: FileKind, settings: IndexSettings) -> ExtractedContent {
@@ -198,11 +198,11 @@ struct PhotosContentSource: ContentSource {
     /// same key, and stores them rewritten. Hashing bytes would mean materializing every asset just
     /// to discover that.
     func contentKey(_ file: CrawledFile, kind: FileKind, dim: Int,
-                    chunkOverlap: Int, settings: IndexSettings) -> String? {
+                    chunkOverlap: Int, settings: IndexSettings, generation: ModelGeneration) -> String? {
         let fp = kind == .image
             ? "d\(settings.maxImageDimension)"
             : "v2|d\(settings.maxImageDimension)|f\(settings.maxVideoFrames)|s\(Int(Indexer.mediaSegmentSeconds))"
-        return "2|photo|\(kind.rawValue)|m\(dim)|t\(file.modified)|s\(file.size)|\(fp)|\(ref.localIdentifier)"
+        return "2|photo|\(kind.rawValue)|m\(dim)|t\(file.modified)|s\(file.size)|\(fp)\(generation.mediaKeyMark)|\(ref.localIdentifier)"
     }
 
     func content(_ file: CrawledFile, kind: FileKind, settings: IndexSettings) -> ExtractedContent {

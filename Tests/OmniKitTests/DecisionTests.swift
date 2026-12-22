@@ -1,6 +1,5 @@
 import CryptoKit
 import MLX
-import Network
 import XCTest
 @testable import OmniKit
 
@@ -136,19 +135,6 @@ final class DecisionTests: XCTestCase {
         do { try await run(); XCTFail("a 404 was accepted") } catch { XCTAssertEqual(error.localizedDescription, "HTTP 404") }
     }
 
-    /// A connection that drops within a file goes on where it stopped.
-    func testADroppedConnectionGoesOn() async throws {
-        let body = Data((0 ..< 3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 3) })
-        let server = try DroppingServer(body, drops: 2)
-        defer { server.stop() }
-        let file = try await ReleaseDownloader(configuration: .ephemeral).downloadOne(server.url)
-        defer { try? FileManager.default.removeItem(at: file) }
-        XCTAssertEqual(try Data(contentsOf: file), body)
-        XCTAssertEqual(server.starts.count, 3)
-        XCTAssertEqual(server.starts.first, 0)
-        XCTAssertTrue(server.starts.dropFirst().allSatisfy { $0 > 0 }, "\(server.starts)")
-    }
-
     func testTheAssetsAreNamedForTheRelease() {
         XCTAssertEqual(DecisionModelCatalog.assetURL("omni-decision.json")?.absoluteString,
                        "https://github.com/hanxiao/omni-macos/releases/download/decision-weights-v1/jina-decision-v1-q4-mlx-omni-decision.json")
@@ -174,46 +160,4 @@ private final class DecisionStub: URLProtocol {
         client?.urlProtocol(self, didLoad: body ?? Data("not found".utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
-}
-
-/// A file over HTTP on this Mac, whose first `drops` answers break off a third of the way on.
-private final class DroppingServer: @unchecked Sendable {
-    private let listener: NWListener
-    private let lock = NSLock()
-    private var asked: [Int] = []
-    var starts: [Int] { lock.withLock { asked } }
-    var url: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/file")! }
-
-    init(_ body: Data, drops: Int) throws {
-        listener = try NWListener(using: .tcp, on: .any)
-        let ready = DispatchSemaphore(value: 0)
-        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
-        listener.newConnectionHandler = { [weak self] c in
-            c.start(queue: .global())
-            c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
-                guard let self, let data else { return }
-                let head = String(decoding: data, as: UTF8.self).lowercased()
-                let from = head.range(of: "range: bytes=").flatMap { Int(head[$0.upperBound...].prefix { $0.isNumber }) } ?? 0
-                let nth = self.lock.withLock { self.asked.append(from); return self.asked.count }
-                var out = Data("""
-                    HTTP/1.1 \(from > 0 ? "206 Partial Content" : "200 OK")\r
-                    Content-Length: \(body.count - from)\r
-                    Accept-Ranges: bytes\r
-                    ETag: "one"\r
-                    \(from > 0 ? "Content-Range: bytes \(from)-\(body.count - 1)/\(body.count)\r\n" : "")Connection: close\r
-                    \r
-
-                    """.utf8)
-                out += nth <= drops ? body[from ..< min(body.count, from + body.count / 3)] : body[from...]
-                c.send(content: out, completion: .contentProcessed { _ in
-                    // The client reads what was sent before the end of the connection reaches it.
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { c.cancel() }
-                })
-            }
-        }
-        listener.start(queue: .global())
-        guard ready.wait(timeout: .now() + 5) == .success else { throw URLError(.cannotConnectToHost) }
-    }
-
-    func stop() { listener.cancel() }
 }

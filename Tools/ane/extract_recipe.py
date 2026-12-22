@@ -90,6 +90,9 @@ for i in range(count):
     recipe.append(dict(cands[h], bytes=size))
     p = (offset + size + 63) // 64 * 64
 assert p == len(blob), (p, len(blob))
+# A later checkpoint's weight file over the same graph is kept (`omni-verify anerecipe`).
+import os
+kept = json.load(open(out)).get("generations") if os.path.exists(out) else None
 json.dump({"format": 2, "weightBytes": len(blob), "headDim": head_dim, "blobs": recipe,
-           "sha256": hashlib.sha256(blob).hexdigest()}, open(out, "w"), indent=0)
+           "sha256": hashlib.sha256(blob).hexdigest(), **({"generations": kept} if kept else {})}, open(out, "w"), indent=0)
 print(f"{count} blobs, {len(blob)} bytes -> {out}")

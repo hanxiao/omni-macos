@@ -10,15 +10,18 @@ final class MediaTurnTests: XCTestCase {
         private let lock = NSLock()
         private var audio = 0
         var audioCalls: Int { lock.withLock { audio } }
+        nonisolated(unsafe) var generation = ModelGeneration.v5
+        /// A sound's vector, its generation's own.
+        var sound: [Float] { generation == .v5 ? [0, 0, 0, 1, 0, 0, 0, 0] : [0, 0, 0, 0, 1, 0, 0, 0] }
         func embedText(_ text: String, as type: OmniInputType) -> [Float] { [1, 0, 0, 0, 0, 0, 0, 0] }
         func embedTextBatch(_ texts: [String], as type: OmniInputType) -> [[Float]] { texts.map { _ in [1, 0, 0, 0, 0, 0, 0, 0] } }
         func embedImage(_ image: CGImage) -> [Float]? { nil }
         func embedImages(_ raws: [OmniVisionPreprocess.RawPatches]) -> [[Float]]? { nil }
         func embedVideoFrames(_ frames: [CGImage]) -> [Float]? { frames.isEmpty ? nil : [0, 0, 1, 0, 0, 0, 0, 0] }
         func embedAudio(_ url: URL) -> [Float]? { nil }
-        func embedAudioMel(_ mel: [Float], frames: Int) -> [Float]? { lock.withLock { audio += 1 }; return [0, 0, 0, 1, 0, 0, 0, 0] }
+        func embedAudioMel(_ mel: [Float], frames: Int) -> [Float]? { lock.withLock { audio += 1 }; return sound }
         func embedAudioMelBatch(_ mels: [[Float]], frames: [Int]) -> [[Float]]? {
-            lock.withLock { audio += mels.count }; return mels.map { _ in [0, 0, 0, 1, 0, 0, 0, 0] }
+            lock.withLock { audio += mels.count }; return mels.map { _ in sound }
         }
     }
 
@@ -143,6 +146,38 @@ final class MediaTurnTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(store.storedChunks(path: long.path)).count, 25)
         XCTAssertEqual(embedder.audioCalls - afterFirst, 24, "the resumed pass embedded the first turn again")
         XCTAssertEqual(indexer.streams.count, 0)
+    }
+
+    /// Stopped after its second turn (the first whose place is on disk), and then what they wrote is no
+    /// longer good: the index was wiped for another model, or the model's sounds moved (an upgrade). It starts over. Resumed, a
+    /// text file part-read at a switch of model kept 893 of its 1,953 rows, for good.
+    func testAStoppedRecordingWhoseTurnsAreGoneOrStaleStartsOver() throws {
+        for upgraded in [false, true] {
+            let (root, db) = try folder("mstale")
+            let long = root.appendingPathComponent("podcast.m4a")
+            try recording(minutes: 45, at: long)
+            let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+            defer { store.close() }
+            let embedder = Counting()
+            func pass(stopping: Bool) {
+                let indexer = Indexer(store: store, embedder: embedder)
+                let done = expectation(description: "pass")
+                indexer.index(roots: [root], settings: IndexSettings(enabledKinds: [.audio])) { p in
+                    if stopping, store.chunkCount(path: long.path) > 1 { indexer.cancel(.pause) }
+                    if p.done { done.fulfill() }
+                }
+                wait(for: [done], timeout: 300)
+            }
+            pass(stopping: true)
+            let turns = store.chunkCount(path: long.path)
+            XCTAssertGreaterThan(turns, 1)
+            XCTAssertLessThan(turns, 45)
+            if upgraded { embedder.generation = .v5_1 } else { XCTAssertTrue(store.wipeChunks()) }
+            pass(stopping: false)
+            let rows = try XCTUnwrap(store.storedChunks(path: long.path))
+            XCTAssertEqual(rows.count, 45, upgraded ? "upgraded" : "wiped")
+            XCTAssertEqual(rows.filter { $0.embedding == embedder.sound }.count, 45, "\(upgraded ? "upgraded" : "wiped"): rows of the old model")
+        }
     }
 
     // MARK: - A failed turn is not an empty one

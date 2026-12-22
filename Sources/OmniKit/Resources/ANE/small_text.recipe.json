@@ -2104,5 +2104,6 @@
 "bytes": 2048
 }
 ],
-"sha256": "fb1b03fcf5bb3f4e1d0fe4f70a8a7cd75aeedb0808a1ddc96748caadeff07805"
+"sha256": "fb1b03fcf5bb3f4e1d0fe4f70a8a7cd75aeedb0808a1ddc96748caadeff07805",
+"generations": {"v5.1": "6a1060abd480b586feb22617a980774ecba7d015cd87c217b37ac5cc0ed1b289"}
 }

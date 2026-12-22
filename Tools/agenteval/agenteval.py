@@ -16,7 +16,7 @@ Runs against an ISOLATED Omni serving the labeled eval testbed (serve-eval.sh st
            cost and wall time per episode. Sends the SYNTHETIC testbed's text to the model - never
            run it against a real index.
 
-  uv run Tools/agenteval/agenteval.py probe --bed /Volumes/han2tb/omni-eval [--port 51399] [--json out]
+  uv run Tools/agenteval/agenteval.py probe --bed /Volumes/han2tb/omni-eval-2 [--port 51399] [--json out]
   uv run Tools/agenteval/agenteval.py load  --bed ... --clients 16 --seconds 30
   uv run Tools/agenteval/agenteval.py agent --bed ... [--model m] --per-tag 2 [--json out]
   uv run Tools/agenteval/agenteval.py agent --bed ... --qa Tools/agenteval/qa.json   # answer from content

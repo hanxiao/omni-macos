@@ -173,14 +173,14 @@ final class ScreenShotsTests: XCTestCase {
         guard case .images(let fitted) = source.content(fa, kind: .image, settings: small) else { return XCTFail("no picture") }
         XCTAssertEqual(fitted.map { [$0.width, $0.height] }, [[640, 360]])
 
-        let ka = try XCTUnwrap(source.contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: settings))
-        let kb = try XCTUnwrap(ContentSources.source(for: fb).contentKey(fb, kind: .image, dim: 8, chunkOverlap: 0, settings: settings))
+        let ka = try XCTUnwrap(source.contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: settings, generation: .v5))
+        let kb = try XCTUnwrap(ContentSources.source(for: fb).contentKey(fb, kind: .image, dim: 8, chunkOverlap: 0, settings: settings, generation: .v5))
         XCTAssertNotEqual(ka, kb)
-        XCTAssertNotEqual(ka, source.contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: small), "another size is another reading")
+        XCTAssertNotEqual(ka, source.contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: small, generation: .v5), "another size is another reading")
         var noText = settings
         noText.screenText = false
-        XCTAssertNotEqual(ka, source.contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: noText), "and so is one with no text")
-        XCTAssertNil(source.contentKey(fa, kind: .text, dim: 8, chunkOverlap: 0, settings: settings))
+        XCTAssertNotEqual(ka, source.contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: noText, generation: .v5), "and so is one with no text")
+        XCTAssertNil(source.contentKey(fa, kind: .text, dim: 8, chunkOverlap: 0, settings: settings, generation: .v5))
 
         // A shot the history has let go of: not read, which is not "empty".
         let gone = CrawledFile(path: history.root + "/2027-01-15/2027-01-15 09.00.00 Nobody - Nothing.heic", modified: 0, size: 1)
@@ -192,7 +192,7 @@ final class ScreenShotsTests: XCTestCase {
         ScreenShots.remove(history)
         let again = open()
         register(again)
-        XCTAssertEqual(ContentSources.source(for: fa).contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: settings), ka)
+        XCTAssertEqual(ContentSources.source(for: fa).contentKey(fa, kind: .image, dim: 8, chunkOverlap: 0, settings: settings, generation: .v5), ka)
     }
 
     // MARK: A pass

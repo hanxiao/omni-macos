@@ -10,13 +10,14 @@
 # after, 2-5 s through 78,000.
 # Never against a real index or a real History: an isolated run neither reads nor writes either.
 set -u
+NANO=$("${0:A:h}/../installed-model.sh") || exit 1
 APP=${1:?app bundle}; S=${2:?new scratch dir}; MIN=${3:-10}; CL=${4:-4}; PORT=${5:-51398}
 [[ -e $S ]] && { echo "$S exists; give a new scratch dir" >&2; exit 1; }
 curl -s -m 1 "http://127.0.0.1:$PORT/health" >/dev/null && { echo "something already serves $PORT" >&2; exit 1; }
 R=$S/root; mkdir -p $R $S/db $S/samples
 for i in {1..200}; do echo "Note $i about the harbor lantern and the quarterly budget $RANDOM." > $R/n-$i.txt; done
 OMNI_PERF_LOG=1 "$APP/Contents/MacOS/Omni" -omni.dbDir $S/db -omni.addedFolders "(\"$R\")" \
-  -omni.modelDir "$HOME/Library/Application Support/Omni/nano" -omni.ephemeralUIState YES \
+  -omni.modelDir "$NANO" -omni.ephemeralUIState YES \
   -omni.serving.enabled YES -omni.serving.port $PORT -omni.socketPath $S/omni.sock \
   -omni.link.bonjour NO -omni.link.port $((PORT + 100)) -omni.link.name historyprobe -omni.clipboard.enabled NO \
   -omni.ocr.cache.dir $S/ocr -omni.benchmark.shareResults NO -NSAppSleepDisabled YES > $S/omni.log 2>&1 &

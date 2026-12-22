@@ -4,7 +4,7 @@
 # sort, the intent search - with hangwatch and the footprint watchdog, and reports stalls and
 # memory over time.   Tools/agenteval/ui-stress.sh <app> <new out prefix> [rounds]  (BED=testbed)
 APP=${1:?app bundle}; OUT=${2:?out prefix}; ROUNDS=${3:-25}
-BED=${BED:-/Volumes/han2tb/omni-eval}; T=$BED/tree
+BED=${BED:-/Volumes/han2tb/omni-eval-2}; T=$BED/tree
 ROUND="type:how much is the security deposit;view:grid;view:list;select:0;key:down;key:down;key:down;similar:$T/Documents/Home/Lease agreement 2026.docx;sidebar;sidebar;browse:$T/Documents;view:grid;view:list;recents;clear;type:boat engine repair;sort:date;sort:relevance;select:1;key:down;clear;search:Kaution Wohnung;intent:photos of animals;clear"
 SCRIPT="repeat:1;wait:1"
 for i in $(seq 1 $ROUNDS); do SCRIPT="$SCRIPT;$ROUND"; done
