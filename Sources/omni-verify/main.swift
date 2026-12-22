@@ -4384,6 +4384,7 @@ if args.count >= 2 && args[1] == "sheet" { SheetTool.run(Array(args[2...])); exi
 if args.count >= 2 && args[1] == "picturevecs" { try await PictureVectors.run(Array(args[2...])); exit(0) }
 // Two indexes row by row (VecDiff): omni-verify vecdiff <index A> <index B> [--within <cosine>]
 if args.count >= 4 && args[1] == "vecdiff" {
+    if args.contains("--cross") { exit(try VecDiff.cross(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3]))) }
     let within = args.firstIndex(of: "--within").flatMap { $0 + 1 < args.count ? Float(args[$0 + 1]) : nil } ?? 0
     exit(try VecDiff.run(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3]), within: within))
 }

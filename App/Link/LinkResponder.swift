@@ -61,6 +61,19 @@ final class LinkResponder: LinkService, @unchecked Sendable {
 
     func detach() { lock.withLock { engine = nil; store = nil; generation += 1 } }
 
+    /// Each linked Mac's model generation, which its `space` is answered with (LinkWire.Space.media).
+    private var mediaOf: [String: String] = [:]
+
+    /// Learned from that Mac. An answer already given said otherwise: the service generation moves, and
+    /// it asks again.
+    func noteMedia(_ media: String, of peer: String) {
+        lock.withLock {
+            let told = mediaOf[peer] ?? engine?.generation.rawValue
+            mediaOf[peer] = media
+            if told != media { generation += 1 }
+        }
+    }
+
     /// A benchmark run has the engine to itself: a linked Mac's search would share it with every case.
     func holdForBenchmark(_ held: Bool) { lock.withLock { heldForBenchmark = held } }
 
@@ -76,8 +89,8 @@ final class LinkResponder: LinkService, @unchecked Sendable {
 
     func serve(_ method: String, _ msg: LinkMessage, peer: LinkPeer) async throws -> LinkMessage {
         switch method {
-        case "space": return try await space()
-        case "search": return try await search(msg.decode(LinkWire.SearchRequest.self), peer: peer.id)
+        case "space": return try await space(for: peer.id)
+        case "search": return try await search(msg.decode(LinkWire.SearchRequest.self), picture: msg.blob, peer: peer.id)
         case "similar": return try await similar(msg.decode(LinkWire.PathRequest.self))
         case "passages": return try await passages(msg.decode(LinkWire.PathRequest.self))
         case "thumb": return try await thumb(msg.decode(LinkWire.PathRequest.self))
@@ -94,13 +107,14 @@ final class LinkResponder: LinkService, @unchecked Sendable {
     /// vector (cosine >= 0.999) rank on one scale. The index's stored probe is not used - a new
     /// index has none until its first pass - and an index built by other weights is already
     /// obsolete on its own Mac (AppModel.vectorSpaceDiffers).
-    private func space() async throws -> LinkMessage {
+    private func space(for peer: String) async throws -> LinkMessage {
         let (engine, _, model) = try backend()
         let generation = serviceGeneration
         let probe = try await offPool { LinkResponder.probe(engine) }
         let files = await facts.get().files
         return try .json(LinkWire.Space(dim: engine.dim, probe: probe, model: model, files: files, fusesText: true,
-                                        generation: generation, media: engine.generation.rawValue))
+                                        generation: generation, pictures: engine.generation.rawValue,
+                                        media: lock.withLock { mediaOf[peer] } ?? engine.generation.rawValue))
     }
 
     /// The engine keeps it: one forward per encoder, shared with the model stamp.
@@ -110,7 +124,7 @@ final class LinkResponder: LinkService, @unchecked Sendable {
 
     /// One search per linked Mac at a time, and the newest wins: a Mac typing "b", "be", "bea" must
     /// not queue three searches on this one's GPU, only the last.
-    private func search(_ req: LinkWire.SearchRequest, peer: String) async throws -> LinkMessage {
+    private func search(_ req: LinkWire.SearchRequest, picture: Data, peer: String) async throws -> LinkMessage {
         if AppModel.servedIndexObsolete.isOn { throw LinkError.refused("Omni on that Mac is rebuilding its index for its current model.") }
         let (engine, store, _) = try backend()
         let ticket = await lanes.enter(peer)
@@ -133,7 +147,7 @@ final class LinkResponder: LinkService, @unchecked Sendable {
                                                   shots: shots.isEmpty ? nil : shots, listed: true))
         }
         let (hits, shots): ([SearchHit], [String: ScreenHints.Moment]) = try await offPool {
-            let hits = try Self.ranked(req, engine, store, filter: filter, topK: topK, extra: exclude.count)
+            let hits = try Self.ranked(req, picture, engine, store, filter: filter, topK: topK, extra: exclude.count)
             let kept = Array(hits.filter { !exclude.contains($0.path) }.prefix(topK))
             // A screenshot Omni took here: when, and the stretch of work around it, from this
             // Mac's screen history. Read with the search, on the served work queue.
@@ -143,19 +157,29 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         return try .json(LinkWire.SearchReply(hits: hits.map(LinkWire.Hit.init), ms: ms, shots: shots.isEmpty ? nil : shots))
     }
 
-    /// A vector sent with no text beside it may be a picture's, and means something only to the
-    /// generation that made it. An Omni from before v5.1 does not say, and is v5.
-    private static func sameMedia(_ media: String?, _ engine: OmniEngine) -> Bool {
-        (media ?? ModelGeneration.v5.rawValue) == engine.generation.rawValue
+    /// A picture sent to be searched with, embedded by this Mac's model as its own index's are. Kept with
+    /// the query vectors, so the same picture under another filter is not embedded again. nil: not a
+    /// picture, or this Mac's pictures are off.
+    private static func pictureVector(_ req: LinkWire.SearchRequest, _ picture: Data, _ engine: OmniEngine) -> [Float]? {
+        guard let digest = req.picture, digest == QueryPicture.digest(picture) else { return nil }
+        let similar = req.similar == true, key = "\u{1}picture \(similar) \(digest)"
+        if let v = engine.cachedQueryVector(key) { return v }
+        let generation = engine.encoderGeneration
+        guard let image = QueryPicture.decode(picture), let v = engine.embedImageQuery(image, asDocument: similar) else { return nil }
+        engine.rememberQueryVector(key, v, since: generation)
+        return v
     }
 
-    private static func ranked(_ req: LinkWire.SearchRequest, _ engine: OmniEngine, _ store: VectorStore,
+    private static func ranked(_ req: LinkWire.SearchRequest, _ picture: Data, _ engine: OmniEngine, _ store: VectorStore,
                                filter: SearchFilter, topK: Int, extra: Int) throws -> [SearchHit] {
         let q = req.query.flatMap { $0.isEmpty ? nil : $0 }
-        if let v = req.vector {
-            guard v.count == engine.dim, q != nil || Self.sameMedia(req.media, engine) else { throw LinkError.refused("Not from this Mac's model.") }
+        // A vector alone is taken from any Mac of this width: an Omni from before pictures were sent has
+        // nothing else to ask with, and v5's and v5.1's find the same things (link.md).
+        if let v = pictureVector(req, picture, engine) ?? req.vector {
+            guard v.count == engine.dim else { throw LinkError.refused("Not from this Mac's model.") }
             return store.search(v, filter: filter, topK: topK + extra, textQuery: q)
         }
+        if req.picture != nil { throw LinkError.refused("Omni on that Mac could not use the picture.") }
         guard let q else { return [] }
         if let v = engine.cachedQueryVector(q) { return store.search(v, filter: filter, topK: topK, textQuery: q) }
         let generation = engine.encoderGeneration
@@ -186,9 +210,8 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         let found: [ChunkHit] = try await offPool {
             try self.servable(path, store)
             let vec: [Float]
-            let q = req.query.flatMap { $0.isEmpty ? nil : $0 }
-            if let v = req.vector, v.count == engine.dim, q != nil || Self.sameMedia(req.media, engine) { vec = v }
-            else if let q { vec = engine.embedQuery(q) }
+            if let v = req.vector, v.count == engine.dim { vec = v }
+            else if let q = req.query, !q.isEmpty { vec = engine.embedQuery(q) }
             else { return [] }
             return store.rankChunks(vec, path: path)
         }

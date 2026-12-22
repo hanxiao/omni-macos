@@ -52,8 +52,8 @@ Mac", A's consent. Each Mac switches its own grants later; neither can switch th
 ## Search
 
 - A sends the query text and its filters; B embeds with its own model and searches its own index,
-  the same code path as a served search (clipboard history excluded). File queries and Find Similar
-  send a vector, and only to Macs in the same vector space.
+  the same code path as a served search (clipboard history excluded). A picture goes the same way, and
+  any other file by A's vector ("A picture each Mac embeds itself", below).
 - B's screenshots are files of its index and are answered like any other (Han, 2026-11-10); only
   the clipboard stays out (`AppModel.unsharedFolders`). B attaches each shot's moment (its time,
   the app in front, the stretch of work: `LinkWire.SearchReply.shots`), since A holds no history
@@ -150,15 +150,46 @@ B killed, frozen and unplugged against the feature off; B's own search latency w
   (docs/screenshots.md, "A shot as a link"). Checked with linktool and with two linked renamed
   copies, the asker's agent through `omni`.
 
-## Two generations of the model on linked Macs (2026-12-21)
+## A picture each Mac embeds itself (Han, 2026-12-21)
 
-The space probe is text, and v5.1 kept v5's text vectors: a v5 and a v5.1 Mac read each other as one
-space. That holds for a text query (mixed by score, each side's pictures lifted by its own scale), and
-not for a file's vector: 46 pictures searched across the two generations find the same picture first 15
-times (v5.1's query on v5's index; 19 the other way; 46 of 46 within one), median cosine 0.670 to
-itself. `Space.media` names the generation (absent: v5, every Omni before this one) and
-`LinkController.sharesMedia` is what a vector sent alone needs; `mixable` stays what text needs. The
-answering Mac checks too (`SearchRequest.media`, absent: v5), since an older Omni cannot know to ask.
-Run with real pairs: this build on v5.1 with the released 0.21.0 on v5 - text mixed both ways (37 and
-108 hits), a picture not sent, the old app's file query refused and its own results shown; two of this
-build on v5.1 - a picture found first on the other Mac.
+Text always worked like this: the words go, and each Mac may embed them with its own model. A file went as
+the asking Mac's vector, and only to a Mac in the same space, so Nano and Small never searched each other
+with a picture. Now the picture goes (`QueryPicture`: its pixels at the size the indexer reads, JPEG at 95%
+or PNG where there is transparency, no metadata) and the answering Mac embeds it as its own index's are, kept
+with its query vectors by the bytes' SHA-256. `FileQueryRoute` (OmniLink, tested) decides per Mac:
+
+    both on the same model             the vector: it is the same one, and nothing is embedded twice
+    another version or size, and new   the picture (with the vector beside it at the same size)
+    another version, an older Omni     the vector
+    another size, an older Omni        nothing: a 768-wide vector is no use to a 1,024-wide index
+
+A video, a recording or a document goes by its vector as before. Find Similar on a file of a Mac with
+another model is that Mac's own search with its stored vector (`similar`), and only that.
+
+THE VECTOR SERVES BETWEEN v5 AND v5.1. 0.22.0 withheld it, on a figure of mine that was wrong: "the same
+picture first 15 times in 46" counted its q80, q40 and half-size copies, in the same set, as other
+pictures. Counted right it is 46 of 46. On 2,000 COCO pictures, same picture first / how alike the
+captions of the top 10 are (1.000 / 0.680 for v5 on v5, Nano; 1.000 / 0.703 Small):
+
+    v5.1 asks v5      Nano 0.970 / 0.677    Small 0.999 / 0.698
+    v5 asks v5.1      Nano 0.960 / 0.673    Small 1.000 / 0.695
+    v5.1 on v5.1      Nano 1.000 / 0.695    Small 1.000 / 0.698
+
+and every file of the eval bed finds itself first both ways, recordings and videos too (`vecdiff --cross`).
+The scores are lower (0.655 to itself on Nano), so such a Mac's results stay a group of their own
+(`sharesMedia`) and are not mixed by score. LESSON: a retrieval figure is taken with one right answer a
+query in the set, and one that says a shipped path is broken is checked twice.
+
+OLDER OMNIS, unchanged, in both directions (`Space.pictures` says a Mac takes a picture; absent, it is not
+sent one): 0.21.0 sends and takes any vector of its width. 0.22.0 compares generations before it sends
+or takes one, so it is told its own: `SearchRequest.media` is what that Mac said it was, and its `space` is
+answered with its own generation once known (`LinkResponder.noteMedia` moves the service generation, and it
+asks again at the next ping, 15 s).
+
+RUN WITH REAL PAIRS, nine re-saved pictures whose originals are on the other Mac only, four asked one way
+and five the other:
+the right one first 9 of 9 for this build on v5.1 with 0.21.0 on v5, 0.22.0 on v5 and on v5.1, this build on
+v5 and on v5.1, this build on v5 with 0.22.0 on v5.1, Nano with Small (both this build), and 0.21.0 with
+0.21.0. Nothing between two 0.22.0s on different versions, or Nano and Small with an older Omni on one
+side: one Mac updated fixes the first, both the second. An answer 70 ms after the search on the same model,
+80-100 with the picture sent; an 81-megapixel photo 0.9 s the first time and 0.2 after.

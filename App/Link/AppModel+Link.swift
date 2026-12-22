@@ -29,25 +29,23 @@ extension AppModel {
     }
 
     /// Start the linked Macs' half of a search. Called by `search()` after it bumps the token.
-    /// `text`: a text query, embedded by each Mac's own model. `vector`: a file query's vector,
-    /// sent only to Macs in this Mac's vector space.
-    func fanOutRemote(text: String?, vector: [Float]?, filter: SearchFilter, token: Int, exclude: String? = nil) {
+    /// `text`: a text query, embedded by each Mac's own model. `file`: what is searched with instead,
+    /// `vector` being this Mac's for it: a picture goes to be embedded there too (FileQueryRoute).
+    func fanOutRemote(text: String?, file: FileQuery? = nil, vector: [Float]?, filter: SearchFilter, token: Int) {
         guard searchesLinkedMacs else { return }
         let targets = link.searchable(only: linkedScope?.peer)
         guard !targets.isEmpty else { return }
         let folders = linkedScope?.folder.map { [$0] }
+        let picture = file.flatMap { $0.kind == .image ? QueryPicture($0.url) : nil }
         for peer in targets {
             let mixable = link.mixable[peer.id] == true
-            // A file's vector means nothing in another space, nor a picture's in another generation's.
-            if text == nil, link.sharesMedia[peer.id] != true { continue }
+            if let file { askWithFile(file, picture, vector: vector, filter: filter, folders: folders, peer: peer.id, token: token); continue }
             // A text query's vector rides beside the text to a Mac in the same space that fuses the
             // two, which then embeds nothing; any other Mac embeds the text with its own model.
-            let v = mixable && (text == nil || link.fusesText[peer.id] == true) ? vector : nil
-            var excludeHere: [String]? = nil
-            if let e = exclude, let (p, path) = RemotePath.parse(e), p == peer.id { excludeHere = [path] }
+            let v = mixable && link.fusesText[peer.id] == true ? vector : nil
             let req = LinkWire.SearchRequest(query: text, vector: v,
                                              filter: LinkWire.Filter(filter, folders: folders),
-                                             topK: Self.searchTopK, media: link.localSpace.media.rawValue, exclude: excludeHere)
+                                             topK: Self.searchTopK)
             launchRemote(peer.id, token: token) { [link] in
                 try await link.search(req, peer: peer.id, timeout: Self.remoteSearchTimeout)
                     .filter { !filter.rejectsByExtension($0.path) }
@@ -55,11 +53,30 @@ extension AppModel {
         }
     }
 
-    /// Find Similar from a linked Mac's file, on a Mac whose vectors this one cannot use: that Mac
-    /// searches with its own stored vector for the file.
-    func fanOutSimilarByPath(_ remote: String, token: Int) {
-        guard let peer = RemotePath.peer(of: remote), link.sharesMedia[peer] != true, link.isOnline(peer) else { return }
-        launchRemote(peer, token: token) { [link] in try await link.similar(remote).hits }
+    private func askWithFile(_ file: FileQuery, _ picture: QueryPicture?, vector: [Float]?, filter: SearchFilter,
+                             folders: [String]?, peer: String, token: Int) {
+        let mixable = link.mixable[peer] == true, sameModel = link.sharesMedia[peer] == true
+        let here = file.sourcePath.flatMap { RemotePath.parse($0) }.flatMap { $0.peer == peer ? $0.path : nil }
+        // Find Similar on a file of a Mac with another model: that Mac has its own vector for it.
+        if here != nil, !sameModel, let remote = file.sourcePath {
+            launchRemote(peer, token: token) { [link] in try await link.similar(remote).hits }
+            return
+        }
+        let route = FileQueryRoute.to(sameModel: sameModel, sameText: mixable, takesPictures: link.takesPictures.contains(peer),
+                                      isPicture: picture != nil)
+        guard route != .nothing else { return }
+        let ask = LinkWire.SearchRequest(query: nil, vector: mixable ? vector : nil, filter: LinkWire.Filter(filter, folders: folders),
+                                         topK: Self.searchTopK, similar: file.similar ? true : nil, media: link.mediaClaim[peer],
+                                         exclude: here.map { [$0] })
+        launchRemote(peer, token: token) { [link] in
+            var req = ask, bytes = Data()
+            if route == .picture {
+                if let p = picture?.encoded() { req.picture = p.digest; bytes = p.bytes }
+                else if req.vector == nil { return [] }   // the picture is gone, and there is nothing else to ask with
+            }
+            return try await link.search(req, picture: bytes, peer: peer, timeout: Self.remoteSearchTimeout)
+                .filter { !filter.rejectsByExtension($0.path) }
+        }
     }
 
     private func launchRemote(_ peer: String, token: Int, _ work: @escaping @Sendable () async throws -> [SearchHit]) {

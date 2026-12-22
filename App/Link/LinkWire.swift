@@ -103,8 +103,14 @@ enum LinkWire {
         var vector: [Float]?
         var filter: Filter
         var topK: Int
-        /// The model generation of a vector sent alone (`Space.media`): absent, v5, which is what every
-        /// Mac that does not say it runs.
+        /// The picture searched with, as the message's blob, by its SHA-256: the answering Mac embeds it
+        /// with its own model. Sent to a Mac whose `Space.pictures` says it does, with this Mac's vector
+        /// beside it when that would do for a Mac whose own pictures are off.
+        var picture: String?
+        /// Find Similar: a file is what it is compared with, not a question about files.
+        var similar: Bool?
+        /// For 0.22.0 alone, which refuses a vector sent without words unless this is its own model
+        /// generation: so it is that Mac's (`LinkController.mediaClaim`).
         var media: String?
         /// Paths (on the answering Mac) never to return: the file a Find Similar started from.
         var exclude: [String]?
@@ -139,10 +145,13 @@ enum LinkWire {
         /// The answering Mac's service generation at this reply (LinkService). A later ping that
         /// reports another one means this reply is out of date. Absent from older Macs.
         var generation: Int?
-        /// The model generation its pictures and sounds are embedded in (ModelGeneration). v5.1 kept
-        /// v5's text vectors, so the probe reads the two as one space, and moved these: a picture's
-        /// vector on the other generation's index finds the same picture first 15 times in 46. Absent
-        /// from older Macs, all of them v5.
+        /// The model generation its pictures and sounds are embedded in (ModelGeneration), and that it
+        /// embeds a picture sent to it (`SearchRequest.picture`). v5.1 kept v5's text vectors, so the
+        /// probe reads the two as one space. Absent before 0.22.1.
+        var pictures: String?
+        /// 0.22.0's word for the generation, which it compares with its own before it sends a picture's
+        /// vector: answered as the asking Mac's own, once known (`LinkResponder.noteMedia`), since the
+        /// vector serves. Read only from a Mac that says no `pictures`; absent from one before that, v5.
         var media: String?
     }
 
@@ -153,7 +162,7 @@ enum LinkWire {
         var length: Int?
         var query: String?
         var vector: [Float]?
-        /// As SearchRequest.media, for a vector sent without a query.
+        /// As SearchRequest.media.
         var media: String?
     }
 

@@ -8491,10 +8491,9 @@ final class AppModel {
                     }
                     if stored == nil { self.cacheFileQueryVector(cacheKey, vec) }
                     self.lastQueryVector = vec
-                    // Linked Macs in this Mac's vector space search with the same vector; the Mac a
-                    // Find Similar started on, if it is in another space, searches with its own.
-                    self.fanOutRemote(text: nil, vector: vec, filter: filter, token: token, exclude: fq.sourcePath)
-                    if let src = fq.sourcePath, RemotePath.isRemote(src) { self.fanOutSimilarByPath(src, token: token) }
+                    // Linked Macs with this Mac's model search with the same vector; the others embed
+                    // the picture themselves.
+                    self.fanOutRemote(text: nil, file: fq, vector: vec, filter: filter, token: token)
                     self.applyResults(hits, resolved: self.fileToken(url))
                     // Re-running from history must not reorder it; a transient temp-file image must
                     // not enter History at all (its UUID path never dedups and soon dangles).

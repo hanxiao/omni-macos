@@ -176,7 +176,7 @@
         },
         {
           "q": "Do both Macs need the same model?",
-          "a": "No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture also needs both on the same version, v5 or v5.1."
+          "a": "No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture works too: each Mac reads it with its own model."
         },
         {
           "q": "What if a linked Mac is asleep or off?",

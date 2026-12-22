@@ -514,7 +514,8 @@ codebase were already measured there, and many were rejected.
   (`Tools/oldmac/review.sh`; the guest's GPU and an indexing pass; a sheet is not in its window's
   picture: `shotwin:sheet`).
 - `link.md` - Linked Macs: pairing, the TLS link, search across Macs, the measurements and the
-  security checks against a real app.
+  security checks against a real app, and a picture each Mac embeds with its own model (what goes to
+  which Omni, older ones too, run pair by pair).
 - Also: `docs/OCR.md` (the OCR port's design and numbers), `docs/DECISION.md` (jina-decision-v1: the
   port, its quantization, speed, the Neural Engine, serving), `docs/schema-v5.md`, `docs/clipboard.md`,
   `docs/CLI.md` (the command line, its socket, and why `omni` never `open`s a running app).

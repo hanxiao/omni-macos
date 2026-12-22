@@ -8,6 +8,38 @@ import OmniKit
 /// as a clean run would have left it. Two runs that batched the same files differently agree to
 /// ~0.99994 a row and no digest matches (index.md, "v5.1"); `--within 0.999` fails on a row past it.
 enum VecDiff {
+    /// `omni-verify vecdiff <A> <B> --cross`: each file of A searched for in B by its own vector, among
+    /// B's files of its kind - what one model generation's vector finds on the other's index (link.md).
+    static func cross(_ a: URL, _ b: URL) throws -> Int32 {
+        let sa = try VectorStore(dbURL: a), sb = try VectorStore(dbURL: b)
+        defer { sa.close(); sb.close() }
+        let paths = Set(sa.allIndexedPaths()).intersection(sb.allIndexedPaths()).sorted()
+        func files(_ s: VectorStore) -> [String: [(path: String, v: [Float])]] {
+            Dictionary(grouping: paths.compactMap { p in
+                s.storedFiles(paths: [p])[p].flatMap { f in s.fileVector(p).map { (kind: f.kind, path: p, v: $0) } }
+            }, by: \.kind).mapValues { $0.map { ($0.path, $0.v) } }
+        }
+        func cos(_ x: [Float], _ y: [Float]) -> Float {
+            var d: Float = 0, n: Float = 0, m: Float = 0
+            for i in 0 ..< min(x.count, y.count) { d += x[i] * y[i]; n += x[i] * x[i]; m += y[i] * y[i] }
+            return d / max((n * m).squareRoot(), 1e-12)
+        }
+        let fa = files(sa), fb = files(sb)
+        for (kind, rows) in fa.sorted(by: { $0.key < $1.key }) {
+            guard let there = fb[kind] else { continue }
+            var first = 0, own: [Float] = [], next: [Float] = []
+            for r in rows {
+                let scored = there.map { (path: $0.path, s: cos(r.v, $0.v)) }
+                let mine = scored.first { $0.path == r.path }?.s ?? -1, other = scored.filter { $0.path != r.path }.map(\.s).max() ?? -1
+                own.append(mine); next.append(other)
+                if mine >= other { first += 1 }
+            }
+            print(String(format: "%-6@ itself first %d of %d, its cosine %.3f, the next file's %.3f (medians)", kind as NSString, first, rows.count,
+                         own.sorted()[own.count / 2], next.sorted()[next.count / 2]))
+        }
+        return 0
+    }
+
     static func run(_ a: URL, _ b: URL, within: Float = 0) throws -> Int32 {
         let sa = try VectorStore(dbURL: a), sb = try VectorStore(dbURL: b)
         defer { sa.close(); sb.close() }

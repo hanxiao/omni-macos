@@ -35,9 +35,14 @@ final class LinkController {
     /// Whether this Mac is in the same vector space as each linked Mac (nil until known). Same
     /// space: its hits mix into this Mac's list by score. Otherwise they are a group of their own.
     private(set) var mixable: [String: Bool] = [:]
-    /// Whether each linked Mac's pictures and sounds are in this Mac's space too (`Space.media`): what a
-    /// file's vector needs, where a text query needs only `mixable`.
+    /// Whether each linked Mac embeds pictures and sounds as this one does: a file's results then rank
+    /// with this Mac's, where a text query's need only `mixable`.
     private(set) var sharesMedia: [String: Bool] = [:]
+    /// The linked Macs that embed a picture sent to them (`Space.pictures`).
+    private(set) var takesPictures: Set<String> = []
+    /// What each linked Mac says its pictures are embedded in, which is what a vector sent to it alone is
+    /// said to be (`SearchRequest.media`).
+    private(set) var mediaClaim: [String: String] = [:]
     /// Whether each linked Mac fuses a text query's vector with its text (`Space.fusesText`), so a
     /// text search can carry the vector this Mac already holds instead of making it embed again.
     private(set) var fusesText: [String: Bool] = [:]
@@ -229,7 +234,7 @@ final class LinkController {
         let left = Set(before.map(\.id)).subtracting(p.map(\.id))
         let gone = Set(mixable.keys).union(left).subtracting(p.map(\.id))
         for id in gone {
-            mixable[id] = nil; sharesMedia[id] = nil; fusesText[id] = nil; sources[id] = nil
+            mixable[id] = nil; sharesMedia[id] = nil; mediaClaim[id] = nil; takesPictures.remove(id); fusesText[id] = nil; sources[id] = nil
             learning.removeValue(forKey: id)?.cancel(); learnedGeneration[id] = nil
             RemoteFiles.shared.forget(peer: id)
         }
@@ -289,14 +294,18 @@ final class LinkController {
             for i in 0 ..< a.count { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
             same = dot / max((na * nb).squareRoot(), 1e-12) >= 0.999
         }
-        let media = same && (sp.media ?? ModelGeneration.v5.rawValue) == mine.media.rawValue
+        let theirs = sp.pictures ?? sp.media ?? ModelGeneration.v5.rawValue
+        let media = same && theirs == mine.media.rawValue
         if sharesMedia[id] != media { sharesMedia[id] = media }
+        if takesPictures.contains(id) != (sp.pictures != nil) { takesPictures.formSymmetricDifference([id]) }
+        if mediaClaim[id] != theirs { mediaClaim[id] = theirs }
+        responder.noteMedia(theirs, of: id)
         // A reply cached under the old space ranks on the wrong scale.
         if mixable[id] != same || learnedGeneration[id] != sp.generation { served.forgetReplies(peer: id) }
         if mixable[id] != same { mixable[id] = same }
         if fusesText[id] != (sp.fusesText == true) { fusesText[id] = sp.fusesText == true }
         learnedGeneration[id] = sp.generation
-        omniPerfLog("link \(id): space dim=\(sp.dim) model=\(sp.model) mixable=\(same) media=\(media)")
+        omniPerfLog("link \(id): space dim=\(sp.dim) model=\(sp.model) mixable=\(same) media=\(media) pictures=\(sp.pictures ?? "-")")
         onPeerReady?(id)
     }
 
@@ -495,8 +504,8 @@ final class LinkController {
 
     // MARK: - Asking linked Macs
 
-    nonisolated func search(_ req: LinkWire.SearchRequest, peer: String, timeout: Double) async throws -> [SearchHit] {
-        try await served.search(req, peer: peer, timeout: timeout).hits
+    nonisolated func search(_ req: LinkWire.SearchRequest, picture: Data = Data(), peer: String, timeout: Double) async throws -> [SearchHit] {
+        try await served.search(req, picture: picture, peer: peer, timeout: timeout).hits
     }
 
     func similar(_ remote: String) async throws -> (hits: [SearchHit], vector: [Float]?) {
@@ -508,9 +517,9 @@ final class LinkController {
 
     func passages(_ remote: String, query: String?, vector: [Float]?) async -> [ChunkHit] {
         guard let node, let (peer, path) = RemotePath.parse(remote) else { return [] }
-        let v = (query == nil ? sharesMedia : mixable)[peer] == true ? vector : nil
+        let v = mixable[peer] == true ? vector : nil
         guard let r = try? await node.call(peer, "passages",
-                                           .json(LinkWire.PathRequest(path: path, query: query, vector: v, media: localSpace.media.rawValue)), timeout: 30)
+                                           .json(LinkWire.PathRequest(path: path, query: query, vector: v, media: mediaClaim[peer])), timeout: 30)
             .decode(LinkWire.Passages.self) else { return [] }
         return r.passages.map { ChunkHit.make(chunkIndex: $0.chunk, score: $0.score, snippet: $0.snippet, locator: $0.loc) }
     }
@@ -571,7 +580,7 @@ final class LinkServed: @unchecked Sendable {
     /// Search one linked Mac. A repeat of the same request within a few seconds is answered from
     /// the last reply: a live refresh of this Mac's results (its index changed, not the other's)
     /// must not send the other Mac the same search again.
-    func search(_ req: LinkWire.SearchRequest, peer: String, timeout: Double) async throws -> Reply {
+    func search(_ req: LinkWire.SearchRequest, picture: Data = Data(), peer: String, timeout: Double) async throws -> Reply {
         guard let node = current else { throw LinkError.refused("off") }
         let key = peer + "\u{1}" + ((try? JSONEncoder().encode(req)).map { String(decoding: $0, as: UTF8.self) } ?? "")
         let hit: Reply? = lock.withLock {
@@ -579,7 +588,7 @@ final class LinkServed: @unchecked Sendable {
             return c.reply
         }
         if let hit { return hit }
-        let wire = try await node.call(peer, "search", .json(req), timeout: timeout).decode(LinkWire.SearchReply.self)
+        let wire = try await node.call(peer, "search", .json(req, blob: picture), timeout: timeout).decode(LinkWire.SearchReply.self)
         let reply = Reply(hits: wire.hits.map { $0.hit(peer: peer) }, shots: wire.shots ?? [:], listed: wire.listed == true)
         lock.withLock {
             if cache.count > 64 { cache = cache.filter { Date().timeIntervalSince($0.value.at) < 20 } }
