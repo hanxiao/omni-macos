@@ -103,6 +103,9 @@ enum LinkWire {
         var vector: [Float]?
         var filter: Filter
         var topK: Int
+        /// The model generation of a vector sent alone (`Space.media`): absent, v5, which is what every
+        /// Mac that does not say it runs.
+        var media: String?
         /// Paths (on the answering Mac) never to return: the file a Find Similar started from.
         var exclude: [String]?
         /// Neither a query nor a vector, and a time range in the filter: a listing (`SearchReply.listed`).
@@ -136,6 +139,11 @@ enum LinkWire {
         /// The answering Mac's service generation at this reply (LinkService). A later ping that
         /// reports another one means this reply is out of date. Absent from older Macs.
         var generation: Int?
+        /// The model generation its pictures and sounds are embedded in (ModelGeneration). v5.1 kept
+        /// v5's text vectors, so the probe reads the two as one space, and moved these: a picture's
+        /// vector on the other generation's index finds the same picture first 15 times in 46. Absent
+        /// from older Macs, all of them v5.
+        var media: String?
     }
 
     struct PathRequest: Codable, Sendable {
@@ -145,6 +153,8 @@ enum LinkWire {
         var length: Int?
         var query: String?
         var vector: [Float]?
+        /// As SearchRequest.media, for a vector sent without a query.
+        var media: String?
     }
 
     struct FileInfo: Codable, Sendable {

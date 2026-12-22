@@ -350,7 +350,7 @@ enum PerfScript {
                          "remoteError=\(model.remoteError ?? "-")", "remoteOpening=\(model.remoteOpening ?? "-")",
                          "scope=\(model.linkedScope?.peer ?? "-")", "scopeFailure=\(model.link.scopeFailure ?? "-")"]
             for p in model.link.peers {
-                parts.append("\(p.name):\(model.link.state(p.id)) theyAllow=\(p.theyAllowSearch) allow=\(p.allowSearch) mixable=\(model.link.mixable[p.id].map(String.init) ?? "nil") fuses=\(model.link.fusesText[p.id].map(String.init) ?? "nil") sources=\(model.link.sources[p.id]?.count ?? -1)")
+                parts.append("\(p.name):\(model.link.state(p.id)) theyAllow=\(p.theyAllowSearch) allow=\(p.allowSearch) mixable=\(model.link.mixable[p.id].map(String.init) ?? "nil") media=\(model.link.sharesMedia[p.id].map(String.init) ?? "nil") fuses=\(model.link.fusesText[p.id].map(String.init) ?? "nil") sources=\(model.link.sources[p.id]?.count ?? -1)")
             }
             omniPerfLog("linkstate " + parts.joined(separator: " | "))
         case "modelswitch":  // <small|nano>:<dir>: a model switch, the isolated run's model argument moved with it (process-local)

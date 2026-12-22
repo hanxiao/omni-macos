@@ -35,6 +35,9 @@ final class LinkController {
     /// Whether this Mac is in the same vector space as each linked Mac (nil until known). Same
     /// space: its hits mix into this Mac's list by score. Otherwise they are a group of their own.
     private(set) var mixable: [String: Bool] = [:]
+    /// Whether each linked Mac's pictures and sounds are in this Mac's space too (`Space.media`): what a
+    /// file's vector needs, where a text query needs only `mixable`.
+    private(set) var sharesMedia: [String: Bool] = [:]
     /// Whether each linked Mac fuses a text query's vector with its text (`Space.fusesText`), so a
     /// text search can carry the vector this Mac already holds instead of making it embed again.
     private(set) var fusesText: [String: Bool] = [:]
@@ -79,7 +82,7 @@ final class LinkController {
     /// A linked Mac left the list (unlinked on either side).
     @ObservationIgnored var onPeerGone: ((String) -> Void)?
     /// The local index's space probe, read by AppModel when the index opens.
-    @ObservationIgnored var localSpace: (dim: Int, probe: [Float]?) = (0, nil)
+    @ObservationIgnored var localSpace: (dim: Int, probe: [Float]?, media: ModelGeneration) = (0, nil, .v5)
 
     init() {
         // The computer's name, as Finder and AirDrop show it; `omni.link.name` overrides it (two
@@ -226,7 +229,7 @@ final class LinkController {
         let left = Set(before.map(\.id)).subtracting(p.map(\.id))
         let gone = Set(mixable.keys).union(left).subtracting(p.map(\.id))
         for id in gone {
-            mixable[id] = nil; fusesText[id] = nil; sources[id] = nil
+            mixable[id] = nil; sharesMedia[id] = nil; fusesText[id] = nil; sources[id] = nil
             learning.removeValue(forKey: id)?.cancel(); learnedGeneration[id] = nil
             RemoteFiles.shared.forget(peer: id)
         }
@@ -286,12 +289,14 @@ final class LinkController {
             for i in 0 ..< a.count { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
             same = dot / max((na * nb).squareRoot(), 1e-12) >= 0.999
         }
+        let media = same && (sp.media ?? ModelGeneration.v5.rawValue) == mine.media.rawValue
+        if sharesMedia[id] != media { sharesMedia[id] = media }
         // A reply cached under the old space ranks on the wrong scale.
         if mixable[id] != same || learnedGeneration[id] != sp.generation { served.forgetReplies(peer: id) }
         if mixable[id] != same { mixable[id] = same }
         if fusesText[id] != (sp.fusesText == true) { fusesText[id] = sp.fusesText == true }
         learnedGeneration[id] = sp.generation
-        omniPerfLog("link \(id): space dim=\(sp.dim) model=\(sp.model) mixable=\(same)")
+        omniPerfLog("link \(id): space dim=\(sp.dim) model=\(sp.model) mixable=\(same) media=\(media)")
         onPeerReady?(id)
     }
 
@@ -503,9 +508,9 @@ final class LinkController {
 
     func passages(_ remote: String, query: String?, vector: [Float]?) async -> [ChunkHit] {
         guard let node, let (peer, path) = RemotePath.parse(remote) else { return [] }
-        let v = mixable[peer] == true ? vector : nil
+        let v = (query == nil ? sharesMedia : mixable)[peer] == true ? vector : nil
         guard let r = try? await node.call(peer, "passages",
-                                           .json(LinkWire.PathRequest(path: path, query: query, vector: v)), timeout: 30)
+                                           .json(LinkWire.PathRequest(path: path, query: query, vector: v, media: localSpace.media.rawValue)), timeout: 30)
             .decode(LinkWire.Passages.self) else { return [] }
         return r.passages.map { ChunkHit.make(chunkIndex: $0.chunk, score: $0.score, snippet: $0.snippet, locator: $0.loc) }
     }

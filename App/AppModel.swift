@@ -8363,7 +8363,7 @@ final class AppModel {
         }
         Task { [link] in
             let probe = await Task.detached(priority: .utility) { LinkResponder.probe(engine) }.value
-            link.localSpace = (engine.dim, probe)
+            link.localSpace = (engine.dim, probe, engine.generation)
             link.localSpaceChanged()
         }
     }

@@ -10,7 +10,7 @@
         },
         {
           "q": "What does Omni download on first launch?",
-          "a": "The embedding model, about 1.9 GB, from this project's GitHub releases, with Hugging Face as the fallback. The OCR model (about 4.5 GB) is an optional second download from the same releases. Both are stored in ~/Library/Application Support/Omni.",
+          "a": "The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.",
           "shortcut": ""
         },
         {
@@ -176,7 +176,7 @@
         },
         {
           "q": "Do both Macs need the same model?",
-          "a": "No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name."
+          "a": "No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture also needs both on the same version, v5 or v5.1."
         },
         {
           "q": "What if a linked Mac is asleep or off?",
@@ -316,7 +316,7 @@
         },
         {
           "q": "Which embedding models are available?",
-          "a": "Omni Nano (downloaded on first launch) and Omni Small (about 1.7B parameters, higher quality). Switch in Settings > Storage; switching rebuilds the index.",
+          "a": "v5.1-omni-nano, the default, and v5.1-omni-small, which finds more and indexes more slowly. Choose on first launch or in Settings > Storage; switching between the two rebuilds the index. If you have v5, the same place offers the upgrade to v5.1, which indexes only pictures, videos and recordings again.",
           "shortcut": ""
         },
         {

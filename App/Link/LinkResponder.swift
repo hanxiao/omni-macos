@@ -100,7 +100,7 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         let probe = try await offPool { LinkResponder.probe(engine) }
         let files = await facts.get().files
         return try .json(LinkWire.Space(dim: engine.dim, probe: probe, model: model, files: files, fusesText: true,
-                                        generation: generation))
+                                        generation: generation, media: engine.generation.rawValue))
     }
 
     /// The engine keeps it: one forward per encoder, shared with the model stamp.
@@ -143,11 +143,17 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         return try .json(LinkWire.SearchReply(hits: hits.map(LinkWire.Hit.init), ms: ms, shots: shots.isEmpty ? nil : shots))
     }
 
+    /// A vector sent with no text beside it may be a picture's, and means something only to the
+    /// generation that made it. An Omni from before v5.1 does not say, and is v5.
+    private static func sameMedia(_ media: String?, _ engine: OmniEngine) -> Bool {
+        (media ?? ModelGeneration.v5.rawValue) == engine.generation.rawValue
+    }
+
     private static func ranked(_ req: LinkWire.SearchRequest, _ engine: OmniEngine, _ store: VectorStore,
                                filter: SearchFilter, topK: Int, extra: Int) throws -> [SearchHit] {
         let q = req.query.flatMap { $0.isEmpty ? nil : $0 }
         if let v = req.vector {
-            guard v.count == engine.dim else { throw LinkError.refused("Not from this Mac's model.") }
+            guard v.count == engine.dim, q != nil || Self.sameMedia(req.media, engine) else { throw LinkError.refused("Not from this Mac's model.") }
             return store.search(v, filter: filter, topK: topK + extra, textQuery: q)
         }
         guard let q else { return [] }
@@ -180,8 +186,9 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         let found: [ChunkHit] = try await offPool {
             try self.servable(path, store)
             let vec: [Float]
-            if let v = req.vector, v.count == engine.dim { vec = v }
-            else if let q = req.query, !q.isEmpty { vec = engine.embedQuery(q) }
+            let q = req.query.flatMap { $0.isEmpty ? nil : $0 }
+            if let v = req.vector, v.count == engine.dim, q != nil || Self.sameMedia(req.media, engine) { vec = v }
+            else if let q { vec = engine.embedQuery(q) }
             else { return [] }
             return store.rankChunks(vec, path: path)
         }

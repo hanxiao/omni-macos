@@ -150,3 +150,15 @@ B killed, frozen and unplugged against the feature off; B's own search latency w
   (docs/screenshots.md, "A shot as a link"). Checked with linktool and with two linked renamed
   copies, the asker's agent through `omni`.
 
+## Two generations of the model on linked Macs (2026-12-21)
+
+The space probe is text, and v5.1 kept v5's text vectors: a v5 and a v5.1 Mac read each other as one
+space. That holds for a text query (mixed by score, each side's pictures lifted by its own scale), and
+not for a file's vector: 46 pictures searched across the two generations find the same picture first 15
+times (v5.1's query on v5's index; 19 the other way; 46 of 46 within one), median cosine 0.670 to
+itself. `Space.media` names the generation (absent: v5, every Omni before this one) and
+`LinkController.sharesMedia` is what a vector sent alone needs; `mixable` stays what text needs. The
+answering Mac checks too (`SearchRequest.media`, absent: v5), since an older Omni cannot know to ask.
+Run with real pairs: this build on v5.1 with the released 0.21.0 on v5 - text mixed both ways (37 and
+108 hits), a picture not sent, the old app's file query refused and its own results shown; two of this
+build on v5.1 - a picture found first on the other Mac.

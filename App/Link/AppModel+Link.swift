@@ -38,7 +38,8 @@ extension AppModel {
         let folders = linkedScope?.folder.map { [$0] }
         for peer in targets {
             let mixable = link.mixable[peer.id] == true
-            if text == nil, !mixable { continue }   // a file's vector means nothing in another space
+            // A file's vector means nothing in another space, nor a picture's in another generation's.
+            if text == nil, link.sharesMedia[peer.id] != true { continue }
             // A text query's vector rides beside the text to a Mac in the same space that fuses the
             // two, which then embeds nothing; any other Mac embeds the text with its own model.
             let v = mixable && (text == nil || link.fusesText[peer.id] == true) ? vector : nil
@@ -46,7 +47,7 @@ extension AppModel {
             if let e = exclude, let (p, path) = RemotePath.parse(e), p == peer.id { excludeHere = [path] }
             let req = LinkWire.SearchRequest(query: text, vector: v,
                                              filter: LinkWire.Filter(filter, folders: folders),
-                                             topK: Self.searchTopK, exclude: excludeHere)
+                                             topK: Self.searchTopK, media: link.localSpace.media.rawValue, exclude: excludeHere)
             launchRemote(peer.id, token: token) { [link] in
                 try await link.search(req, peer: peer.id, timeout: Self.remoteSearchTimeout)
                     .filter { !filter.rejectsByExtension($0.path) }
@@ -57,7 +58,7 @@ extension AppModel {
     /// Find Similar from a linked Mac's file, on a Mac whose vectors this one cannot use: that Mac
     /// searches with its own stored vector for the file.
     func fanOutSimilarByPath(_ remote: String, token: Int) {
-        guard let peer = RemotePath.peer(of: remote), link.mixable[peer] != true, link.isOnline(peer) else { return }
+        guard let peer = RemotePath.peer(of: remote), link.sharesMedia[peer] != true, link.isOnline(peer) else { return }
         launchRemote(peer, token: token) { [link] in try await link.similar(remote).hits }
     }
 
@@ -125,7 +126,7 @@ extension AppModel {
         for peer in remoteHits.keys.sorted(by: { link.name(of: $0) < link.name(of: $1) }) {
             let hits = remoteHits[peer] ?? []
             if hits.isEmpty { continue }
-            if link.mixable[peer] == true { main += hits; mixedIn = true } else { groups.append(hits) }
+            if mixes(peer) { main += hits; mixedIn = true } else { groups.append(hits) }
         }
         if mixedIn {
             // Stable: equal scores keep this Mac's hit first.
@@ -136,9 +137,13 @@ extension AppModel {
         return main + groups.flatMap { $0 }
     }
 
+    /// Whether that Mac's scores for this search rank with this Mac's: a file's vector also needs the
+    /// two to embed pictures and sounds alike.
+    private func mixes(_ peer: String) -> Bool { (fileQuery != nil ? link.sharesMedia : link.mixable)[peer] == true }
+
     /// Is this hit in a group of its own (a linked Mac in another vector space)?
     func isGroupedRemote(_ path: String) -> String? {
-        guard let peer = RemotePath.peer(of: path), link.mixable[peer] != true else { return nil }
+        guard let peer = RemotePath.peer(of: path), !mixes(peer) else { return nil }
         return peer
     }
 
