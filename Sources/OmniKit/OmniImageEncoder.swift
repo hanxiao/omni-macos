@@ -85,7 +85,7 @@ public final class OmniImageEncoder: @unchecked Sendable {
     /// 0.9999: the kernels tile by the packed row count), as the per-call carve always gave.
     public func encode(images inputs: [Preprocessed], prefixIds: [Int] = [], suffixIds: [Int] = [],
                        tagger: OmniTagger?,
-                       yieldPoint: (_ drain: () -> Void) -> Void = { _ in },
+                       yieldPoint: @escaping GPUYieldPoint = { _ in },
                        carve: () -> Bool = { false }) -> (vecs: [[Float]], tagScores: [[Float]]?) {
         if inputs.isEmpty { lastSequenceLength = 0; return ([], tagger == nil ? nil : []) }
         var out: [[Float]] = []
@@ -124,13 +124,13 @@ public final class OmniImageEncoder: @unchecked Sendable {
     /// alongside the vectors.
     private func encodeChunk(_ inputs: [Preprocessed], prefixIds: [Int], suffixIds: [Int],
                              tagger: OmniTagger? = nil,
-                             yieldPoint: (_ drain: () -> Void) -> Void = { _ in }) -> (vecs: [[Float]], tagScores: [[Float]]?, seqTotal: Int) {
+                             yieldPoint: @escaping GPUYieldPoint = { _ in }) -> (vecs: [[Float]], tagScores: [[Float]]?, seqTotal: Int) {
         // Pack pixel values + grids for a single block-diagonal tower forward.
         let packedPixels = inputs.count == 1 ? inputs[0].pixelValues
             : MLX.concatenated(inputs.map { $0.pixelValues }, axis: 0)
         let packedGrid = inputs.flatMap { $0.gridTHW }
         let tT = Self.mediaTiming ? Date() : nil
-        let perImage = tower.forwardPerItem(packedPixels, gridTHW: packedGrid)  // [[N_i/merge^2, dim]]
+        let perImage = tower.forwardPerItem(packedPixels, gridTHW: packedGrid, yieldPoint: yieldPoint)  // [[N_i/merge^2, dim]]
         let tBuilt = Self.mediaTiming ? Date() : nil
         // Realize the (packed) tower features before the backbone runs. This frees the tower's large
         // packed activations before the backbone allocates its own - bounding peak memory per chunk.
@@ -189,7 +189,7 @@ public final class OmniImageEncoder: @unchecked Sendable {
         for group in Self.backboneGroups(seqs.map(\.length)) {
             if group.count == 1 {
                 let i = group[0], s = seqs[i]
-                let hidden = backbone.forward(inputsEmbeds: s.embeds, length: s.length)
+                let hidden = backbone.forward(inputsEmbeds: s.embeds, length: s.length, pace: yieldPoint)
                 let pool = backbone.poolGraph(hidden, length: s.length)
                 pooledAt[i] = pool
                 if let tagger { tagAt[i] = tagger.scoreGraph(patches: hidden[0, pStart ..< (pStart + s.n)], pooled: pool) }
@@ -205,7 +205,7 @@ public final class OmniImageEncoder: @unchecked Sendable {
             }
             let uniform = lens.allSatisfy { $0 == lmax }
             let hidden = backbone.forward(inputsEmbeds: MLX.concatenated(rows, axis: 0), length: lmax,
-                                          lengths: uniform ? nil : lens)
+                                          lengths: uniform ? nil : lens, pace: yieldPoint)
             let stacked = backbone.poolBatchGraph(hidden, lengths: lens)        // [B, dim] fp32, L2
             for (k, i) in group.enumerated() {
                 let pool = stacked[k]

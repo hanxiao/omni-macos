@@ -61,8 +61,8 @@ public final class OmniAudioTower: @unchecked Sendable {
     /// windows share the single tower pass; it never lets clip i attend to clip j. We then
     /// slice the [sum Ni, 1024] projector output back into per-clip blocks by the same
     /// per-audio post-conv lengths the single-clip path derives.
-    public func forwardPerAudio(inputFeatures: MLXArray, featureLens: [Int]) -> [MLXArray] {
-        let (out, perAudioN) = forwardImpl(inputFeatures: inputFeatures, featureLens: featureLens)
+    public func forwardPerAudio(inputFeatures: MLXArray, featureLens: [Int], yieldPoint: GPUYieldPoint? = nil) -> [MLXArray] {
+        let (out, perAudioN) = forwardImpl(inputFeatures: inputFeatures, featureLens: featureLens, pace: yieldPoint)
         if perAudioN.count == 1 { return [out] }
         var blocks: [MLXArray] = []
         var off = 0
@@ -75,13 +75,13 @@ public final class OmniAudioTower: @unchecked Sendable {
 
     /// inputFeatures [num_mel_bins, total_frames] (mel-major), featureLens per-audio
     /// frame counts -> audio features [N_audio, 1024].
-    public func forward(inputFeatures: MLXArray, featureLens: [Int]) -> MLXArray {
-        return forwardImpl(inputFeatures: inputFeatures, featureLens: featureLens).out
+    public func forward(inputFeatures: MLXArray, featureLens: [Int], yieldPoint: GPUYieldPoint? = nil) -> MLXArray {
+        return forwardImpl(inputFeatures: inputFeatures, featureLens: featureLens, pace: yieldPoint).out
     }
 
     /// Core tower forward. Returns the flat [sum Ni, 1024] projector output and the
     /// per-audio output-row counts (Ni) so callers can split into per-clip blocks.
-    private func forwardImpl(inputFeatures: MLXArray, featureLens: [Int]) -> (out: MLXArray, perAudioN: [Int]) {
+    private func forwardImpl(inputFeatures: MLXArray, featureLens: [Int], pace: GPUYieldPoint?) -> (out: MLXArray, perAudioN: [Int]) {
         let windowSize = nWindow * 2   // 200
 
         // --- Window each audio's frames into chunks of `windowSize` (200), tail kept.
@@ -169,7 +169,9 @@ public final class OmniAudioTower: @unchecked Sendable {
         var hidden = MLX.concatenated(flatParts, axis: 0)   // [sum(afterCNN), d]
 
         // --- 32 windowed-attention encoder layers.
+        var steps = pace.map { LayerPace(kind: "audio", rows: hidden.dim(0), yieldPoint: $0) }
         for i in 0 ..< numLayers {
+            if i > 0 { steps?.layer(hidden) }
             let p = "audio_tower.layers.\(i)."
             hidden = hidden + selfAttn(layerNorm(hidden, p + "self_attn_layer_norm"), p, cuSeqlens)
             hidden = hidden + feedForward(layerNorm(hidden, p + "final_layer_norm"), p)

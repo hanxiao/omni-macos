@@ -42,8 +42,11 @@ final class Qwen3Backbone: @unchecked Sendable {
 
     private struct BlockKey: Hashable { let b: Int; let l: Int; let hasMask: Bool; let causal: Bool }
 
+    private let tokens: TokenTable
+
     init(weights: WeightStore, config: OmniConfig) {
         self.w = weights
+        self.tokens = weights.tokens!   // a backbone without its token table is no model of ours
         self.cfg = config
         self.rope = RoPE(dimensions: config.text.headDim, traditional: false, base: config.text.ropeTheta)
         // bf16 compute by default (faster, half the backbone VRAM); set OMNI_BF16_COMPUTE=0 for the
@@ -61,7 +64,7 @@ final class Qwen3Backbone: @unchecked Sendable {
     /// The embedding of one special token, or nil when the model has no such row: a gather past
     /// the end of the table reads undefined memory instead of failing.
     func embedSpecial(_ id: Int?) -> MLXArray? {
-        guard let id, id >= 0, id < w["language_model.embed_tokens.weight"].dim(0) else { return nil }
+        guard let id, id >= 0, id < tokens.rows else { return nil }
         return embed([id])
     }
 
@@ -82,8 +85,7 @@ final class Qwen3Backbone: @unchecked Sendable {
 
     /// Embed token ids -> [1, L, dim] (computeDType, batch 1).
     func embed(_ ids: [Int]) -> MLXArray {
-        let idArray = MLXArray(ids.map { Int32($0) })
-        let rows = w["language_model.embed_tokens.weight"][idArray]  // [L, dim]
+        let rows = tokens.take(ids.map { Int32($0) }, shape: [ids.count])  // [L, dim]
         return rows.asType(computeDType).reshaped([1, ids.count, cfg.text.hiddenSize])
     }
 
@@ -98,8 +100,7 @@ final class Qwen3Backbone: @unchecked Sendable {
             for id in ids { flat.append(Int32(id)) }
             if ids.count < lmax { flat.append(contentsOf: repeatElement(0, count: lmax - ids.count)) }
         }
-        let idArr = MLXArray(flat, [b, lmax])
-        let rows = w["language_model.embed_tokens.weight"][idArr]   // [B, Lmax, dim]
+        let rows = tokens.take(flat, shape: [b, lmax])   // [B, Lmax, dim]
         return (rows.asType(computeDType), lengths)
     }
 
@@ -140,7 +141,8 @@ final class Qwen3Backbone: @unchecked Sendable {
     /// Run the transformer over precomputed embeddings -> hidden after final norm [B, L, dim].
     /// `lengths` (batched, right-padded) is used to build the bidirectional padding mask for
     /// Nano; pass nil for a single sequence.
-    func forward(inputsEmbeds: MLXArray, length L: Int, lengths: [Int]? = nil) -> MLXArray {
+    /// `pace`: submitted a layer at a time, with a hand-over between two (LayerPace); nil runs whole.
+    func forward(inputsEmbeds: MLXArray, length L: Int, lengths: [Int]? = nil, pace: GPUYieldPoint? = nil) -> MLXArray {
         let mask = attentionMask(inputsEmbeds, lengths: lengths)
         var h = inputsEmbeds.asType(computeDType)
         // Compile policy: B==1 SHORT forwards (interactive queries, <=512 tokens) by default; env can
@@ -156,10 +158,12 @@ final class Qwen3Backbone: @unchecked Sendable {
         if useCompiled {
             h = forwardCompiled(h, mask: mask)
         } else {
+            var steps = pace.map { LayerPace(kind: "text \(cfg.text.hiddenSize)", rows: B * inputsEmbeds.dim(1), yieldPoint: $0) }
             for i in 0 ..< cfg.text.numLayers {
                 let p = "language_model.layers.\(i)."
                 h = h + attention(rmsNorm(h, p + "input_layernorm.weight"), p, mask: mask)
                 h = h + mlp(rmsNorm(h, p + "post_attention_layernorm.weight"), p)
+                if i + 1 < cfg.text.numLayers { steps?.layer(h) }
             }
         }
         return rmsNorm(h, "language_model.norm.weight")
@@ -187,20 +191,22 @@ final class Qwen3Backbone: @unchecked Sendable {
     /// Falls back to the plain route when disabled OR when the compiled whole-block path would be
     /// used (that graph is traced at full width and must not be bypassed silently).
     /// OMNI_TAIL_ROWS=0 disables.
-    func forwardPooled(inputsEmbeds: MLXArray, lengths: [Int]) -> MLXArray {
+    func forwardPooled(inputsEmbeds: MLXArray, lengths: [Int], pace: GPUYieldPoint? = nil) -> MLXArray {
         let B = inputsEmbeds.dim(0)
         let wouldCompile = !compileOff && B == 1 && inputsEmbeds.dim(1) <= 512
         guard Self.tailRowsEnabled, !wouldCompile, cfg.text.numLayers > 1, B == lengths.count else {
-            let hidden = forward(inputsEmbeds: inputsEmbeds, length: 0, lengths: lengths)
+            let hidden = forward(inputsEmbeds: inputsEmbeds, length: 0, lengths: lengths, pace: pace)
             return poolBatchGraph(hidden, lengths: lengths)
         }
         let mask = attentionMask(inputsEmbeds, lengths: lengths)
         var h = inputsEmbeds.asType(computeDType)
         let last = cfg.text.numLayers - 1
+        var steps = pace.map { LayerPace(kind: "text \(cfg.text.hiddenSize)", rows: B * inputsEmbeds.dim(1), yieldPoint: $0) }
         for i in 0 ..< last {
             let p = "language_model.layers.\(i)."
             h = h + attention(rmsNorm(h, p + "input_layernorm.weight"), p, mask: mask)
             h = h + mlp(rmsNorm(h, p + "post_attention_layernorm.weight"), p)
+            steps?.layer(h)
         }
         // Final layer: attention at full width (it is the last op that reads other rows), then narrow.
         let p = "language_model.layers.\(last)."
@@ -364,7 +370,7 @@ final class Qwen3Backbone: @unchecked Sendable {
 
     /// Bucket lengths for the padded B==1 whole-forward graphs.
     private static let queryBuckets = [16, 32, 64, 128, 256, 512]
-    /// One compiled graph per bucket spanning embed-gather -> all layers -> final norm ->
+    /// One compiled graph per bucket spanning the token rows (TokenTable) -> all layers -> final norm ->
     /// last-real-token pool -> L2 normalize. qbench measured the warm single-query embed at a
     /// FLAT 2.5ms regardless of query length, vs 0.55ms/query amortized inside a batch - i.e.
     /// ~2ms of per-call dispatch (graph build + per-block submission). Padding to a handful of
@@ -386,7 +392,7 @@ final class Qwen3Backbone: @unchecked Sendable {
         let f = cachedQueryWhole(L)
         var padded = ids.map(Int32.init)
         padded.append(contentsOf: repeatElement(0, count: L - n))
-        var inputs: [MLXArray] = [MLXArray(padded, [1, L]), MLXArray([Int32(n - 1)], [1, 1, 1])]
+        var inputs: [MLXArray] = [tokens.take(padded, shape: [1, L]), MLXArray([Int32(n - 1)], [1, 1, 1])]
         if !cfg.text.isCausal {
             // Padding-column additive mask, the B==1 row of attentionMask's batched formula
             // (which skips B==1 - unpadded single sequences never needed one). Causal models
@@ -412,7 +418,7 @@ final class Qwen3Backbone: @unchecked Sendable {
         let causal = cfg.text.isCausal
         let f: ([MLXArray]) -> [MLXArray] = compile(shapeless: false) { [unowned self] xs in
             let mask: MLXFast.ScaledDotProductAttentionMaskMode = causal ? .causal : .array(xs[2])
-            var h = w["language_model.embed_tokens.weight"][xs[0]].asType(computeDType)   // [1, L, dim]
+            var h = xs[0].asType(computeDType)   // [1, L, dim]
             for i in 0 ..< cfg.text.numLayers {
                 let p = "language_model.layers.\(i)."
                 h = h + attention(rmsNorm(h, p + "input_layernorm.weight"), p, mask: mask)

@@ -94,7 +94,8 @@ public final class OmniVisionTower: @unchecked Sendable {
     ///
     /// Computed in fp16 and returned evaluated; a pass with anything non-finite in it is computed
     /// again in fp32 (see the note above `dt`).
-    public func forwardPerItem(_ pixelValues: MLXArray, gridTHW: [(Int, Int, Int)]) -> [MLXArray] {
+    public func forwardPerItem(_ pixelValues: MLXArray, gridTHW: [(Int, Int, Int)],
+                               yieldPoint: GPUYieldPoint? = nil) -> [MLXArray] {
         if Self.fp32ForTesting {
             dt = .float32
             defer { dt = .float16 }
@@ -103,7 +104,7 @@ public final class OmniVisionTower: @unchecked Sendable {
             return out
         }
         dt = .float16
-        let out = pass(pixelValues, gridTHW: gridTHW)
+        let out = pass(pixelValues, gridTHW: gridTHW, pace: yieldPoint)
         // NaN and inf survive an fp32 sum, and fp16 values cannot overflow one.
         let probe = MLX.stacked(out.map { $0.asType(.float32).sum() }).sum()
         eval(out + [probe])
@@ -116,7 +117,7 @@ public final class OmniVisionTower: @unchecked Sendable {
         return again
     }
 
-    private func pass(_ pixelValues: MLXArray, gridTHW: [(Int, Int, Int)]) -> [MLXArray] {
+    private func pass(_ pixelValues: MLXArray, gridTHW: [(Int, Int, Int)], pace: GPUYieldPoint? = nil) -> [MLXArray] {
         // --- patch embed: conv3d (full-kernel stride) == linear over the 1536-vector.
         var hidden = patchEmbed(pixelValues)                 // [N, hidden]
 
@@ -140,7 +141,9 @@ public final class OmniVisionTower: @unchecked Sendable {
         // OMNI_VIZ_ABLATE=attn|mlp|blocks: measurement-only ablation to attribute the tower's GPU
         // time (output is garbage; never set outside benchmarking).
         let ablate = ProcessInfo.processInfo.environment["OMNI_VIZ_ABLATE"]
+        var steps = pace.map { LayerPace(kind: "vision \(cfg.vision.hiddenSize)", rows: pixelValues.dim(0), yieldPoint: $0) }
         for i in 0 ..< cfg.vision.depth {
+            if i > 0 { steps?.layer(hidden) }
             let p = "vision_tower.blocks.\(i)."
             if ablate != "blocks" {
                 if ablate != "attn" { hidden = hidden + attention(layerNorm(hidden, p + "norm1"), p, cos, sin, cosHalf, sinHalf, cuSeqlens) }

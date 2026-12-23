@@ -13,7 +13,7 @@ import OmniKit
 func exportMergedRun(_ src: URL, _ out: URL, name: String? = nil) throws -> Int32 {
     if let name, EmbeddingModel(name: name) == nil { print("unknown model name \(name)"); return 2 }
     let cfg = try OmniConfig(modelDir: src)
-    let merged = try WeightStore(modelDir: src, loraScale: cfg.loraScale, keepVision: true, keepAudio: true)
+    let merged = try WeightStore(modelDir: src, loraScale: cfg.loraScale, keepVision: true, keepAudio: true, mapsTokens: false)
     let fm = FileManager.default
     try fm.createDirectory(at: out, withIntermediateDirectories: true)
     let target = out.appendingPathComponent("model.safetensors")
@@ -35,7 +35,7 @@ func exportMergedRun(_ src: URL, _ out: URL, name: String? = nil) throws -> Int3
         try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys]).write(to: url)
         guard EmbeddingModel.read(modelDir: out)?.name == name else { print("config.json does not read back as \(name)"); return 1 }
     }
-    let reloaded = try WeightStore(modelDir: out, loraScale: cfg.loraScale, keepVision: true, keepAudio: true)
+    let reloaded = try WeightStore(modelDir: out, loraScale: cfg.loraScale, keepVision: true, keepAudio: true, mapsTokens: false)
     var bad = 0
     for (k, a) in merged.weights {
         guard let b = reloaded.weights[k] else { print("missing \(k)"); bad += 1; continue }

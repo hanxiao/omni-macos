@@ -177,7 +177,7 @@ public final class OmniTextEncoder: @unchecked Sendable {
     ///
     /// Falls back to a plain per-batch loop when the flag is off.
     public func encodeTokenBatchesPipelined(_ batches: [[[Int]]],
-                                            yieldPoint: (_ drain: () -> Void) -> Void = { _ in }) -> [[[Float]]] {
+                                            yieldPoint: @escaping GPUYieldPoint = { _ in }) -> [[[Float]]] {
         encodeTokenBatchesPipelined(count: batches.count, provider: { batches[$0] }, yieldPoint: yieldPoint)
     }
 
@@ -192,7 +192,7 @@ public final class OmniTextEncoder: @unchecked Sendable {
     /// batch in flight: a caller holding the GPU gate uses it to hand the GPU to a waiting query
     /// with nothing of its own outstanding (OmniEngine.yieldToWaitingQuery). Same graphs either way.
     public func encodeTokenBatchesPipelined(count: Int, provider: (Int) -> [[Int]],
-                                            yieldPoint: (_ drain: () -> Void) -> Void = { _ in }) -> [[[Float]]] {
+                                            yieldPoint: @escaping GPUYieldPoint = { _ in }) -> [[[Float]]] {
         if count == 0 { return [] }
         if !Self.asyncEvalEnabled {
             var total = 0
@@ -219,7 +219,7 @@ public final class OmniTextEncoder: @unchecked Sendable {
             if ids.isEmpty { results[i] = []; continue }
             let (embeds, lengths) = backbone.embedBatch(ids)
             total += lengths.reduce(0, +)
-            let stacked = backbone.forwardPooled(inputsEmbeds: embeds, lengths: lengths)
+            let stacked = backbone.forwardPooled(inputsEmbeds: embeds, lengths: lengths, pace: yieldPoint)
             asyncEval([stacked])   // kick off this batch's GPU forward+pool, don't block
             // While that runs on the GPU, read back the previous batch's (already-launched) result.
             if let prev = pending {

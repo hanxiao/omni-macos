@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Metal
 import ImageIO
 import MLX
 import OmniKit
@@ -174,14 +175,22 @@ enum KernelAB {
                 }
                 Thread.sleep(forTimeInterval: 2)
             }
-            var typed: [Double] = [], served: [Double] = [], ungated: [Double] = []
+            var typed: [Double] = [], served: [Double] = [], ungated: [Double] = [], metal: [Double] = [], own: [Double] = []
             let tiny = MLXRandom.normal([256, 256]); eval(tiny)
+            let raw = RawMetal(), lane = OwnStream()
             for i in 0 ..< samples {
                 // Floor for ANY GPU work that skips the gate (the store's scan does): a tiny op
                 // queued behind whatever command buffers the holder has in flight.
                 if i % 3 == 0 {
                     Thread.sleep(forTimeInterval: Double.random(in: 0.05 ... 0.3))
                     let t0 = Date(); eval(matmul(tiny, tiny)); ungated.append(-t0.timeIntervalSinceNow * 1000)
+                    // The same without MLX: its own command queue, no lock of MLX's. What is left of
+                    // the wait above is the GPU being busy; the rest is waiting to submit.
+                    Thread.sleep(forTimeInterval: Double.random(in: 0.05 ... 0.3))
+                    metal.append(raw?.run() ?? .nan)
+                    // Through MLX on a stream of its own (a command queue of its own), MLX's lock and all.
+                    Thread.sleep(forTimeInterval: Double.random(in: 0.05 ... 0.3))
+                    own.append(lane.run { let t0 = Date(); eval(matmul(tiny, tiny)); return -t0.timeIntervalSinceNow * 1000 })
                 }
                 engine.endInteractive()
                 Thread.sleep(forTimeInterval: Double.random(in: 0.3 ... 0.8))
@@ -202,7 +211,7 @@ enum KernelAB {
             }
             stop.turnOn()
             if mode != "idle" { done.wait() }
-            for (arm, x) in [("typed", typed), ("served", served), ("ungated", ungated)] {
+            for (arm, x) in [("typed", typed), ("served", served), ("ungated", ungated), ("metal", metal), ("own", own)] {
                 let s = x.sorted()
                 func pct(_ p: Double) -> Double { s[min(s.count - 1, Int(Double(s.count) * p))] }
                 print(String(format: "%-6@ %-7@ n=%3d  p50 %7.1f  p90 %7.1f  p99 %7.1f  max %7.1f ms",
@@ -233,6 +242,46 @@ enum KernelAB {
         }
         let s = -t0.timeIntervalSinceNow
         print(String(format: "IMGINDEX %d images in %.2fs => %.1f images/s", n, s, Double(n) / s))
+    }
+
+    /// A thread whose MLX work goes to a stream made for it.
+    final class OwnStream: @unchecked Sendable {
+        private let c = NSCondition(); private var job: (() -> Void)?
+        init() {
+            Thread.detachNewThread { [self] in
+                Stream.withNewDefaultStream(device: .gpu) {
+                    while true {
+                        c.lock(); while job == nil { c.wait() }; let j = job!; job = nil; c.unlock()
+                        j()
+                    }
+                }
+            }
+        }
+        func run<T>(_ body: @escaping () -> T) -> T {
+            let done = DispatchSemaphore(value: 0); nonisolated(unsafe) var out: T?
+            c.lock(); job = { out = body(); done.signal() }; c.signal(); c.unlock()
+            done.wait(); return out!
+        }
+    }
+
+    /// One small compute pass on a command queue of its own.
+    final class RawMetal {
+        let queue: MTLCommandQueue, pipe: MTLComputePipelineState, buf: MTLBuffer
+        init?() {
+            let src = "#include <metal_stdlib>\nusing namespace metal;\nkernel void f(device float* a [[buffer(0)]], uint i [[thread_position_in_grid]]) { float x = a[i]; for (int k = 0; k < 64; k++) x = fma(x, 0.999f, 0.001f); a[i] = x; }"
+            guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue(),
+                  let f = try? d.makeLibrary(source: src, options: nil).makeFunction(name: "f"),
+                  let p = try? d.makeComputePipelineState(function: f), let b = d.makeBuffer(length: 65_536 * 4) else { return nil }
+            queue = q; pipe = p; buf = b
+        }
+        func run() -> Double {
+            let t0 = Date()
+            guard let c = queue.makeCommandBuffer(), let e = c.makeComputeCommandEncoder() else { return .nan }
+            e.setComputePipelineState(pipe); e.setBuffer(buf, offset: 0, index: 0)
+            e.dispatchThreads(MTLSize(width: 65_536, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
+            e.endEncoding(); c.commit(); c.waitUntilCompleted()
+            return -t0.timeIntervalSinceNow * 1000
+        }
     }
 
     final class Counter: @unchecked Sendable {

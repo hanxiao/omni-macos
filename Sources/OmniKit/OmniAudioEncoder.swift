@@ -21,9 +21,9 @@ public final class OmniAudioEncoder: @unchecked Sendable {
 
     /// Embed an audio file (decode + mel + tower). `prefixIds` is the tokenized
     /// retrieval prefix ("Query: " / "Document: "), prepended per the official card.
-    public func encode(_ url: URL, prefixIds: [Int] = [], suffixIds: [Int] = []) -> [Float]? {
+    public func encode(_ url: URL, prefixIds: [Int] = [], suffixIds: [Int] = [], yieldPoint: GPUYieldPoint? = nil) -> [Float]? {
         guard let (feats, lens) = OmniAudioPreprocess.features(url: url) else { return nil }
-        return encode(inputFeatures: feats, featureLens: lens, prefixIds: prefixIds, suffixIds: suffixIds)
+        return encode(inputFeatures: feats, featureLens: lens, prefixIds: prefixIds, suffixIds: suffixIds, yieldPoint: yieldPoint)
     }
 
     /// The positions the Neural Engine's tower adds per chunk (OmniAudioTower.anePositions).
@@ -31,15 +31,15 @@ public final class OmniAudioEncoder: @unchecked Sendable {
 
     /// Embed from a precomputed mel buffer (mel-major [numMelBins*frames]). Lets the
     /// CPU-heavy mel run in the indexer's concurrent decode stage.
-    public func encode(mel: [Float], frames: Int, prefixIds: [Int] = [], suffixIds: [Int] = []) -> [Float] {
+    public func encode(mel: [Float], frames: Int, prefixIds: [Int] = [], suffixIds: [Int] = [], yieldPoint: GPUYieldPoint? = nil) -> [Float] {
         let feats = MLXArray(mel).reshaped([cfg.audio.numMelBins, frames])
-        return encode(inputFeatures: feats, featureLens: [frames], prefixIds: prefixIds, suffixIds: suffixIds)
+        return encode(inputFeatures: feats, featureLens: [frames], prefixIds: prefixIds, suffixIds: suffixIds, yieldPoint: yieldPoint)
     }
 
     /// Embed from already-computed mel input_features (used by the parity test).
     /// Sequence: [prefix] + [audio_start] + features + [audio_end] + [suffix], last-token pooled.
-    public func encode(inputFeatures: MLXArray, featureLens: [Int], prefixIds: [Int] = [], suffixIds: [Int] = []) -> [Float] {
-        let features = tower.forward(inputFeatures: inputFeatures, featureLens: featureLens)  // [N_audio, dim]
+    public func encode(inputFeatures: MLXArray, featureLens: [Int], prefixIds: [Int] = [], suffixIds: [Int] = [], yieldPoint: GPUYieldPoint? = nil) -> [Float] {
+        let features = tower.forward(inputFeatures: inputFeatures, featureLens: featureLens, yieldPoint: yieldPoint)  // [N_audio, dim]
         let n = features.dim(0)
         let dim = cfg.text.hiddenSize
 
@@ -57,7 +57,7 @@ public final class OmniAudioEncoder: @unchecked Sendable {
 
         let length = prefixIds.count + n + (startEmb == nil ? 0 : 1) + (endEmb == nil ? 0 : 1) + suffixIds.count
         lastSequenceLength = length
-        let hidden = backbone.forward(inputsEmbeds: inputsEmbeds, length: length)
+        let hidden = backbone.forward(inputsEmbeds: inputsEmbeds, length: length, pace: yieldPoint)
         return backbone.pool(hidden, length: length)
     }
 
@@ -71,11 +71,11 @@ public final class OmniAudioEncoder: @unchecked Sendable {
     /// VRAM is BOUNDED by the caller (cap N by a frame budget); the tower allocates
     /// attention per 200-frame chunk (never an O(Ltotal^2) packed matrix), and the
     /// backbone forward is O(B * Lmax^2) where B and Lmax are budget-capped.
-    public func encodeBatch(mels: [[Float]], frames: [Int], prefixIds: [Int] = [], suffixIds: [Int] = []) -> [[Float]] {
+    public func encodeBatch(mels: [[Float]], frames: [Int], prefixIds: [Int] = [], suffixIds: [Int] = [], yieldPoint: GPUYieldPoint? = nil) -> [[Float]] {
         precondition(mels.count == frames.count, "mels/frames count mismatch")
         if mels.isEmpty { return [] }
         if mels.count == 1 {
-            return [encode(mel: mels[0], frames: frames[0], prefixIds: prefixIds, suffixIds: suffixIds)]
+            return [encode(mel: mels[0], frames: frames[0], prefixIds: prefixIds, suffixIds: suffixIds, yieldPoint: yieldPoint)]
         }
 
         // Concatenate all clips' mel frames into one [numMelBins, sum(frames)] tensor.
@@ -97,7 +97,7 @@ public final class OmniAudioEncoder: @unchecked Sendable {
         let inputFeatures = MLXArray(packed).reshaped([melBins, totalFrames])
 
         // One tower pass -> per-clip feature blocks [Ni_audio, dim].
-        let blocks = tower.forwardPerAudio(inputFeatures: inputFeatures, featureLens: frames)
+        let blocks = tower.forwardPerAudio(inputFeatures: inputFeatures, featureLens: frames, yieldPoint: yieldPoint)
         let dim = cfg.text.hiddenSize
 
         // Build one backbone sequence per clip: [prefix] + [audio_start] + feats_i + [audio_end] + [suffix].
@@ -137,7 +137,7 @@ public final class OmniAudioEncoder: @unchecked Sendable {
         // more than text chunks do (a 30s clip beside a 3s one), so the padded rows this skips are
         // a larger share here than there. No tagger reads these hidden states (unlike the image
         // path), so there is nothing else keeping the discarded rows alive.
-        let stacked = backbone.forwardPooled(inputsEmbeds: batched, lengths: lengths)
+        let stacked = backbone.forwardPooled(inputsEmbeds: batched, lengths: lengths, pace: yieldPoint)
         return backbone.poolBatchReadout(stacked, count: lengths.count)
     }
 }

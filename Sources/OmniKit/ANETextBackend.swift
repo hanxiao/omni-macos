@@ -56,8 +56,7 @@ public final class ANETextBackend: @unchecked Sendable {
     private let causal: Bool
     private var causalMasks: [Int: MLMultiArray] = [:]
     private let theta: Double
-    private let table: MLXArray            // kept alive: `rows` points into its memory
-    private let rows: MLXArray.MLXArrayData
+    private let tokens: TokenTable
     private let lock = NSLock()            // one prediction at a time, and the cached inputs with it
     private var tables: [Int: (cos: MLMultiArray, sin: MLMultiArray)] = [:]
     private static let one = Half.bits(1), masked = Half.bits(-30000)
@@ -67,7 +66,7 @@ public final class ANETextBackend: @unchecked Sendable {
     /// the layer program for `program`'s longer lengths (Resources/ANE/<prefix>_textblocks).
     public init(compiled: URL, config: OmniConfig, weights: WeightStore, lengths: [Int],
                 blocks: URL? = nil, program: String = "", blockLengths: [Int] = ANETextBackend.defaultBlockLengths) throws {
-        guard let t = weights.weights["language_model.embed_tokens.weight"] else {
+        guard let tokens = weights.tokens else {
             throw OmniError.store("no embedding table")
         }
         // Queries are short: their lengths stay loaded (ANEBlocks.Functions.pinned).
@@ -79,9 +78,7 @@ public final class ANETextBackend: @unchecked Sendable {
         causal = config.text.isCausal
         theta = Double(config.text.ropeTheta)
         eps = config.text.rmsNormEps
-        eval(t)
-        table = t
-        rows = t.asData(access: .noCopyIfContiguous)
+        self.tokens = tokens
         if let blocks, let m = Self.mapLayers(compiled.appendingPathComponent("weights/weight.bin"), program: program, config: config) {
             self.blocks = ANEBlocks.Functions(blocks)
             self.blockLengths = blockLengths.sorted()
@@ -451,9 +448,8 @@ public final class ANETextBackend: @unchecked Sendable {
     /// exactly for every value in fp16's range, which is all of an embedding table.
     private func fillTokens(_ x: MLMultiArray, _ ids: [Int], _ L: Int) {
         let C = hidden, cs = x.strides[1].intValue, ls = x.strides[3].intValue
-        let dtype = rows.dType
         var row = [Float](repeating: 0, count: C)
-        rows.data.withUnsafeBytes { b in
+        tokens.withRows { b, dtype in
             x.withUnsafeMutableBytes { raw_p, _ in let p = raw_p.bindMemory(to: UInt16.self);
                 for l in 0 ..< L {
                     guard l < ids.count else { for c in 0 ..< C { p[c * cs + l * ls] = 0 }; continue }

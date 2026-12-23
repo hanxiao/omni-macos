@@ -76,6 +76,34 @@ final class QueryHandOverTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(interrupted), reference, "a hand-over changed the images' vectors")
     }
 
+    /// INSIDE ONE FORWARD, where there is no batch or chunk to wait for the end of (LayerPace): a text
+    /// batch wide enough to take most of a second, and a batch of recordings, which had no place to give
+    /// way at all. The same bits as uninterrupted.
+    func testAQueryGetsInBetweenTheLayersOfOneForward() async throws {
+        let engine = try await nanoEngine()
+        let words = "harbor invoice lantern meeting budget orchard violin glacier tenant pipeline".split(separator: " ")
+        let batch = (0 ..< 160).map { i in (0 ..< 330).map { k in String(words[(i * 3 + k * 7) % words.count]) }.joined(separator: " ") }
+        _ = engine.embedTextBatches([batch], as: .passage)   // the rate is learned, the kernels are compiled
+        engine.endInteractive()
+        nonisolated(unsafe) let e = engine
+        let alone = engine.embedTextBatches([batch], as: .passage)
+        let (text, first, given) = interrupt({ e.embedTextBatches([batch], as: .passage) }) { _ = engine.embedQuery("inside one forward, text") }
+        XCTAssertGreaterThan(given, 0, "no hand-over happened, so nothing was tested")
+        XCTAssertTrue(first, "the query waited for the whole forward")
+        XCTAssertEqual(text, alone)
+
+        guard engine.supportsAudio else { throw XCTSkip("no audio tower") }
+        let frames = 3_000, bins = 128
+        let mels = (0 ..< 24).map { c in (0 ..< frames * bins).map { Float(sin(Double($0 &* (c + 3)) * 0.001)) } }
+        engine.endInteractive()
+        let quiet = try XCTUnwrap(engine.embedAudioMelBatch(mels, frames: mels.map { _ in frames }))
+        engine.endInteractive()
+        let (sound, soundFirst, soundGiven) = interrupt({ e.embedAudioMelBatch(mels, frames: mels.map { _ in frames }) }) { _ = engine.embedQuery("inside one forward, sound") }
+        XCTAssertGreaterThan(soundGiven, 0, "no hand-over happened in the recordings")
+        XCTAssertTrue(soundFirst, "the query waited for the whole batch of recordings")
+        XCTAssertEqual(sound, quiet)
+    }
+
     /// The engine's query-vector cache (OmniEngine.cachedQueryVector): a repeat is the same vector
     /// without a forward, the LRU keeps a re-used query past 256 others, and a vector computed
     /// before an encoder swap is refused.

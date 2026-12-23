@@ -734,7 +734,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             if !newKeepAudio {
                 for k in Array(w.keys) where k.hasPrefix("audio_tower.") || k.hasPrefix("audio_projector.") { w.removeValue(forKey: k) }
             }
-            let filtered = WeightStore(rawWeights: w)
+            let filtered = WeightStore(rawWeights: w, tokens: weightStore.tokens)
             aneLock.withLock {
                 if !newKeepVision { _aneVision = nil }
                 if !newKeepAudio { _aneAudio = nil }
@@ -831,23 +831,40 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     /// query runs exactly as it would between two holds. One lock read when nobody waits.
     /// Hand-overs so far, under `cond` (QueryHandOverTests: the positive control that one happened).
     nonisolated(unsafe) static var handOvers = 0
+    /// When the holder last had the GPU back, under `cond`, and the least it runs before the next one.
+    nonisolated(unsafe) private static var lastHandOver: UInt64?
+    private static let ownStretch: UInt64 = 8_000_000
 
+    ///
+    /// Asked between layers now (LayerPace), so two more rules:
+    /// - A STORE'S SCAN IS WAITED FOR TOO. It takes no gate, and raises GPUInteractive as a query does;
+    ///   submitting on through it, the scan got its turn at MLX's lock when it could.
+    /// - INDEXING KEEPS A SHARE. Agents searching without a pause have someone waiting at every layer: it
+    ///   hands over at most once per 8 ms of its own work, about what a query takes.
     private func yieldToWaitingQuery(_ drain: () -> Void) {
         Self.cond.lock()
         let waiting = Self.highWaiting > 0
+        let due = Self.lastHandOver.map { DispatchTime.now().uptimeNanoseconds &- $0 >= Self.ownStretch } ?? true
         Self.cond.unlock()
-        guard waiting else { return }
+        guard due, waiting || GPUInteractive.isBusy else { return }
         drain()
         let t0 = Date()
+        // THE GATE GOES EITHER WAY. Kept through a scan's wait, it shut out the next search's query, whose
+        // own raised count then kept this waiting to its limit, with the GPU idle.
         Self.cond.lock()
         Self.handOvers += 1
         Self.busy = false
         Self.holderThread = nil
         if let o = Self.holderBoost { pthread_override_qos_class_end_np(o); Self.holderBoost = nil }
         Self.cond.broadcast()
+        Self.cond.unlock()
+        // A scan takes no gate, so it is waited for here, no longer than one takes on a large index.
+        if !waiting { GPUInteractive.yieldWhileBusy(timeout: 0.02) }
+        Self.cond.lock()
         while Self.busy || Self.highWaiting > 0 { Self.cond.wait() }
         Self.busy = true
         Self.holderThread = pthread_self()
+        Self.lastHandOver = DispatchTime.now().uptimeNanoseconds
         Self.cond.unlock()
         // The enclosing run() books the whole hold as GPU time; the handed-over stretch was not ours.
         trimLock.withLock { gpuBusyAccum -= -t0.timeIntervalSinceNow }
@@ -1239,7 +1256,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
                 for k in Array(w.keys) where k.hasPrefix("audio_tower.") || k.hasPrefix("audio_projector.") { w.removeValue(forKey: k) }
                 audioEncoder = nil
             }
-            weightStore = WeightStore(rawWeights: w)
+            weightStore = WeightStore(rawWeights: w, tokens: weightStore.tokens)
             // The text backbone holds the store it was built from, every tensor in it: built
             // again from the one without the towers, or they stay resident (as in setTowers).
             // The same text tensors, so the same vectors: the ones kept (queries, the stamp's
@@ -1511,12 +1528,12 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     /// already in its shrink-and-gate-per-batch mode by the time the search's embed takes the gate,
     /// so the search preempts after one short forward instead of waiting behind a full in-flight
     /// indexing flush. Cheap (one lock + Date); safe to call on every keystroke.
-    public func noteInteractive() { markQuery() }
+    public func noteInteractive() { markQuery(); GPUInteractive.expect() }
     /// End the activity window now, as if the user had stopped typing a window ago. The benchmark
     /// ends a phase of simulated typing with this, so the phase after it does not start with the
     /// indexer in its typing mode (an indexing phase that followed one read 27% slower than one
     /// that did not, bench-v10).
-    public func endInteractive() { queryStampLock.withLock { _lastQueryAt = .distantPast } }
+    public func endInteractive() { queryStampLock.withLock { _lastQueryAt = .distantPast }; GPUInteractive.forget() }
     private static let queryActiveWindow: TimeInterval =
         (ProcessInfo.processInfo.environment["OMNI_QUERY_ACTIVE_WINDOW"].flatMap { Double($0) }) ?? 2.0
     /// True if an interactive query ran within the active window (default 2s). Off by env
@@ -1575,6 +1592,26 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         }
         return run(highPriority: waiting) { textEncoder.encodeBatch(texts, as: .passage) }
     }
+
+    /// Many texts nobody is waiting on one by one (a client's /v1/embeddings call), the way the
+    /// indexer embeds: by length, a few wide, a query let in between two batches. In the caller's
+    /// order; `isCancelled`, asked every 96 texts, leaves the rest empty.
+    public func embedBulk(_ texts: [String], isCancelled: () -> Bool = { false }) -> [[Float]] {
+        let order = texts.indices.sorted { texts[$0].utf8.count < texts[$1].utf8.count }
+        var out = [[Float]](repeating: [], count: texts.count)
+        for from in stride(from: 0, to: order.count, by: Self.bulkWidth * 12) {
+            if isCancelled() { break }
+            let window = order[from ..< Swift.min(from + Self.bulkWidth * 12, order.count)]
+            let batches = stride(from: window.startIndex, to: window.endIndex, by: Self.bulkWidth).map {
+                Array(window[$0 ..< Swift.min($0 + Self.bulkWidth, window.endIndex)])
+            }
+            for (ids, vecs) in zip(batches, embedTextBatches(batches.map { $0.map { texts[$0] } }, as: .passage)) {
+                for (i, v) in zip(ids, vecs) { out[i] = v }
+            }
+        }
+        return out
+    }
+    static let bulkWidth = 8   // Indexer.textBatchSize
 
     /// Embed several pre-bucketed batches as ONE serialized embed, double-buffering each batch's
     /// GPU forward over the prior batch's host readout (on by default; OMNI_ASYNC_EVAL=0 makes it a
@@ -1996,13 +2033,13 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     public func embedAudio(_ url: URL) -> [Float]? {
         if let (mel, frames) = OmniAudioPreprocess.melFeatures(url: url), let v = aneAudioVector(mel: mel, frames: frames, prefix: docPrefix) { return v }
         guard let enc = audioEncoder else { return nil }
-        return run(highPriority: false) { let v = enc.encode(url, prefixIds: docPrefix, suffixIds: mediaSuffix); addTokens(enc.lastSequenceLength); return v }
+        return run(highPriority: false) { let v = enc.encode(url, prefixIds: docPrefix, suffixIds: mediaSuffix, yieldPoint: yieldToWaitingQuery); addTokens(enc.lastSequenceLength); return v }
     }
 
     public func embedAudioMel(_ mel: [Float], frames: Int) -> [Float]? {
         if let v = aneAudioVector(mel: mel, frames: frames, prefix: docPrefix) { return v }
         guard let enc = audioEncoder else { return nil }
-        return run(highPriority: false) { let v = enc.encode(mel: mel, frames: frames, prefixIds: docPrefix, suffixIds: mediaSuffix); addTokens(enc.lastSequenceLength); return v }
+        return run(highPriority: false) { let v = enc.encode(mel: mel, frames: frames, prefixIds: docPrefix, suffixIds: mediaSuffix, yieldPoint: yieldToWaitingQuery); addTokens(enc.lastSequenceLength); return v }
     }
 
     /// Batch-N audio: embed several precomputed mels in one tower + one backbone forward.
@@ -2029,7 +2066,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             var out: [[Float]] = []; out.reserveCapacity(mels.count)
             for (mel, fr) in zip(mels, frames) {
                 let v = run(highPriority: false) { () -> [Float] in
-                    let vv = enc.encode(mel: mel, frames: fr, prefixIds: docPrefix, suffixIds: mediaSuffix)
+                    let vv = enc.encode(mel: mel, frames: fr, prefixIds: docPrefix, suffixIds: mediaSuffix, yieldPoint: yieldToWaitingQuery)
                     addTokens(enc.lastSequenceLength)
                     return vv
                 }
@@ -2038,7 +2075,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             return out
         }
         return run(highPriority: false) {
-            let v = enc.encodeBatch(mels: mels, frames: frames, prefixIds: docPrefix, suffixIds: mediaSuffix)
+            let v = enc.encodeBatch(mels: mels, frames: frames, prefixIds: docPrefix, suffixIds: mediaSuffix, yieldPoint: yieldToWaitingQuery)
             addTokens(enc.lastSequenceLength)
             return v
         }

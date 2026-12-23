@@ -23,6 +23,19 @@ public enum GPUInteractive {
     /// cannot be consulted from the decode loop without an await, and `Mutex` would still need the
     /// condition for the wait.
     private nonisolated(unsafe) static var inFlight = 0
+    /// When a request was last seen or announced (`expect`), under `cond`.
+    private nonisolated(unsafe) static var lastSeen: UInt64 = 0
+
+    /// Somebody is searching or did within the last two seconds, the window the indexer's own batches
+    /// go by (OmniEngine.interactiveQueryActive): how finely indexing cuts its GPU work (LayerPace).
+    public static var recent: Bool {
+        cond.lock(); defer { cond.unlock() }
+        return inFlight > 0 || (lastSeen > 0 && DispatchTime.now().uptimeNanoseconds &- lastSeen < 2_000_000_000)
+    }
+
+    /// A request is on its way: a key was pressed in the search box.
+    public static func forget() { cond.lock(); lastSeen = 0; cond.unlock() }   // OmniEngine.endInteractive
+    public static func expect() { cond.lock(); lastSeen = DispatchTime.now().uptimeNanoseconds; cond.unlock() }
 
     /// What this lane is carrying, for the saturation tests. `peakDepth` is the number that matters
     /// here: interactive requests are supposed to be brief and few at once, and a peak that climbs
@@ -32,7 +45,7 @@ public enum GPUInteractive {
 
     public static func enter() {
         busline.enter()
-        cond.lock(); inFlight += 1; cond.unlock()
+        cond.lock(); inFlight += 1; lastSeen = DispatchTime.now().uptimeNanoseconds; cond.unlock()
     }
 
     public static func leave() {

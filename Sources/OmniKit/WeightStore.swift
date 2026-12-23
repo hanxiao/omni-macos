@@ -12,6 +12,8 @@ import MLX
 ///     dtype (either tower dropped when `keepVision` / `keepAudio` is false)
 public struct WeightStore {
     public private(set) var weights: [String: MLXArray]
+    /// The token table, which is not among `weights` when it is read out of the file (TokenTable).
+    public let tokens: TokenTable?
 
     public subscript(_ key: String) -> MLXArray { weights[key]! }
     public func has(_ key: String) -> Bool { weights[key] != nil }
@@ -21,14 +23,16 @@ public struct WeightStore {
     ///   - loraScale: alpha / r (retrieval = 1.0)
     ///   - keepVision: also keep vision_tower.* / merger.* (image path)
     ///   - keepAudio: also keep audio_tower.* / audio_projector.* (audio path)
-    public init(modelDir: URL, loraScale: Float = 1.0, keepVision: Bool = true, keepAudio: Bool = true) throws {
+    ///   - mapsTokens: false keeps the token table among `weights`, for a tool that wants every tensor
+    public init(modelDir: URL, loraScale: Float = 1.0, keepVision: Bool = true, keepAudio: Bool = true, mapsTokens: Bool = true) throws {
         // The release weights (ModelDownloader) are this same merge, written once; their metadata
         // says so, and an adapter left beside them from an older download must not merge twice.
         // Bound once, not kept as a second dictionary: a converted tensor's source must be free to
         // go when its replacement is evaluated, or every converted tower sits in memory twice at load.
         var w: [String: MLXArray]
         let meta: [String: String]
-        (w, meta) = try loadArraysAndMetadata(url: modelDir.appendingPathComponent("model.safetensors"))
+        let file = modelDir.appendingPathComponent("model.safetensors")
+        (w, meta) = try loadArraysAndMetadata(url: file)
         let alreadyMerged = meta["omni"] == "retrieval-lora-merged"
 
         // Drop modalities we do not run.
@@ -118,12 +122,17 @@ public struct WeightStore {
         // loads with lazy=False; mlx-swift-lm ends loadWeights with eval(model)). This is NOT a fix
         // for the cold-launch media NaN (see OmniEngine.loadValidated): reading every tensor off
         // disk before any GPU work exists was measured and still produced a broken process.
+        // The token table stays in the file where it can: tensors are read as they are evaluated, so
+        // one taken out before that is never read.
+        let mapped = mapsTokens && alreadyMerged && backboneDType == .bfloat16 ? TokenTable(file: file) : nil
+        if mapped != nil { w.removeValue(forKey: TokenTable.key) }
         eval(Array(w.values))
         self.weights = w
+        self.tokens = mapped ?? w[TokenTable.key].map { TokenTable($0) }
     }
 
     /// Build from an already-merged, already-evaluated weight dictionary: no disk read, no LoRA
     /// merge, no eval. Used by OmniEngine.setTowers to drop a tower in-place by filtering the live
     /// dict (the surviving arrays are the exact same evaluated MLXArray instances). (F11)
-    public init(rawWeights: [String: MLXArray]) { self.weights = rawWeights }
+    public init(rawWeights: [String: MLXArray], tokens: TokenTable? = nil) { self.weights = rawWeights; self.tokens = tokens }
 }
