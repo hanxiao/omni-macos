@@ -1322,7 +1322,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             if text != nil { fellBack("image: a sequence of \(seq.length), not taken by the text programs; backbone on the GPU") }
             let enc = textEncoder
             return run(highPriority: false) {
-                let r = enc.encodeMedia(.vision, tokens: tokens, count: count, prefixIds: prefix, suffixIds: mediaSuffix, tagger: tagger)
+                let r = enc.encodeMedia(.vision, tokens: tokens, count: count, prefixIds: prefix, suffixIds: mediaSuffix, tagger: tagger, yieldPoint: yieldToWaitingQuery)
                 addTokens(enc.lastSequenceLength)
                 return r.vec.isEmpty ? nil : (r.vec, r.tagScores)
             }
@@ -1353,7 +1353,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             if text != nil { fellBack("audio: a sequence of \(seq.length), not taken by the text programs; backbone on the GPU") }
             let enc = textEncoder
             return run(highPriority: false) {
-                let v = enc.encodeMedia(.audio, tokens: r.tokens, count: r.count, prefixIds: prefix, suffixIds: mediaSuffix, tagger: nil).vec
+                let v = enc.encodeMedia(.audio, tokens: r.tokens, count: r.count, prefixIds: prefix, suffixIds: mediaSuffix, tagger: nil, yieldPoint: yieldToWaitingQuery).vec
                 addTokens(enc.lastSequenceLength)
                 return v.isEmpty ? nil : v
             }
@@ -1781,7 +1781,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     public func embedImage(_ image: CGImage) -> [Float]? {
         if let r = aneImage(OmniVisionPreprocess.preprocessRaw(image), prefix: docPrefix, tagger: nil) { return r.vec }
         guard let enc = imageEncoder else { return nil }
-        return run(highPriority: false) { let v = enc.encode(image, prefixIds: docPrefix, suffixIds: mediaSuffix); addTokens(enc.lastSequenceLength); return v }
+        return run(highPriority: false) { let v = enc.encode(image, prefixIds: docPrefix, suffixIds: mediaSuffix, yieldPoint: yieldToWaitingQuery); addTokens(enc.lastSequenceLength); return v }
     }
 
     /// The optional image tagger (open-vocabulary tags from the same forward pass). Set once by
@@ -1813,7 +1813,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         guard let enc = imageEncoder else { return true }
         let scores = run(highPriority: false) { () -> [[Float]]? in
             let inputs: [OmniImageEncoder.Preprocessed] = raws.map { (pixelValues: $0.tensor(), gridTHW: $0.gridTHW) }
-            let r = enc.encode(images: inputs, prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger)
+            let r = enc.encode(images: inputs, prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger, yieldPoint: yieldToWaitingQuery)
             addTokens(enc.lastSequenceLength)
             return r.tagScores
         }
@@ -1887,7 +1887,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         for raw in raws {
             let scores = run(highPriority: false) { () -> [[Float]]? in
                 let r = enc.encode(images: [(pixelValues: raw.tensor(), gridTHW: raw.gridTHW)],
-                                   prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger)
+                                   prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger, yieldPoint: yieldToWaitingQuery)
                 addTokens(enc.lastSequenceLength)
                 return r.tagScores
             }
@@ -1928,7 +1928,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         for raw in raws {
             let r = run(highPriority: false) { () -> ([[Float]], [[Float]]?) in
                 let r = enc.encode(images: [(pixelValues: raw.tensor(), gridTHW: raw.gridTHW)],
-                                   prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger)
+                                   prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger, yieldPoint: yieldToWaitingQuery)
                 addTokens(enc.lastSequenceLength)
                 return r
             }
@@ -1978,7 +1978,8 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             var out: [[Float]] = []; out.reserveCapacity(raws.count)
             for r in raws {
                 let v = run(highPriority: false) { () -> [[Float]] in
-                    let vv = enc.encode(images: [(pixelValues: r.tensor(), gridTHW: r.gridTHW)], prefixIds: docPrefix, suffixIds: mediaSuffix)
+                    let vv = enc.encode(images: [(pixelValues: r.tensor(), gridTHW: r.gridTHW)], prefixIds: docPrefix, suffixIds: mediaSuffix,
+                                        tagger: nil, yieldPoint: yieldToWaitingQuery).vecs
                     addTokens(enc.lastSequenceLength)
                     return vv
                 }
@@ -2010,7 +2011,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         guard let enc = imageEncoder else { return nil }
         let r = run(highPriority: false) { () -> (vec: [Float], tagScores: [Float]?) in
             let r = enc.encode(pixelValues: raw.tensor(), gridTHW: raw.gridTHW,
-                               prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger)
+                               prefixIds: docPrefix, suffixIds: mediaSuffix, tagger: tagger, yieldPoint: yieldToWaitingQuery)
             addTokens(enc.lastSequenceLength)
             return r
         }
@@ -2024,7 +2025,8 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         if let a = aneImage(raw, prefix: docPrefix, tagger: nil) { return a.vec }
         guard let enc = imageEncoder else { return nil }
         return run(highPriority: false) {
-            let v = enc.encode(pixelValues: raw.tensor(), gridTHW: raw.gridTHW, prefixIds: docPrefix, suffixIds: mediaSuffix)
+            let v = enc.encode(pixelValues: raw.tensor(), gridTHW: raw.gridTHW, prefixIds: docPrefix, suffixIds: mediaSuffix,
+                               tagger: nil, yieldPoint: yieldToWaitingQuery).vec
             addTokens(enc.lastSequenceLength)
             return v
         }

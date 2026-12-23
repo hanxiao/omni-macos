@@ -5231,6 +5231,21 @@ nothing. Audio had no hand-over at all (a 16-clip batch: 0.97 s). `querylat`, p5
   decimals (Nano 0.913, Small 0.952). QueryHandOverTests, with a query inside one text batch and one batch of
   recordings.
 
+EVERY INDEXING PASS HAS A PLACE TO GIVE WAY (2026-12-23, 0.23.1). 0.23.0 left out the paths that take one item at
+a time: a video segment (the longest forward there is: 32 frames, 1.25 s on Small), one picture a hold while
+somebody types, tags made again and their crops, the tag prior's seed, and the GPU's fallback in Neural Engine
+mode. Found reading the code for the paper. `querylat`'s new `video` arm (32 frames of 1280 x 720, v5.1, 0.23.0 ->
+now, p50 / p90 / max ms):
+
+    Nano    typed 202 / 366 / 384 -> 27 / 43 / 57       served 156 / 374 / 381 -> 43 / 52 / 57
+    Small   typed 563 / 747 / 855 -> 59 / 85 / 88       served 747 / 941 / 1,201 -> 65 / 83 / 86
+
+  A segment alone takes as long as it did (Nano 395.5 -> 396.2 ms, Small 1,250 -> 1,255), pictures and text beside a
+  search are where they were, and `mediaparity` prints the same digits. In the app (48 clips, Small, a REST search
+  every 0.7 s, builds in turn twice): p50 173 and 111 -> 20 and 20 ms, worst 621 and 148 -> 37 and 31, the pass
+  15.1 and 13.6 s -> 14.7 and 14.4. QueryHandOverTests: the same bits with a
+  query let in, and each half fails with its hand-over taken out.
+
 THE TOKEN TABLE STAYS IN ITS FILE (`TokenTable`; the idea is mlx-swift-lm #708's): 197 MB of Nano and 311 of
 Small sat in GPU memory for a few hundred rows a batch. Mapped, MLX's peak on Small is 3,821 -> 3,524 MB, speed and
 vectors the same. Only from an internal volume: a mapped page of a drive that was pulled out ends the

@@ -162,13 +162,34 @@ enum KernelAB {
         }
         let queries = ["receipts from the dentist", "photo of a red car", "tax form 2025", "Rechnung Stromanbieter",
                        "meeting notes about hiring", "beach sunset", "contract renewal clause", "how to reset the router"]
-        for mode in ["idle", "text", "image"] {
+        // One video segment as the indexer samples it: 32 frames of one size (QUERYLAT_ONLY=<mode> for one arm).
+        let frames: [CGImage] = (0 ..< 32).compactMap { k in
+            guard !files.isEmpty, let src = CGImageSourceCreateWithURL(files[k % min(files.count, 32)] as CFURL, nil),
+                  let im = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  let c = CGContext(data: nil, width: 1280, height: 720, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            c.draw(im, in: CGRect(x: 0, y: 0, width: 1280, height: 720))
+            return c.makeImage()
+        }
+        let only = ProcessInfo.processInfo.environment["QUERYLAT_ONLY"]
+        if only == nil || only == "video", !frames.isEmpty {
+            for _ in 0 ..< 3 { _ = engine.embedVideoFrames(frames) }
+            engine.endInteractive()
+            let n = 12, t0 = Date()
+            for _ in 0 ..< n { _ = engine.embedVideoFrames(frames) }
+            print(String(format: "video segments alone: %.1f ms each", -t0.timeIntervalSinceNow * 1000 / Double(n)))
+        }
+        for mode in ["idle", "text", "image", "video"] where only == nil || only == mode {
             let stop = Flag(), done = DispatchSemaphore(value: 0)
             let holds = Counter()
             if mode != "idle" {
                 Thread.detachNewThread {
                     while !stop.isOn {
-                        if mode == "text" { _ = engine.embedTextBatches(batches, as: .passage) } else { _ = engine.embedImages(raws) }
+                        switch mode {
+                        case "text": _ = engine.embedTextBatches(batches, as: .passage)
+                        case "video": _ = engine.embedVideoFrames(frames)
+                        default: _ = engine.embedImages(raws)
+                        }
                         holds.add()
                     }
                     done.signal()

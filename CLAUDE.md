@@ -114,7 +114,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,281 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,282 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -193,7 +193,7 @@ codebase were already measured there, and many were rejected.
 - Query wait under indexing (index.md, "A search between two layers"): `omni-verify querylat <model>
   <imageDir> [samples]` - typed and served queries during text and image holds, and one MLX operation against the same
   through Metal (`ungated`, `metal`: the difference is MLX's lock). Current, v5.1 Small: typed 15/17 ms (text),
-  14/55 (images); a first served one 44/53 and 43/59.
+  14/55 (images), 59/85 (a video segment); a first served one 44/53, 43/59 and 65/83. `QUERYLAT_ONLY=video` runs one arm.
 - The Neural Engine (index.md, "The Neural Engine in the app", "... all or nothing"): `Tools/ane/
   build_nano_text.py` / `build_small_text.py` + `extract_recipe.py` (text, baked: regenerate for any new
   checkpoint, ANEProgramTests fails otherwise); `build_vision.py` / `build_audio.py --config <config>`

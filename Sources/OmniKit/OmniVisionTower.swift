@@ -74,8 +74,8 @@ public final class OmniVisionTower: @unchecked Sendable {
     /// Single-image / single-clip entry point (kept for the parity test + the merged-output
     /// callers). Internally this is the batch-N path with one item; N=1 is bit-identical to the
     /// pre-batch implementation (cu_seqlens=[0, h*w], one full-attention window, one merger call).
-    public func forward(_ pixelValues: MLXArray, gridTHW: [(Int, Int, Int)]) -> MLXArray {
-        let perItem = forwardPerItem(pixelValues, gridTHW: gridTHW)
+    public func forward(_ pixelValues: MLXArray, gridTHW: [(Int, Int, Int)], yieldPoint: GPUYieldPoint? = nil) -> MLXArray {
+        let perItem = forwardPerItem(pixelValues, gridTHW: gridTHW, yieldPoint: yieldPoint)
         return perItem.count == 1 ? perItem[0] : MLX.concatenated(perItem, axis: 0)
     }
 

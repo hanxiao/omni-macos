@@ -48,9 +48,9 @@ public final class OmniImageEncoder: @unchecked Sendable {
 
     /// Embed one image from a CGImage. `prefixIds` is the retrieval prefix
     /// ("Query: " / "Document: ") tokenized - prepended per the official model card.
-    public func encode(_ image: CGImage, prefixIds: [Int] = [], suffixIds: [Int] = []) -> [Float]? {
+    public func encode(_ image: CGImage, prefixIds: [Int] = [], suffixIds: [Int] = [], yieldPoint: GPUYieldPoint? = nil) -> [Float]? {
         let (pixelValues, grid) = OmniVisionPreprocess.preprocess(image)
-        return encode(pixelValues: pixelValues, gridTHW: grid, prefixIds: prefixIds, suffixIds: suffixIds)
+        return encode(pixelValues: pixelValues, gridTHW: grid, prefixIds: prefixIds, suffixIds: suffixIds, tagger: nil, yieldPoint: yieldPoint).vec
     }
 
     /// Already-preprocessed (pixelValues, grid) for one image. Used by the batched path so the
@@ -259,12 +259,12 @@ public final class OmniImageEncoder: @unchecked Sendable {
     /// `tagger`, the vision-token hidden rows are also scored against the label matrix in the
     /// same eval (the exact scalar analogue of the batched path's tag hook).
     private func injectAndPool(_ features: MLXArray, prefixIds: [Int], suffixIds: [Int],
-                               tagger: OmniTagger? = nil) -> (vec: [Float], tagScores: [Float]?, length: Int) {
+                               tagger: OmniTagger? = nil, yieldPoint: GPUYieldPoint? = nil) -> (vec: [Float], tagScores: [Float]?, length: Int) {
         let n = features.dim(0)
         let feats = features.asType(.float32).reshaped([1, n, cfg.text.hiddenSize])
         let (inputsEmbeds, length, pStart) = backbone.mediaSequence(feats, start: cfg.visionStartTokenId, end: cfg.visionEndTokenId,
                                                                    prefixIds: prefixIds, suffixIds: suffixIds)
-        let hidden = backbone.forward(inputsEmbeds: inputsEmbeds, length: length)
+        let hidden = backbone.forward(inputsEmbeds: inputsEmbeds, length: length, pace: yieldPoint)
         guard let tagger else {
             return (backbone.pool(hidden, length: length), nil, length)
         }
@@ -299,13 +299,16 @@ public final class OmniImageEncoder: @unchecked Sendable {
         encode(pixelValues: pixelValues, gridTHW: gridTHW, prefixIds: prefixIds, suffixIds: suffixIds, tagger: nil).vec
     }
 
+    /// `yieldPoint`: a caller holding the GPU for indexing gives way between the layers (LayerPace) and
+    /// between the tower and the backbone. A video segment is the longest forward there is.
     public func encode(pixelValues: MLXArray, gridTHW: [(Int, Int, Int)], prefixIds: [Int] = [], suffixIds: [Int] = [],
-                       tagger: OmniTagger?) -> (vec: [Float], tagScores: [Float]?) {
-        let features = tower.forward(pixelValues, gridTHW: gridTHW)   // [N_merged, dim]
+                       tagger: OmniTagger?, yieldPoint: GPUYieldPoint? = nil) -> (vec: [Float], tagScores: [Float]?) {
+        let features = tower.forward(pixelValues, gridTHW: gridTHW, yieldPoint: yieldPoint)   // [N_merged, dim], evaluated
+        yieldPoint?({})
         // image/video tokens are replaced by the vision features. Contiguous, so we build
         // inputs_embeds by concatenation rather than scatter. The suffix (e.g. Nano's end-of-text)
         // makes last-token pooling land on the same token the text path pools at.
-        let r = injectAndPool(features, prefixIds: prefixIds, suffixIds: suffixIds, tagger: tagger)
+        let r = injectAndPool(features, prefixIds: prefixIds, suffixIds: suffixIds, tagger: tagger, yieldPoint: yieldPoint)
         lastSequenceLength = r.length
         return (r.vec, r.tagScores)
     }

@@ -44,12 +44,12 @@ public final class OmniTextEncoder: @unchecked Sendable {
     /// A medium's vector - and with a tagger its [2V] tag scores - from tower tokens, on the GPU
     /// backbone: the Neural Engine's tokens for a sequence past its text program's longest length.
     public func encodeMedia(_ medium: Medium, tokens: [Float], count: Int, prefixIds: [Int], suffixIds: [Int],
-                            tagger: OmniTagger?) -> (vec: [Float], tagScores: [Float]?) {
+                            tagger: OmniTagger?, yieldPoint: GPUYieldPoint? = nil) -> (vec: [Float], tagScores: [Float]?) {
         let w = wrapper(medium)
         let (x, length, start) = backbone.mediaSequence(MLXArray(tokens, [1, count, dim]).asType(.float32), start: w.start, end: w.end,
                                                         prefixIds: prefixIds, suffixIds: suffixIds)
         lastSequenceLength = length
-        let hidden = backbone.forward(inputsEmbeds: x, length: length)
+        let hidden = backbone.forward(inputsEmbeds: x, length: length, pace: yieldPoint)
         guard let tagger else { return (backbone.pool(hidden, length: length), nil) }
         let pool = backbone.poolGraph(hidden, length: length)
         let score = tagger.scoreGraph(patches: hidden[0, start ..< (start + count)], pooled: pool)

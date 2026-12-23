@@ -104,6 +104,47 @@ final class QueryHandOverTests: XCTestCase {
         XCTAssertEqual(sound, quiet)
     }
 
+    /// A video segment is one forward of many frames, and one picture at a time is what the indexer sends
+    /// while somebody types and when it makes a picture's tags again: each has its place to give way too.
+    func testAQueryGetsInsideAVideoSegmentAndASinglePicture() async throws {
+        let engine = try await nanoEngine()
+        guard let url = Bundle.module.url(forResource: "test_image", withExtension: "png"),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { throw XCTSkip("test_image.png missing") }
+        func drawn(_ w: Int, _ h: Int, _ shift: Int) -> CGImage {
+            let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            c.draw(image, in: CGRect(x: -shift, y: 0, width: w + 64, height: h))
+            return c.makeImage()!
+        }
+        let frames = (0 ..< 32).map { drawn(1280, 720, $0 * 2) }
+        _ = engine.embedVideoFrames(frames)   // the rate is learned, the kernels are compiled
+        engine.endInteractive()
+        let alone = try XCTUnwrap(engine.embedVideoFrames(frames))
+        engine.endInteractive()
+        nonisolated(unsafe) let e = engine
+        // The frames are prepared on the CPU first, for as long as the build is slow: asked until one is let in.
+        let before = OmniEngine.handOvers, end = Date().addingTimeInterval(30)
+        let (video, first, given) = interrupt({ e.embedVideoFrames(frames) }) {
+            var k = 0
+            while OmniEngine.handOvers == before, Date() < end { _ = engine.embedQuery("inside one video segment \(k)"); k += 1; Thread.sleep(forTimeInterval: 0.01) }
+        }
+        XCTAssertGreaterThan(given, 0, "no hand-over happened in the segment")
+        XCTAssertTrue(first, "the query waited for the whole segment")
+        XCTAssertEqual(video, alone)
+
+        // While somebody types: a hold a picture, and a hand-over inside it.
+        let raws = (0 ..< 16).map { OmniVisionPreprocess.preprocessRaw(drawn(1600, 1200, $0 * 4)) }
+        engine.noteInteractive()
+        let typed = try XCTUnwrap(engine.embedImages(raws))
+        engine.noteInteractive()
+        let (pictures, _, pictureGiven) = interrupt({ e.embedImages(raws) }) {
+            for k in 0 ..< 6 { _ = engine.embedQuery("inside one picture \(k)") }
+        }
+        XCTAssertGreaterThan(pictureGiven, 0, "no hand-over happened inside a picture")
+        XCTAssertEqual(try XCTUnwrap(pictures), typed)
+    }
+
     /// The engine's query-vector cache (OmniEngine.cachedQueryVector): a repeat is the same vector
     /// without a forward, the LRU keeps a re-used query past 256 others, and a vector computed
     /// before an encoder swap is refused.
