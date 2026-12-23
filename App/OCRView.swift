@@ -1246,6 +1246,7 @@ private struct DocumentScroll<Content: View>: View {
                 if let id = session.visibleIndex { proxy.scrollTo(id, anchor: .top) }
             }
             .modifier(YieldFollowOnScroll())
+            .modifier(SoftTopScrollEdge(underTitle: true))
         }
     }
 

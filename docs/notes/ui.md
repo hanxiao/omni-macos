@@ -2369,3 +2369,16 @@ Omni reads such a row as Any Time.
 LOOKED AT AND LEFT: macOS 27 hides menu icons by default, so the rule that every context-menu item has one holds for
 26. `reorderable()`, `.pickerStyle(.tabs)` and `visibilityPriority` fit three places (the order of file types, Serving's
 examples, a narrow toolbar) and fix nothing that is broken.
+
+## The transcription's edge under the toolbar, and Serving's MCP sheet (2026-12-23)
+
+- THE PAGE RAN THROUGH ITS OWN NAME. On macOS 27 a scrolled transcription showed at full strength behind
+  "report.pdf" and the toolbar's buttons, in the rendered, split and triple views (the raw view is an NSTextView and
+  was right). Four arms, pictured in all four views, light and dark: `.automatic` and `.soft` draw nothing there, nor
+  does taking the empty find bar's inset away; `.hard` separates them. So `SoftTopScrollEdge(underTitle:)` on
+  `DocumentScroll`, on 27 only: Tahoe's panes stay as they were. With the find bar up the edge goes below it. The
+  pictures: the OCR workspace driven by the perf script (`ocropen:`, `ocrview:`, `ocrpage:`, `ocrfind:`), `shotwin`.
+- CLAUDE DESKTOP WAS TOLD TO DO WHAT IT CANNOT. The MCP sheet named `claude_desktop_config.json` for the entry with a
+  `url`; an entry of that file must have a `command` (2.19675's own schema), and one without is skipped with "Some MCP
+  servers couldn't be loaded". It has its own lines now, `omni mcp` (docs/CLI.md), and the MCP button is on with the server stopped, since those lines need none. "The server is
+  stopped" stands at the two parts it is true of.

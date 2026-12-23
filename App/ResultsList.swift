@@ -1359,10 +1359,20 @@ private struct MarqueeSelect: ViewModifier {
 /// separation"): under `.soft` the row scrolled beneath the header stayed legible through its
 /// titles, "note-02683.txt" behind "Name" in light and dark (full test 2026-11-03, three arms side
 /// by side: automatic leaves a faint blur, hard an opaque band).
+///
+/// `underTitle` is for text that scrolls under the document's NAME, the transcription panes. There
+/// macOS 27's automatic style draws nothing (nor does `.soft`): the page ran at full strength through
+/// "report.pdf" and the toolbar's buttons. The hard edge is the one that separates them; pictured in
+/// all four views, light and dark, 2026-12-23. Tahoe's panes stay as they are.
 struct SoftTopScrollEdge: ViewModifier {
     var underHeader = false
+    var underTitle = false
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 27.0, *), underTitle {
+            content.scrollEdgeEffectStyle(.hard, for: .top)
+        } else if underTitle {
+            content
+        } else if #available(macOS 26.0, *) {
             content.scrollEdgeEffectStyle(underHeader || ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 ? .automatic : .soft, for: .top)
         } else {
             content
