@@ -919,6 +919,14 @@ Found while proving the 0.20.3 update (docs/screenshots.md, "Video only").
 
 ## The README's pictures, and the steps for them (2026-12-02)
 
+Since 2026-12-23 the pictures are 2x with the window lit, on any display: `demo-app.sh` starts the
+instance for `shots.sh`, for the site's clips (`clips.sh`) and for the films' takes, on a virtual 2x
+display (ui.md, "hanxiao.io/omni"). The home has photos (`photos.tsv`), NASA's launch film and spoken
+memos, in Pictures, Documents, Papers, Movies, Recordings and Projects. `MODEL=<dir>` names a model
+other than the installed one, `ROOTS`/`MAPDIR` a fuller folder for the map. `listen` has no `type:`
+step: a query is typed as one `edit:<text so far>` per key. The points below on 1x and grey lights are
+how it was before.
+
 - `Tools/readme/demo-home.sh <dir>` builds a home of public material (this repository's text, the
   eval's office files, sixteen arXiv papers, eighteen Met open-access paintings, the site's films, a
   spoken note, a typeset scan); `Tools/readme/shots.sh <home> <new scratch> [app] [name...]` indexes

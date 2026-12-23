@@ -4,16 +4,20 @@
 
 # Omni
 
-### Semantic search for every file on a Mac, on device
+### Search your Mac by meaning
 
-Text, code, PDFs, slides, images, audio and video in one embedding space, searched in any language.
+Describe a file in any language and Omni finds it: documents, code, PDFs, slides, photos, recordings and videos.<br>
+It runs entirely on the Mac, and gives AI agents the same search over a command line, MCP and HTTP.
 
-**[NeurIPS paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Command line](docs/CLI.md)** &nbsp;·&nbsp; **[Releases](https://github.com/hanxiao/omni-macos/releases)**
+**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)**
 
 <br>
 
-<a href="https://hanxiao.io/omni/assets/omni-intro.mp4?v=06b4ad11">
-  <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-poster-play.jpg?raw=true&v=285be582" alt="Omni launch film" width="720">
+<a href="https://hanxiao.io/omni">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/demo-dark.webp">
+  <img src="docs/assets/readme/demo-light.webp" width="800" alt="Typing rowing boats on a lake into Omni: photos of boats and a Manet appear as the words are typed">
+</picture>
 </a>
 
 </div>
@@ -25,6 +29,8 @@ Text, code, PDFs, slides, images, audio and video in one embedding space, search
 Download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
 [Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications. Omni runs
 on Apple silicon with macOS 14 or later.
+
+A [film of two and a half minutes](https://hanxiao.io/omni/#films) shows how it works.
 
 On first launch Omni downloads the embedding model (Nano, 1.9 GB, or Small, 3.1 GB) and, optionally,
 the OCR model (4.5 GB) and the decision model (16.1 GB) from the releases of this repository. Indexing and search then work with the network off.
@@ -40,7 +46,7 @@ indexed as they happen.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/search-dark.webp">
-  <img src="docs/assets/readme/search-light.webp" alt="The Omni window: one query answered by a scanned page, papers at their pages, a video, a recording and source files at their lines">
+  <img src="docs/assets/readme/search-light.webp" alt="The Omni window: one query answered by papers at their pages, a recording, a scanned page, source files at their lines and a video">
 </picture>
 
 | Kind | Formats |
@@ -75,7 +81,7 @@ single result.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/similar-dark.webp">
-  <img src="docs/assets/readme/similar-light.webp" alt="Find Similar on a painting: the nearest pictures in a grid, each with its score and tags">
+  <img src="docs/assets/readme/similar-light.webp" alt="Find Similar on a photo of a jetty at sunset: the nearest pictures in a grid, each with its score and tags">
 </picture>
 
 ### Filters
@@ -102,7 +108,7 @@ such as `Slide 3` or `Guests A12:E21`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/office-dark.webp">
-  <img src="docs/assets/readme/office-light.webp" alt="A workbook at the cell range that matched, above a slide of a deck and two Numbers sheets">
+  <img src="docs/assets/readme/office-light.webp" alt="A workbook at the cell ranges that matched, above a Numbers sheet and a slide of a deck">
 </picture>
 
 ### OCR
@@ -128,7 +134,8 @@ running it, screen a page for injected instructions, route a ticket or rank a li
 ### Folder map
 
 File > Visualize projects the embeddings of the files in a folder to two dimensions with UMAP or
-PCA and draws each file as a point colored by kind. Related files form clusters across kinds.
+PCA and draws each file as a point colored by kind. Related files lie close together: in this folder
+the scanned pages (brown) are beside the papers they were made from.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/map-dark.webp">
@@ -155,8 +162,8 @@ discover each other on the local network or connect by address over a VPN. The l
 with keys pinned at pairing.
 
 <p align="center">
-  <a href="https://hanxiao.io/omni/assets/omni-linked-macs.mp4?v=a687c4ea">
-    <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-linked-poster-play.jpg?raw=true&v=d028fd33" alt="Film: federated search across linked Macs" width="720">
+  <a href="https://hanxiao.io/omni/assets/omni-linked-macs.mp4?v=3e87ce0b">
+    <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-linked-poster-play.jpg?raw=true&v=fb328a25" alt="Film: federated search across linked Macs" width="720">
   </a>
 </p>
 
@@ -208,7 +215,8 @@ Services menu provide Search Files by Meaning, Search in Omni and Find Similar i
 
 Embedding, OCR, indexing and search run on the Mac, and the index is stored in
 `~/Library/Application Support/Omni`. Network access is used for the model download, the update
-check and Linked Macs.
+check, Linked Macs and, when sharing is turned on, benchmark results. There is no account and no
+analytics.
 
 ## Build
 
@@ -218,7 +226,7 @@ export OMNI_TEAM_ID=XXXXXXXXXX   # Apple Team ID; a free account works for local
 ./Scripts/build-app.sh           # see the script header for the reason a bare xcodebuild fails
 ```
 
-The build needs Xcode 26 with the Metal Toolchain. The app downloads its models, and
+Releases are built with Xcode 27 and its Metal Toolchain. The app downloads its models, and
 `OMNI_MODEL_DIR` points it at a local copy. `make test` runs the suite, including numeric parity
 with Python reference fixtures.
 

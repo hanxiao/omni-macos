@@ -1,622 +1,304 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-
-  <title>Omni - Search your Mac by meaning</title>
-  <meta name="description" content="Omni searches text, code, PDFs, slides, spreadsheets, images, audio and video on your Mac by meaning, in any language. Fully local: after one model download it works airgapped. Free and open source." />
+  <title>Omni: search your Mac by meaning</title>
+  <meta name="description" content="A free, open source Mac app that finds files by what is in them: documents, code, photos, recordings and videos, in any language. It runs entirely on your Mac, and gives AI agents the same search over MCP and a command line." />
   <link rel="canonical" href="https://hanxiao.io/omni/" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <link rel="alternate" type="text/markdown" href="https://hanxiao.io/omni/index.md" title="This page as Markdown" />
+  <link rel="alternate" type="text/plain" href="https://hanxiao.io/omni/llms.txt" title="For AI agents" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
 
   <meta property="og:type" content="website" />
-  <meta property="og:locale" content="en_US" />
   <meta property="og:site_name" content="Omni" />
-  <meta property="og:title" content="Omni" />
-  <meta property="og:description" content="Omni searches every file on your Mac by meaning, in any language, fully airgapped." />
+  <meta property="og:title" content="Omni: search your Mac by meaning" />
+  <meta property="og:description" content="Find documents, code, photos, recordings and videos by describing them. Free, open source, and entirely on your Mac." />
   <meta property="og:url" content="https://hanxiao.io/omni/" />
-  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.png" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta property="og:image:alt" content="The Omni window: a search for rowing boats on a lake, answered with photos and paintings of boats" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Omni" />
-  <meta name="twitter:description" content="Omni searches every file on your Mac by meaning, in any language, fully airgapped." />
-  <meta name="twitter:image" content="https://hanxiao.io/omni/assets/og-image.png" />
   <meta name="twitter:label1" content="Version" />
-  <meta name="twitter:data1" content="v0.16.0" />
+  <meta name="twitter:data1" content="v0.23.1" />
   <meta name="twitter:label2" content="Updated" />
-  <meta name="twitter:data2" content="October 13, 2026" />
+  <meta name="twitter:data2" content="December 23, 2026" />
+
+  <link rel="icon" type="image/png" href="assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="assets/site.css?v=76595e68" />
+  <link rel="preload" as="image" href="assets/clips/boats-light.webp?v=7b19a146" media="(min-width: 760.02px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="assets/clips/boats-dark.webp?v=4e11c138" media="(min-width: 760.02px) and (prefers-color-scheme: dark)" fetchpriority="high" />
+  <link rel="preload" as="image" href="assets/clips/boats-light-phone.webp?v=24282f9c" media="(max-width: 760px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="assets/clips/boats-dark-phone.webp?v=47208c7f" media="(max-width: 760px) and (prefers-color-scheme: dark)" fetchpriority="high" />
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "Omni",
-    "operatingSystem": "macOS",
-    "applicationCategory": "UtilitiesApplication",
-    "description": "Fully local, airgapped semantic search for macOS across text, code, PDFs, slides, spreadsheets, images, audio and video, with OCR and a local HTTP and MCP API.",
-    "url": "https://hanxiao.io/omni/",
-    "license": "https://www.apache.org/licenses/LICENSE-2.0",
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "author": { "@type": "Person", "name": "Han Xiao" }
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://hanxiao.io/omni/#app",
+        "name": "Omni",
+        "alternateName": "omni-macos",
+        "description": "A Mac app that finds files by what is in them: documents, code, PDFs, slides, spreadsheets, photos, recordings and videos, in any language. Search, indexing and OCR run on the Mac. Agents use the same search through a command line, MCP or HTTP.",
+        "url": "https://hanxiao.io/omni/",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "macOS 14 or later",
+        "processorRequirements": "Apple silicon",
+        "softwareVersion": "0.23.1",
+        "dateModified": "2026-12-23",
+        "downloadUrl": "https://hanxiao.io/omni/Omni-0.23.1.dmg",
+        "releaseNotes": "https://github.com/hanxiao/omni-macos/releases",
+        "isAccessibleForFree": true,
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": ["Search by meaning in any language", "Results at the page, line, slide, cell range or moment", "Search by a file and find similar files", "OCR to Markdown", "Search across linked Macs", "Searchable screenshot timeline", "Folder maps", "Command line, MCP server and HTTP API"],
+        "screenshot": "https://hanxiao.io/omni/assets/clips/boats-light.webp",
+        "image": "https://hanxiao.io/omni/assets/icon.png",
+        "author": { "@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/" },
+        "sameAs": ["https://github.com/hanxiao/omni-macos", "https://arxiv.org/abs/2608.05543"]
+      },
+      {
+        "@type": "VideoObject",
+        "name": "Omni, the launch film",
+        "description": "What Omni does and how it works: the model on the Mac, passages stored once, indexing that makes way for you, and the app itself.",
+        "thumbnailUrl": "https://hanxiao.io/omni/assets/omni-intro-poster.jpg",
+        "contentUrl": "https://hanxiao.io/omni/assets/omni-intro.mp4",
+        "uploadDate": "2026-12-23",
+        "duration": "PT2M25S"
+      },
+      {
+        "@type": "VideoObject",
+        "name": "Omni: Linked Macs",
+        "description": "Two Macs linked with a six-digit code, and one search that covers both.",
+        "thumbnailUrl": "https://hanxiao.io/omni/assets/omni-linked-poster.jpg",
+        "contentUrl": "https://hanxiao.io/omni/assets/omni-linked-macs.mp4",
+        "uploadDate": "2026-12-23",
+        "duration": "PT1M17S"
+      }
+    ]
   }
   </script>
-
-  <link rel="icon" href="assets/icon.png" />
-  <link rel="apple-touch-icon" href="assets/icon.png" />
-  <style>
-    :root {
-      --bg: #fbfbfd;
-      --bg-alt: #f5f5f7;
-      --text: #1d1d1f;
-      --text-2: #6e6e73;
-      --text-3: #86868b;
-      --line: rgba(0, 0, 0, 0.08);
-      --accent: #0071e3;
-      --accent-hover: #0077ed;
-      --link: #0066cc;
-      --glass: rgba(255, 255, 255, 0.66);
-      --glass-strong: rgba(255, 255, 255, 0.82);
-      --glass-edge: rgba(255, 255, 255, 0.85);
-      --glass-shade: rgba(0, 0, 0, 0.06);
-      --code-bg: rgba(0, 0, 0, 0.035);
-      --shot-shadow: 0 40px 90px -30px rgba(20, 30, 60, 0.35), 0 12px 30px -12px rgba(20, 30, 60, 0.18);
-      --wash-1: rgba(90, 160, 255, 0.28);
-      --wash-2: rgba(255, 150, 190, 0.22);
-      --wash-3: rgba(120, 220, 200, 0.22);
-      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif;
-      --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-      --radius: 22px;
-      --wide: 1120px;
-      --narrow: 760px;
-      --gutter: 22px;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: #000000;
-        --bg-alt: #0d0d0f;
-        --text: #f5f5f7;
-        --text-2: #a1a1a6;
-        --text-3: #6e6e73;
-        --line: rgba(255, 255, 255, 0.1);
-        --accent: #0a84ff;
-        --accent-hover: #409cff;
-        --link: #2997ff;
-        --glass: rgba(30, 30, 32, 0.6);
-        --glass-strong: rgba(28, 28, 30, 0.8);
-        --glass-edge: rgba(255, 255, 255, 0.14);
-        --glass-shade: rgba(0, 0, 0, 0.4);
-        --code-bg: rgba(255, 255, 255, 0.06);
-        --shot-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.8), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
-        --wash-1: rgba(40, 110, 255, 0.24);
-        --wash-2: rgba(200, 70, 150, 0.18);
-        --wash-3: rgba(40, 170, 150, 0.16);
-      }
-    }
-    :root[data-theme="dark"] {
-      --bg: #000000;
-      --bg-alt: #0d0d0f;
-      --text: #f5f5f7;
-      --text-2: #a1a1a6;
-      --text-3: #6e6e73;
-      --line: rgba(255, 255, 255, 0.1);
-      --accent: #0a84ff;
-      --accent-hover: #409cff;
-      --link: #2997ff;
-      --glass: rgba(30, 30, 32, 0.6);
-      --glass-strong: rgba(28, 28, 30, 0.8);
-      --glass-edge: rgba(255, 255, 255, 0.14);
-      --glass-shade: rgba(0, 0, 0, 0.4);
-      --code-bg: rgba(255, 255, 255, 0.06);
-      --shot-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.8), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
-      --wash-1: rgba(40, 110, 255, 0.24);
-      --wash-2: rgba(200, 70, 150, 0.18);
-      --wash-3: rgba(40, 170, 150, 0.16);
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-    html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 64px; }
-    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 17px;
-      line-height: 1.47;
-      letter-spacing: -0.022em;
-      -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
-    }
-    a { color: var(--link); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    img { display: block; max-width: 100%; height: auto; }
-    code, pre, .mono { font-family: var(--mono); letter-spacing: 0; }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
-
-    .wrap { width: 100%; max-width: calc(var(--wide) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
-    .wrap.narrow { max-width: calc(var(--narrow) + 2 * var(--gutter)); }
-
-    /* Liquid Glass: translucent fill, a bright top edge, a soft shade underneath. */
-    .glass {
-      background: var(--glass);
-      -webkit-backdrop-filter: saturate(180%) blur(24px);
-      backdrop-filter: saturate(180%) blur(24px);
-      box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--line), 0 8px 24px -12px var(--glass-shade);
-    }
-
-    /* Nav */
-    .nav {
-      position: sticky; top: 0; z-index: 50;
-      padding: 10px var(--gutter);
-    }
-    .nav-bar {
-      max-width: var(--wide); margin: 0 auto;
-      height: 48px; border-radius: 999px;
-      display: flex; align-items: center; gap: 6px;
-      padding: 0 8px 0 14px;
-    }
-    .brand { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; font-size: 17px; margin-right: auto; }
-    .brand:hover { text-decoration: none; }
-    .brand img { width: 28px; height: 26px; object-fit: contain; }
-    .nav-links { display: flex; gap: 2px; }
-    .nav-links a {
-      color: var(--text); font-size: 14px; padding: 6px 11px; border-radius: 999px;
-    }
-    .nav-links a:hover { background: var(--code-bg); text-decoration: none; }
-    .nav-gh { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 999px; color: var(--text); }
-    .nav-gh:hover { background: var(--code-bg); }
-    .nav-gh svg { width: 18px; height: 18px; fill: currentColor; }
-
-    /* Buttons: capsules, the shape Tahoe gives every standalone control. */
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      border-radius: 999px; font-weight: 500; white-space: nowrap;
-      transition: background-color 0.2s ease, transform 0.2s ease;
-    }
-    .btn:hover { text-decoration: none; }
-    .btn:active { transform: scale(0.98); }
-    .btn-primary { background: var(--accent); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .nav .btn-primary { height: 32px; padding: 0 16px; font-size: 14px; }
-    .btn-lg { height: 50px; padding: 0 26px; font-size: 17px; }
-    .btn-ghost { height: 50px; padding: 0 22px; font-size: 17px; color: var(--text); }
-    .dl-ver { opacity: 0.72; font-weight: 400; font-variant-numeric: tabular-nums; }
-
-    /* Hero */
-    .hero { position: relative; padding: 72px 0 0; text-align: center; }
-    .wash {
-      position: absolute; inset: -160px 0 auto; height: 1100px; z-index: -1; pointer-events: none;
-      background:
-        radial-gradient(40% 36% at 22% 42%, var(--wash-1), transparent 70%),
-        radial-gradient(38% 34% at 80% 36%, var(--wash-2), transparent 70%),
-        radial-gradient(44% 38% at 55% 78%, var(--wash-3), transparent 72%);
-      filter: blur(8px);
-    }
-    .app-icon { width: 150px; height: 140px; object-fit: contain; margin: 0 auto 8px; }  /* shadow baked into the PNG: WebKit draws a CSS drop-shadow on an img as a visible box over the wash */
-    .hero h1 {
-      margin: 0 auto; max-width: 13ch;
-      font-size: clamp(44px, 7.4vw, 84px); line-height: 1.04; letter-spacing: -0.035em; font-weight: 700;
-      text-wrap: balance;
-    }
-    .hero .lede {
-      margin: 20px auto 0; max-width: 34ch;
-      font-size: clamp(19px, 2.2vw, 24px); line-height: 1.35; color: var(--text-2); letter-spacing: -0.02em;
-      text-wrap: balance;
-    }
-    .hero-actions { margin-top: 34px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
-    .hero-note { margin: 16px 0 0; font-size: 13px; color: var(--text-3); letter-spacing: 0; overflow-wrap: anywhere; }
-    .hero-note .dl-md5 { font-variant-numeric: tabular-nums; }
-
-    .hero-shot { margin: 56px auto 0; max-width: var(--wide); padding: 0 var(--gutter); }
-    .shot {
-      border-radius: 14px; overflow: hidden;
-      box-shadow: var(--shot-shadow), 0 0 0 1px var(--line);
-      background: var(--bg-alt);
-    }
-    .shot img, .shot video { width: 100%; height: auto; display: block; }
-
-    /* Sections */
-    section { padding: 120px 0 0; }
-    .eyebrow { font-size: 14px; font-weight: 600; color: var(--text-2); margin: 0 0 10px; letter-spacing: -0.01em; }
-    h2 {
-      margin: 0; font-size: clamp(34px, 5vw, 56px); line-height: 1.07; letter-spacing: -0.03em; font-weight: 700;
-      text-wrap: balance;
-    }
-    .sub { margin: 16px 0 0; font-size: clamp(18px, 2vw, 21px); color: var(--text-2); max-width: 46ch; text-wrap: pretty; }
-    .head-center { text-align: center; }
-    .head-center .sub { margin-left: auto; margin-right: auto; }
-
-    /* Stats band: the figures carry the claim, a few words each. */
-    .band { margin-top: 64px; }
-    .band h2 { text-align: center; }
-    .stats { margin: 48px auto 0; max-width: var(--wide); display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-    .stat { text-align: center; padding: 8px 6px; }
-    .stat b { display: block; font-size: clamp(40px, 5.4vw, 64px); line-height: 1; font-weight: 700; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
-    .stat span { display: block; margin-top: 12px; font-size: 15px; color: var(--text-2); letter-spacing: -0.01em; text-wrap: balance; }
-
-    /* Feature grid */
-    .features { margin-top: 56px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-    .feature {
-      border-radius: var(--radius); padding: 26px 26px 28px;
-      background: var(--bg-alt);
-    }
-    .feature h3 { margin: 0 0 8px; font-size: 19px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
-    .feature p { margin: 0; font-size: 15px; line-height: 1.47; color: var(--text-2); letter-spacing: -0.01em; }
-    .feature code { font-size: 13px; }
-
-    /* Gallery: the App Store's screenshot row, full width, swiped or paged. The first card lines up
-       with the page's left edge; the row runs off the right edge to say there is more. */
-    .gallery-wrap { margin-top: 72px; }
-    .gallery {
-      --inset: max(var(--gutter), calc((100vw - var(--wide)) / 2));
-      overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
-      scroll-padding-inline: var(--inset); scrollbar-width: none; -webkit-overflow-scrolling: touch;
-    }
-    .gallery::-webkit-scrollbar { display: none; }
-    .gallery:focus-visible { outline: none; }
-    .gallery:focus-visible .g-tile { box-shadow: 0 0 0 2px var(--accent); }
-    .g-track { display: flex; gap: 20px; margin: 0; padding: 4px var(--inset) 8px; list-style: none; width: max-content; }
-    .g-card { width: min(860px, 84vw); scroll-snap-align: start; }
-    .g-card figure { margin: 0; }
-    .g-tile {
-      position: relative; border-radius: 28px; overflow: hidden; aspect-ratio: 16 / 10.5;
-      display: grid; place-items: center; padding: 2.4% 3.4% 3.4%;
-      background: radial-gradient(120% 90% at 15% 0%, var(--t1), transparent 60%),
-                  radial-gradient(110% 90% at 100% 100%, var(--t2), transparent 62%), var(--bg-alt);
-    }
-    .g-tile img { width: 100%; height: auto; }
-    .g-card figcaption { padding: 18px 6px 0; max-width: 56ch; }
-    .g-card figcaption b { display: block; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
-    .g-card figcaption span { display: block; margin-top: 4px; font-size: 15px; color: var(--text-2); letter-spacing: -0.01em; text-wrap: pretty; }
-    .g-paddles { display: flex; justify-content: flex-end; gap: 12px; margin-top: 22px; }
-    .g-paddle {
-      width: 40px; height: 40px; border: 0; border-radius: 999px; cursor: pointer; color: var(--text);
-      display: grid; place-items: center; transition: opacity 0.2s ease, transform 0.2s ease;
-    }
-    .g-paddle:active { transform: scale(0.94); }
-    .g-paddle:disabled { opacity: 0.35; cursor: default; }
-    .g-paddle svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    @media (hover: none) { .g-paddles { display: none; } }
-
-    /* Agents */
-    .code {
-      margin: 40px auto 0; max-width: var(--narrow);
-      border-radius: 16px; padding: 18px 20px; overflow-x: auto;
-      background: var(--code-bg); box-shadow: inset 0 0 0 1px var(--line);
-      font-size: 13.5px; line-height: 1.6; color: var(--text);
-    }
-    .code .c { color: var(--text-3); }
-    .api { margin: 40px auto 0; max-width: var(--narrow); border-top: 1px solid var(--line); }
-    .api-row { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 16px 2px; border-bottom: 1px solid var(--line); }
-    .api-row dt { font-weight: 600; font-size: 15px; }
-    .api-row dd { margin: 0; font-size: 15px; color: var(--text-2); }
-    .api-row code { font-size: 13px; color: var(--text); }
-
-    /* Benchmark */
-    .bench { margin-top: 44px; }
-    .profiling-meta { margin: 14px 0 0; text-align: center; font-size: 13px; color: var(--text-3); }
-    .profiling-meta .dot { margin: 0 7px; }
-    .bench-toggle { display: flex; width: max-content; margin: 0 auto 18px; padding: 3px; border-radius: 999px; background: var(--code-bg); box-shadow: inset 0 0 0 1px var(--line); }
-    .bench-toggle button {
-      font: 500 13px/1 var(--font); letter-spacing: -0.01em; color: var(--text-2);
-      border: 0; background: transparent; padding: 8px 16px; border-radius: 999px; cursor: pointer;
-    }
-    .bench-toggle button.on { background: var(--glass-strong); color: var(--text); box-shadow: 0 1px 3px var(--glass-shade), inset 0 0 0 1px var(--line); }
-    .bench-panel { border-radius: var(--radius); background: var(--bg-alt); padding: 24px 20px 18px; }
-    .bench-svg { width: 100%; height: auto; display: block; overflow: visible; }
-    .bench-grid line { stroke: var(--line); stroke-width: 1; }
-    .bench-axis text { fill: var(--text-3); font: 12px var(--font); letter-spacing: 0; }
-    .bench-axis .axis-name { fill: var(--text-2); font-size: 12px; }
-    .bench-series polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; opacity: 0.9; }
-    .bench-dot { cursor: pointer; stroke: var(--bg-alt); stroke-width: 1.5; }
-    .bench-svg.focusing .bench-series { opacity: 0.18; transition: opacity 0.15s; }
-    .bench-svg.focusing .bench-series.focus { opacity: 1; }
-    .bench-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: center; margin-top: 14px; font-size: 13px; color: var(--text-2); }
-    .bench-legend > span { display: inline-flex; align-items: center; gap: 7px; }
-    .bench-legend .sw { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-    .bench-legend .chip-year { color: var(--text-3); margin-left: 4px; }
-    #benchmark .wrap { min-width: 0; }
-    .bench, #bench-view, .bench-panel { min-width: 0; max-width: 100%; }
-    .bench-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
-    .bench-table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
-    .bench-table th, .bench-table td { padding: 7px 9px; text-align: right; white-space: nowrap; }
-    .bench-table th:first-child, .bench-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--bg-alt); }
-    .bench-table thead th { vertical-align: bottom; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--line); }
-    .bench-table thead .mach { display: block; color: var(--text-3); font-weight: 400; font-size: 11.5px; margin-top: 2px; }
-    .bench-table .grp td { padding-top: 18px; font-weight: 600; color: var(--text); border-bottom: 1px solid var(--line); }
-    .bench-table tbody tr:not(.grp) td { border-bottom: 1px solid var(--line); }
-    .bench-table tbody tr:not(.grp):last-child td { border-bottom: 0; }
-    .bench-table td:first-child { color: var(--text); padding-right: 22px; }
-    .bench-table .unit { color: var(--text-3); margin-left: 6px; font-size: 12px; }
-    .bench-table td.v { color: var(--text-2); cursor: default; }
-    .bench-table td.v .mx { color: var(--text-3); }
-    .bench-table td.na { color: var(--text-3); }
-    @media (max-width: 734px) {
-      .bench-panel { padding: 16px 10px 12px; }
-      .bench-table { font-size: 12.5px; }
-      .bench-table .unit { display: block; margin-left: 0; font-size: 11px; }
-      .bench-table td:first-child { padding-right: 12px; white-space: normal; min-width: 128px; }
-    }
-    .bench-note { margin: 14px 2px 0; font-size: 12.5px; color: var(--text-3); text-align: center; }
-    .profiling-empty { border-radius: var(--radius); background: var(--bg-alt); padding: 48px 20px; text-align: center; color: var(--text-2); font-size: 15px; display: grid; gap: 6px; }
-    #bench-tip {
-      position: fixed; z-index: 100; pointer-events: none; max-width: 280px;
-      padding: 10px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; color: var(--text);
-      background: var(--glass-strong); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
-      box-shadow: inset 0 0 0 1px var(--line), 0 10px 30px -8px var(--glass-shade);
-    }
-    #bench-tip .t { font-weight: 600; margin-bottom: 2px; }
-    #bench-tip .cond { margin-top: 4px; color: var(--text-3); font-size: 11.5px; }
-
-    /* FAQ */
-    .faq-content { margin-top: 44px; }
-    .faq-cat + .faq-cat { margin-top: 36px; }
-    .faq-cat-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--text-2); letter-spacing: -0.01em; }
-    .faq-item { border-bottom: 1px solid var(--line); }
-    .faq-item summary {
-      list-style: none; cursor: pointer; padding: 15px 30px 15px 0; position: relative;
-      font-size: 17px; font-weight: 500; letter-spacing: -0.02em;
-    }
-    .faq-item summary::-webkit-details-marker { display: none; }
-    .faq-item summary::after {
-      content: ""; position: absolute; right: 6px; top: 50%; width: 8px; height: 8px; margin-top: -6px;
-      border-right: 1.6px solid var(--text-3); border-bottom: 1.6px solid var(--text-3); transform: rotate(45deg);
-      transition: transform 0.2s ease;
-    }
-    .faq-item[open] summary::after { transform: rotate(225deg); margin-top: -2px; }
-    .faq-a { padding: 0 0 18px; color: var(--text-2); font-size: 15px; max-width: 64ch; }
-    .faq-kbd {
-      font: 500 12px var(--font); color: var(--text-2); margin-left: 8px; padding: 2px 7px; border-radius: 6px;
-      background: var(--code-bg); box-shadow: inset 0 0 0 1px var(--line); vertical-align: 1px; white-space: nowrap;
-    }
-    .faq-loading { color: var(--text-3); font-size: 14px; }
-
-    /* Paper */
-    .paper-title { margin: 36px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
-    .paper-title a { color: var(--text); }
-    .paper-meta { margin: 4px 0 0; font-size: 15px; color: var(--text-2); }
-    .cite { position: relative; margin-top: 22px; }
-    .cite pre {
-      margin: 0; border-radius: 16px; padding: 18px 20px; overflow-x: auto;
-      background: var(--code-bg); box-shadow: inset 0 0 0 1px var(--line);
-      font-size: 13px; line-height: 1.6;
-    }
-    .copy {
-      position: absolute; top: 10px; right: 10px; height: 30px; padding: 0 12px; border: 0; cursor: pointer;
-      border-radius: 999px; font: 500 12.5px var(--font); color: var(--text);
-    }
-
-    footer { margin-top: 120px; padding: 28px 0 40px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-3); letter-spacing: -0.01em; }
-    .foot { display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: space-between; }
-    .foot nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
-    .foot a { color: var(--text-2); }
-
-    /* Tablet and phone */
-    @media (max-width: 1000px) {
-      .features { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media (max-width: 734px) {
-      :root { --gutter: 16px; }
-      body { font-size: 16px; }
-      .nav-links { display: none; }
-      .hero { padding-top: 48px; }
-      .app-icon { width: 120px; height: 112px; }
-      .hero-shot { margin-top: 40px; }
-      .shot { border-radius: 10px; }
-      .g-track { gap: 12px; }
-      .g-tile { border-radius: 20px; }
-      .g-card figcaption b { font-size: 17px; }
-      .g-card figcaption span { font-size: 14px; }
-      section { padding-top: 88px; }
-      .features { grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 40px; }
-      .stats { grid-template-columns: 1fr 1fr; gap: 32px 12px; margin-top: 36px; }
-      .feature { padding: 16px 16px 18px; border-radius: 18px; }
-      .feature h3 { font-size: 16px; margin-bottom: 4px; }
-      .feature p { font-size: 14px; }
-      .api-row { grid-template-columns: 1fr; gap: 4px; }
-      .bench-panel { padding: 14px 8px 12px; }
-      .btn-lg, .btn-ghost { width: 100%; max-width: 360px; }
-    }
-  </style>
+  <script type="application/ld+json" id="faq-ld">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does anything leave my Mac?", "acceptedAnswer": {"@type": "Answer", "text": "Not from indexing, search, tagging or OCR: they run on the Mac. The network is used to download models, to check for a new version once a day, and to talk to Macs you link, directly and encrypted. Benchmark timings are sent only if you turn on Share results. With the network off, everything but those keeps working."}}, {"@type": "Question", "name": "How is Omni different from Spotlight?", "acceptedAnswer": {"@type": "Answer", "text": "Spotlight is quick at app names, file names and exact words. Omni compares the meaning of what you type with what is in each file, so it finds a photo by what it shows, a recording by what is said in it and a note written in another language, and it names the page, line or moment. The two work side by side."}}, {"@type": "Question", "name": "Which Macs does Omni run on?", "acceptedAnswer": {"@type": "Answer", "text": "Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more."}}, {"@type": "Question", "name": "What does Omni download on first launch?", "acceptedAnswer": {"@type": "Answer", "text": "The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni."}}, {"@type": "Question", "name": "How long does the first index take?", "acceptedAnswer": {"@type": "Answer", "text": "It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed."}}, {"@type": "Question", "name": "How do I connect Claude Code or another MCP client?", "acceptedAnswer": {"@type": "Answer", "text": "In Settings > Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni http://127.0.0.1:51234/mcp."}}, {"@type": "Question", "name": "What does Omni cost?", "acceptedAnswer": {"@type": "Answer", "text": "Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use."}}, {"@type": "Question", "name": "How do I remove Omni?", "acceptedAnswer": {"@type": "Answer", "text": "Quit it and drag it from Applications to the Trash. The models, the index and the caches are in ~/Library/Application Support/Omni; delete that folder too. Your own files are never changed by indexing."}}]}</script>
 </head>
 <body>
-  <header class="nav">
-    <div class="nav-bar glass">
-      <a class="brand" href="/omni/"><img src="assets/omni-mole.png" alt="" width="28" height="26" />Omni</a>
-      <nav class="nav-links" aria-label="Sections">
-        <a href="#features">Features</a>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="bar" id="bar">
+    <div class="wrap">
+      <a class="brand" href="/omni/"><img src="assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+      <nav aria-label="Sections">
+        <a href="#places">Features</a>
+        <a href="#films">Films</a>
         <a href="#agents">Agents</a>
-        <a href="#benchmark">Benchmark</a>
-        <a href="#faq">FAQ</a>
-        <a href="#paper">Paper</a>
+        <a href="#speed">Speed</a>
+        <a href="help/">Help</a>
+        <a href="https://github.com/hanxiao/omni-macos">GitHub</a>
       </nav>
-      <a class="nav-gh" href="https://github.com/hanxiao/omni-macos" target="_blank" rel="noopener" aria-label="Source on GitHub" title="Source on GitHub">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-      </a>
-      <a class="btn btn-primary" href="Omni-0.13.8.dmg">Download</a>
+      <a class="btn go small" data-dl href="Omni-0.23.1.dmg">Download</a>
     </div>
   </header>
 
-  <main>
-    <section class="hero" aria-labelledby="hero-title">
-      <div class="wash" aria-hidden="true"></div>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
       <div class="wrap">
-        <img class="app-icon" src="assets/omni-mole-hero.png" alt="Omni" width="150" height="140" />
-        <h1 id="hero-title">Search your Mac by meaning.</h1>
-        <p class="lede">Every file. Any language. Fully airgapped.</p>
-        <div class="hero-actions">
-          <a class="btn btn-primary btn-lg" href="Omni-0.13.8.dmg">Download for macOS <span class="dl-ver">v0.13.8</span></a>
+        <div class="hero-text">
+          <h1 id="title">Search your Mac <br />by meaning.</h1>
+          <p class="lede">Describe what you are looking for, in any language. Omni finds it in your documents, code, photos, recordings and videos, and takes you to the page, line or moment. <strong>It runs entirely on your Mac.</strong> Once the model is downloaded, it works airgapped.</p>
+          <div class="actions">
+            <a class="btn go" data-dl href="Omni-0.23.1.dmg">Download for Mac</a>
+            <a class="btn plain" href="https://github.com/hanxiao/omni-macos"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Source on GitHub</a>
+          </div>
+          <p class="fine" id="dl-note" role="status">Free and open source. <span class="dl-ver">v0.23.1</span> for Apple silicon, macOS 14 or later.</p>
         </div>
-        <p class="hero-note mono">MD5 <span class="dl-md5">d7187a2b198005c82b8ae3a820184236</span></p>
-      </div>
-      <div class="hero-shot">
-        <div class="shot">
-          <video src="assets/omni-hero.mp4?v=28cf33f1" poster="assets/omni-hero-poster.jpg?v=caf616d5" width="1920" height="1080"
-                 autoplay muted loop playsinline preload="metadata"
-                 aria-label="Omni: searching photos by meaning in any language, finding similar files, browsing folders and replaying past searches"></video>
+
+        <div class="demo" id="demo">
+          <div class="mole mole-in" aria-hidden="true"><img src="assets/mole-peek.webp?v=2396e35a" width="520" height="324" alt="" /></div>
+          <div class="mole mole-paws" aria-hidden="true"><img src="assets/mole-paws.webp?v=bac03f75" width="520" height="52" alt="" /></div>
+          <div class="win" id="win">
+            <picture>
+              <source media="(max-width: 760px) and (prefers-color-scheme: dark)" srcset="assets/clips/boats-dark-phone.webp?v=47208c7f" width="1024" height="1120" />
+              <source media="(max-width: 760px)" srcset="assets/clips/boats-light-phone.webp?v=24282f9c" width="1024" height="1120" />
+              <source media="(prefers-color-scheme: dark)" srcset="assets/clips/boats-dark.webp?v=4e11c138" />
+              <img src="assets/clips/boats-light.webp?v=7b19a146" width="2240" height="1400" alt="The Omni window. The search field says rowing boats on a lake, and the results are photos of boats and Manet's painting Boating, each with its relevance in percent." fetchpriority="high" />
+            </picture>
+          </div>
+          <div class="asks" role="tablist" aria-label="Searches to watch">
+            <button class="ask" role="tab" aria-selected="true" data-clip="boats"><b>rowing boats on a lake</b><small>Photos</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="ferry" data-left><b>what time is the ferry</b><small>A voice memo</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="table" data-left><b>who sits at which table</b><small>A spreadsheet</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="chinese" lang="zh"><b>雪山倒映在湖里</b><small lang="en">Any language</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="rocket"><b>rocket lifting off</b><small>A film</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="attention" data-left><b>how does attention scale</b><small>A paper</small><i></i></button>
+          </div>
+          <div class="says">
+            <p id="says" aria-live="polite"><b>The photos are called IMG_2047 and IMG_2052.</b> Omni matched what is in the picture, and found a Manet as well.</p>
+            <button class="hold" id="hold" aria-label="Pause the demo" aria-pressed="false"><svg class="pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zM7 1h3v10H7z"/></svg><svg class="play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1v10l8-5z"/></svg></button>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="band" aria-labelledby="band-title">
+    <section class="sec" id="places" aria-labelledby="places-title">
       <div class="wrap">
-        <h2 id="band-title">Built for files that never sit still.</h2>
-        <div class="stats">
-          <div class="stat"><b>2.7M</b><span>files in one index</span></div>
-          <div class="stat"><b>19 ms</b><span>to search all of them</span></div>
-          <div class="stat"><b>90%</b><span>less work when a file grows</span></div>
-          <div class="stat"><b>Live</b><span>edits, moves and deletes apply in place</span></div>
-        </div>
+        <h2 id="places-title">Results point to the place in the file</h2>
+        <p class="intro">Open one and you are there: Preview on the page with the words highlighted, your editor on the line, QuickTime Player at the second.</p>
+        <table class="rows">
+          <thead><tr><th scope="col">Kind</th><th scope="col">Formats</th><th scope="col">A result says</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Text and code</th><td>Markdown, plain text, LaTeX, JSON, YAML, HTML, CSV, source files</td><td class="at"><span class="pin">Line 340</span></td></tr>
+            <tr><th scope="row">PDF</th><td>With text, scanned, or both in one file</td><td class="at"><span class="pin">Page 6</span></td></tr>
+            <tr><th scope="row">Slides</th><td>PowerPoint, by the words and by how the slide looks</td><td class="at"><span class="pin">Slide 4</span></td></tr>
+            <tr><th scope="row">Spreadsheets</th><td>Excel, Numbers</td><td class="at"><span class="pin">Guests A12:E21</span></td></tr>
+            <tr><th scope="row">Documents</th><td>Word, Pages, Keynote, RTF, ODT</td><td class="at">The passage that matched</td></tr>
+            <tr><th scope="row">Video</th><td>MP4, MOV, M4V, MKV, WebM, AVI, MPEG</td><td class="at"><span class="pin">Frame at 0:47</span> or <span class="pin">Speech at 1:00</span></td></tr>
+            <tr><th scope="row">Audio</th><td>MP3, WAV, M4A, AAC, FLAC, OGG, AIFF, CAF</td><td class="at"><span class="pin">Audio at 2:10</span></td></tr>
+            <tr><th scope="row">Pictures</th><td>PNG, JPEG, HEIC, WebP, GIF, TIFF, BMP, and your Photos library</td><td class="at">The picture, with tags for what is in it</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
-    <section class="band" aria-labelledby="mac-title">
+    <section class="sec" id="features" aria-labelledby="features-title">
       <div class="wrap">
-        <h2 id="mac-title">Made like a Mac app.</h2>
-        <div class="stats">
-          <div class="stat"><b>Finder</b><span>browse, preview and share the way you already do</span></div>
-          <div class="stat"><b>Metal</b><span>search and every model on the GPU</span></div>
-          <div class="stat"><b>0 bytes</b><span>leave your Mac, ever</span></div>
-          <div class="stat"><b>Open</b><span>source, Apache 2.0</span></div>
+        <h2 id="features-title">What else it does</h2>
+        <div class="cards">
+          <article class="card">
+            <div class="say"><h3>Search with a file</h3><p>Drop a file on the search field, or choose Find Similar on a result. One photo of a sunset finds the others.</p></div>
+            <div class="crop" data-loop="similar"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/similar-dark.webp?v=20493637" /><img src="assets/clips/similar-light.webp?v=7b140cc2" width="2240" height="1400" loading="lazy" alt="Similar to IMG_2054.jpg: ten photos of water, boats and evening light, the closest at 76 percent" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>Turn scans into Markdown</h3><p>The page, its Markdown and the finished text side by side, tables and formulas included. This page took an M3 Ultra three seconds.</p></div>
+            <div class="crop wide" data-loop="ocr"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/ocr-dark.webp?v=d723bc64" /><img src="assets/clips/ocr-light.webp?v=c85bf50c" width="2240" height="1400" loading="lazy" alt="The OCR workspace: a scanned handout, its Markdown source and the rendered result" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>Go back to what was on screen</h3><p>Turn on Screenshots and Omni keeps your last 30 days on a timeline you can scrub or search. It is off until you do.</p></div>
+            <div class="crop" data-loop="timeline"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/timeline-dark.webp?v=53acbbc2" /><img src="assets/clips/timeline-light.webp?v=3abc5484" width="2240" height="1400" loading="lazy" alt="The screenshot timeline: one shot of the day above a track with a dot for each shot" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>See a folder as a map</h3><p>Files that mean similar things sit close together. Here the scans, in brown, landed beside the papers they were made from.</p></div>
+            <div class="crop"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/map-dark.webp?v=74e715d5" /><img src="assets/clips/map-light.webp?v=3a74bcaf" width="2240" height="1400" loading="lazy" alt="A map of a folder with 1,270 files, one dot per file, coloured by kind: images, videos, audio, text and scans" /></picture></div>
+          </article>
         </div>
-      </div>
-    </section>
-
-    <section id="features" aria-labelledby="features-title">
-      <div class="wrap">
-        <div class="head-center">
-          <h2 id="features-title">One index for everything.</h2>
-        </div>
-        <div class="features">
-          <div class="feature"><h3>Every file</h3><p>Text, code, PDFs, slides, sheets, images, audio, video.</p></div>
-          <div class="feature"><h3>Any language</h3><p>Matched by meaning, not keywords.</p></div>
-          <div class="feature"><h3>Search by file</h3><p>Drop an image, a clip or a document.</p></div>
-          <div class="feature"><h3>To the passage</h3><p><code>Page 12</code>, <code>Line 1240</code>.</p></div>
-          <div class="feature"><h3>OCR</h3><p>Scans to Markdown, fully local.</p></div>
-          <div class="feature"><h3>Filters</h3><p><code>type:</code> <code>in:</code> <code>date:</code> <code>tag:</code> <code>score:</code></p></div>
-          <div class="feature"><h3>Duplicates</h3><p>Stacked into one result.</p></div>
-          <div class="feature"><h3>Folders and Photos</h3><p>Kept in sync as they change.</p></div>
-          <div class="feature"><h3>Airgapped</h3><p>Works with the network off.</p></div>
-        </div>
-      </div>
-      <div class="gallery-wrap">
-        <div class="gallery" id="gallery" tabindex="0" role="region" aria-label="Screenshots">
-        <ul class="g-track">
-          <li class="g-card">
-            <figure>
-              <div class="g-tile" style="--t1: rgba(90,160,255,.30); --t2: rgba(120,220,200,.26)">
-                <img src="assets/g-language.webp" width="1500" height="960" alt="Results for a search typed in Chinese: Markdown notes, Swift source, a video and audio clips, each with the passage that matched" />
-              </div>
-              <figcaption><b>Any language</b><span>Ask in Chinese, find English notes, code and recordings. Matched by meaning, not keywords.</span></figcaption>
-            </figure>
-          </li>
-          <li class="g-card">
-            <figure>
-              <div class="g-tile" style="--t1: rgba(255,190,120,.28); --t2: rgba(255,150,190,.22)">
-                <img src="assets/g-passage.webp" width="1500" height="960" alt="PDF results for a search, each with the page and the passage that matched, under an ext:pdf filter chip" loading="lazy" />
-              </div>
-              <figcaption><b>Straight to the passage</b><span>Every hit names its page or line and shows the text that matched. ext:pdf keeps it to PDFs.</span></figcaption>
-            </figure>
-          </li>
-          <li class="g-card">
-            <figure>
-              <div class="g-tile" style="--t1: rgba(120,220,200,.28); --t2: rgba(90,160,255,.24)">
-                <img src="assets/g-similar.webp" width="1500" height="960" alt="Papers ranked by similarity to a PDF dropped into the search field" loading="lazy" />
-              </div>
-              <figcaption><b>Search with a file</b><span>Drop in a document, an image or a clip, or right-click any result for Find Similar.</span></figcaption>
-            </figure>
-          </li>
-          <li class="g-card">
-            <figure>
-              <div class="g-tile" style="--t1: rgba(90,160,255,.30); --t2: rgba(255,150,190,.24)">
-                <img src="assets/g-linked.webp" width="1500" height="960" alt="Results from this Mac and a linked Mac mini in one list, with the Mac mini's folders in the sidebar" loading="lazy" />
-              </div>
-              <figcaption><b>Linked Macs</b><span>One search covers your other Macs too, each on its own index. Their files open here.</span></figcaption>
-            </figure>
-          </li>
-          <li class="g-card">
-            <figure>
-              <div class="g-tile" style="--t1: rgba(200,170,255,.28); --t2: rgba(120,220,200,.22)">
-                <img src="assets/g-ocr.webp" width="1500" height="960" alt="The OCR workspace with a scanned ledger page, its Markdown source and the rendered table side by side" loading="lazy" />
-              </div>
-              <figcaption><b>Scans become Markdown</b><span>The scanned page, its Markdown and the rendered result side by side, transcribed on this Mac.</span></figcaption>
-            </figure>
-          </li>
-          <li class="g-card">
-            <figure>
-              <div class="g-tile" style="--t1: rgba(120,220,160,.28); --t2: rgba(90,160,255,.24)">
-                <img src="assets/g-map.webp" width="1500" height="960" alt="A folder of about two thousand files laid out as a map by meaning, colored by file kind" loading="lazy" />
-              </div>
-              <figcaption><b>Folders become maps</b><span>Every file in a folder placed by meaning, colored by kind.</span></figcaption>
-            </figure>
-          </li>
-        </ul>
-        </div>
-        <div class="wrap g-paddles">
-          <button class="g-paddle glass" type="button" data-dir="-1" aria-label="Previous screenshot"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
-          <button class="g-paddle glass" type="button" data-dir="1" aria-label="Next screenshot"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
-        </div>
-      </div>
-    </section>
-
-    <section id="agents" aria-labelledby="agents-title">
-      <div class="wrap">
-        <div class="head-center">
-          <h2 id="agents-title">Built for agents.</h2>
-          <p class="sub">Command line, MCP and HTTP, on this Mac.</p>
-        </div>
-        <pre class="code"><span class="c"># Any shell or agent</span>
-omni search "invoice from february" --top-k 5
-
-<span class="c"># Claude Code over MCP</span>
-claude mcp add --transport http omni http://127.0.0.1:51234/mcp
-
-<span class="c"># Any HTTP client</span>
-curl http://127.0.0.1:51234/v1/search -d '{"query": "invoice from february", "top_k": 5}'</pre>
-        <dl class="api">
-          <div class="api-row"><dt>Search</dt><dd><code>/v1/search</code></dd></div>
-          <div class="api-row"><dt>OCR</dt><dd><code>/v1/chat/completions</code> &middot; <code>/v1/ocr</code></dd></div>
-          <div class="api-row"><dt>Embeddings</dt><dd>OpenAI &middot; Jina &middot; Cohere &middot; Gemini</dd></div>
-          <div class="api-row"><dt>Tags</dt><dd><code>/v1/tag</code> &middot; <code>/v1/files/tags</code></dd></div>
-          <div class="api-row"><dt>Index</dt><dd><code>/v1/sources</code> &middot; <code>/v1/files/status</code></dd></div>
-          <div class="api-row"><dt>Command line</dt><dd><code>omni</code> &middot; SKILL.md</dd></div>
-          <div class="api-row"><dt>MCP</dt><dd>11 tools</dd></div>
+        <dl class="more">
+          <div><dt>Filters</dt><dd>Type <code>type:image</code>, <code>in:Documents</code>, <code>date:month</code> or <code>-ext:pdf</code> among your words.</dd></div>
+          <div><dt>Always current</dt><dd>New, changed, renamed and deleted files are picked up as they happen.</dd></div>
+          <div><dt>Copies</dt><dd>Identical and near-identical files stack into one result.</dd></div>
+          <div><dt>Folders</dt><dd>Browse, sort, Quick Look and drag files out as you do in Finder.</dd></div>
+          <div><dt>Shortcuts, Siri</dt><dd>Search from a shortcut, by voice, or on text selected in any app.</dd></div>
+          <div><dt>Clipboard</dt><dd>What you copied, kept and searchable, if you turn it on.</dd></div>
+          <div><dt>Neural Engine</dt><dd>Embed on the Neural Engine (ANE) and leave the GPU to other apps.</dd></div>
+          <div><dt>Decisions</dt><dd>An optional model that answers yes or no, picks an option or scores a text.</dd></div>
         </dl>
       </div>
     </section>
 
-    <section id="benchmark" aria-labelledby="bench-title">
+    <section class="sec" id="films" aria-labelledby="films-title">
       <div class="wrap">
-        <div class="head-center">
-          <h2 id="bench-title">Benchmarks.</h2>
-          <p class="sub">Community runs on the same generated data.</p>
-        </div>
-        <p class="profiling-meta" id="profiling-meta" hidden></p>
-        <div class="bench" id="profiling-content">
-          <div class="profiling-empty" id="profiling-loading">Loading community benchmarks&hellip;</div>
-        </div>
-      </div>
-    </section>
-
-    <section id="faq" aria-labelledby="faq-title">
-      <div class="wrap narrow">
-        <h2 id="faq-title">FAQ</h2>
-        <div id="faq-content" class="faq-content">
-          <p class="faq-loading">Loading&hellip;</p>
+        <h2 id="films-title">Two short films</h2>
+        <div class="films">
+          <div class="film-box">
+            <button class="film" data-film="assets/omni-intro.mp4?v=06315c34" data-vtt="assets/omni-intro.vtt?v=44058a4c" aria-label="Play the launch film, 2 minutes 25 seconds"><img src="assets/omni-intro-poster.jpg?v=429271b3" width="1280" height="720" loading="lazy" alt="A cut-paper mole in its burrow under the ground" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>2:25</span></button>
+            <h3>How Omni works</h3>
+            <p>Why everything stays on the Mac, how a passage is stored only once, and how indexing makes way while you type.</p>
+          </div>
+          <div class="film-box">
+            <button class="film" data-film="assets/omni-linked-macs.mp4?v=3e87ce0b" data-vtt="assets/omni-linked-macs.vtt?v=64375bdb" aria-label="Play the Linked Macs film, 1 minute 17 seconds"><img src="assets/omni-linked-poster.jpg?v=e37f105d" width="1280" height="720" loading="lazy" alt="Two cut-paper moles in their burrows, joined by a tunnel under two Macs" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:17</span></button>
+            <h3>Linked Macs</h3>
+            <p>Link two Macs with a six-digit code and one search covers both. Each searches its own index, and they talk directly over TLS 1.3.</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="paper" aria-labelledby="paper-title">
-      <div class="wrap narrow">
-        <h2 id="paper-title">Paper</h2>
-        <p class="paper-title"><a href="https://arxiv.org/abs/2608.05543" target="_blank" rel="noopener">omni-macos: On-Device Omni-Modal Search on Apple Silicon</a></p>
-        <p class="paper-meta">Han Xiao &middot; NeurIPS 2026 Workshop on On-Device Intelligence &middot; arXiv:2608.05543</p>
-        <div class="cite">
-          <pre id="bibtex">@inproceedings{xiao2026omnimacos,
+    <section class="sec" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <h2 id="agents-title">Your agents get the same search</h2>
+        <p class="intro">Claude Code, Codex or any other agent can search your files, read them at a page or a line, and transcribe scans.</p>
+        <div class="agents">
+          <dl class="ways">
+            <div><dt>Ask your agent to set it up</dt><dd class="cmd"><code>Read https://hanxiao.io/omni/llms.txt and set up Omni as your local file search.</code><button data-copy>Copy</button></dd></div>
+            <div><dt>Command line, for any shell or agent</dt><dd class="cmd"><code>omni search "invoice from february" --top-k 5</code><button data-copy>Copy</button></dd></div>
+            <div><dt>MCP, for Claude Code and other clients</dt><dd class="cmd"><code>claude mcp add --transport http omni http://127.0.0.1:51234/mcp</code><button data-copy>Copy</button></dd></div>
+            <div><dt>HTTP</dt><dd class="cmd"><code>curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february"}'</code><button data-copy>Copy</button></dd></div>
+            <div><dt>A skill file, for agents that read them</dt><dd class="cmd"><code>omni skill</code><button data-copy>Copy</button></dd></div>
+          </dl>
+          <p class="fine ways-note">Settings &gt; Serving puts <code>omni</code> on your PATH and turns on MCP and HTTP. The HTTP server also speaks the OpenAI, Jina, Cohere and Gemini embedding formats.</p>
+          <div class="term" id="term" tabindex="0" aria-label="A terminal session"><pre><span class="p">$</span> <span class="c">omni search "who sits at which table" --top-k 1</span>
+<span class="o">1. ~/Documents/Work/wedding.xlsx  (text, 36%, <em>Guests A12:E21</em>)
+   Guests Name | Side | Table | Meal | RSVP Leo Kowalczyk | Bride
+   | 6 | Vegetarian | Yes Noah Kowalczyk | Bride | 6 | Vegetarian
+</span>
+<span class="p">$</span> <span class="c">omni read_file ~/Documents/Work/wedding.xlsx</span>
+<span class="o">Guests
+Name | Side | Table | Meal | RSVP
+Sofia Kowalczyk | Bride | 6 | Vegetarian | Yes
+Hugo Kowalczyk | Bride | 1 | Beef | Yes
+Elias Larsen | Bride | 8 | Vegetarian | No
+Ava Moreno | Bride | 4 | Vegetarian | Yes
+</span>
+<span class="p">$</span> <span class="c">omni search "rocket lifting off" --kinds video --top-k 1</span>
+<span class="o">1. ~/Movies/Apollo 11 launch.mp4  (video, 68%, 660x500, 1:00)
+   rocket, astronauts, launches, firing, explosion
+</span></pre></div>
+        </div>
+        <dl class="more tools">
+          <div><dt><code>search</code></dt><dd>Ranks files by meaning, with filters and paging.</dd></div>
+          <div><dt><code>search_inline</code></dt><dd>Ranks passages inside the files or folders you name.</dd></div>
+          <div><dt><code>read_file</code></dt><dd>Reads a file by page, line or offset. An image comes back as a picture.</dd></div>
+          <div><dt><code>file_status</code></dt><dd>Says whether files are indexed and current.</dd></div>
+          <div><dt><code>ocr</code></dt><dd>Transcribes a scan or an image to Markdown.</dd></div>
+          <div><dt><code>tag_image</code></dt><dd>Says what is in an image, in a few words.</dd></div>
+          <div><dt><code>decide</code></dt><dd>Answers yes or no, picks an option or scores a text. Needs the decision model.</dd></div>
+          <div><dt><code>get_linked_file</code></dt><dd>Copies a file from a linked Mac.</dd></div>
+          <div><dt><code>list_sources</code></dt><dd>Lists the indexed folders and Photos albums.</dd></div>
+          <div><dt><code>add_source</code></dt><dd>Adds one. <code>pause_source</code> and <code>remove_source</code> do the rest.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap">
+        <h2 id="privacy-title">What uses the network</h2>
+        <p class="intro">Indexing, search, tagging and OCR run on the Mac. There is no account and no analytics. The network is used for this, and for nothing else.</p>
+        <table class="rows">
+          <thead><tr><th scope="col">When</th><th scope="col">What</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">First launch</th><td>Downloads the search model: 1.9 GB, or 3.1 GB for the larger one. The OCR and decision models are optional downloads.</td></tr>
+            <tr><th scope="row">Once a day</th><td>Asks this site whether there is a newer version, and downloads it if you say so.</td></tr>
+            <tr><th scope="row">If you link a Mac</th><td>Your two Macs talk directly, encrypted, with keys pinned when you link them.</td></tr>
+            <tr><th scope="row">If you connect an agent</th><td>Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it.</td></tr>
+            <tr><th scope="row">If you share a benchmark</th><td>Sends the timings with your chip, memory and macOS version. Off by default.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" id="speed" aria-labelledby="speed-title">
+      <div class="wrap">
+        <h2 id="speed-title">Speed</h2>
+        <!-- build:speed --><p class="intro">The same benchmark on 9 Macs, median per Mac, on an index of 946,568 passages. Nano is the model Omni installs; Small finds more and takes longer.</p><table class="speed"><thead><tr><th scope="col">Mac</th><th scope="col" class="meter">Photos indexed a second</th><th scope="col">Search with words</th><th scope="col" class="opt">Search with a picture</th><th scope="col" class="opt">Index one saved edit</th></tr></thead><tbody><tr><th scope="row">M3 Ultra <small>512 GB, Nano</small></th><td class="meter"><span><i style="--w:100%;--n:0"></i>65</span></td><td>6.7 ms</td><td class="opt">31 ms</td><td class="opt">8.7 ms</td></tr><tr><th scope="row">M1 Ultra <small>128 GB, Nano</small></th><td class="meter"><span><i style="--w:60%;--n:1"></i>39</span></td><td>5.2 ms</td><td class="opt">63 ms</td><td class="opt">16 ms</td></tr><tr><th scope="row">M4 Pro <small>48 GB, Nano</small></th><td class="meter"><span><i style="--w:46%;--n:2"></i>30</span></td><td>9.2 ms</td><td class="opt">68 ms</td><td class="opt">15 ms</td></tr><tr><th scope="row">M3 Pro <small>18 GB, Nano</small></th><td class="meter"><span><i style="--w:31%;--n:3"></i>20</span></td><td>12 ms</td><td class="opt">104 ms</td><td class="opt">19 ms</td></tr><tr><th scope="row">M1 Pro <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:29%;--n:4"></i>19</span></td><td>12 ms</td><td class="opt">111 ms</td><td class="opt">27 ms</td></tr><tr><th scope="row">M4 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:25%;--n:5"></i>16</span></td><td>13 ms</td><td class="opt">128 ms</td><td class="opt">21 ms</td></tr><tr><th scope="row">M2 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:18%;--n:6"></i>12</span></td><td>17 ms</td><td class="opt">187 ms</td><td class="opt">31 ms</td></tr><tr><th scope="row">M5 Max <small>128 GB, Small</small></th><td class="meter"><span><i style="--w:75%;--n:7"></i>48</span></td><td>5.1 ms</td><td class="opt">43 ms</td><td class="opt">19 ms</td></tr><tr><th scope="row">M3 Pro <small>36 GB, Small</small></th><td class="meter"><span><i style="--w:12%;--n:8"></i>8</span></td><td>19 ms</td><td class="opt">245 ms</td><td class="opt">53 ms</td></tr></tbody></table><p class="fine">Omni v0.17.3 to v0.20.5. <a href="benchmarks/">All results</a></p><!-- /build:speed -->
+      </div>
+    </section>
+
+    <section class="sec" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <h2 id="faq-title">Questions</h2>
+        <div class="qa"><!-- build:faq --><details><summary>Does anything leave my Mac?</summary><div class="a">Not from indexing, search, tagging or OCR: they run on the Mac. The network is used to download models, to check for a new version once a day, and to talk to Macs you link, directly and encrypted. Benchmark timings are sent only if you turn on Share results. With the network off, everything but those keeps working.</div></details><details><summary>How is Omni different from Spotlight?</summary><div class="a">Spotlight is quick at app names, file names and exact words. Omni compares the meaning of what you type with what is in each file, so it finds a photo by what it shows, a recording by what is said in it and a note written in another language, and it names the page, line or moment. The two work side by side.</div></details><details><summary>Which Macs does Omni run on?</summary><div class="a">Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more.</div></details><details><summary>What does Omni download on first launch?</summary><div class="a">The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.</div></details><details><summary>How long does the first index take?</summary><div class="a">It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.</div></details><details><summary>How do I connect Claude Code or another MCP client?</summary><div class="a">In Settings &gt; Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni <code>http://127.0.0.1:51234/mcp</code>.</div></details><details><summary>What does Omni cost?</summary><div class="a">Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.</div></details><details><summary>How do I remove Omni?</summary><div class="a">Quit it and drag it from Applications to the Trash. The models, the index and the caches are in ~/Library/Application Support/Omni; delete that folder too. Your own files are never changed by indexing.</div></details><!-- /build:faq --></div>
+        <!-- build:more-faq --><p class="after"><a href="help/">All 76 questions and answers</a></p><!-- /build:more-faq -->
+      </div>
+    </section>
+
+    <section class="sec" id="paper" aria-labelledby="paper-title">
+      <div class="wrap paper">
+        <div>
+          <h2 id="paper-title">The paper</h2>
+          <p><a href="https://arxiv.org/abs/2608.05543">omni-macos: On-Device Omni-Modal Search on Apple Silicon</a></p>
+          <p>Han Xiao. NeurIPS 2026 Workshop on On-Device Intelligence.</p>
+        </div>
+        <div class="cite"><pre>@inproceedings{xiao2026omnimacos,
   title     = {omni-macos: On-Device Omni-Modal Search on Apple Silicon},
   author    = {Xiao, Han},
   booktitle = {NeurIPS 2026 Workshop on On-Device Intelligence},
@@ -624,535 +306,48 @@ curl http://127.0.0.1:51234/v1/search -d '{"query": "invoice from february", "to
   eprint    = {2608.05543},
   archivePrefix = {arXiv},
   url       = {https://arxiv.org/abs/2608.05543}
-}</pre>
-          <button class="copy glass" type="button" data-copy="bibtex">Copy</button>
-        </div>
+}</pre><button data-copy>Copy</button></div>
+      </div>
+    </section>
+
+    <section class="end" id="download" aria-labelledby="end-title">
+      <div class="wrap">
+        <h2 id="end-title">Try it on your own files</h2>
+        <p class="intro">Open the disk image, drag Omni to Applications, pick your folders. You can search while it indexes.</p>
+        <div class="actions"><a class="btn go" data-dl href="Omni-0.23.1.dmg">Download for Mac</a></div>
+        <p class="fine">Free. Apple silicon, macOS 14 or later.</p>
+        <img class="mound" src="assets/mole-mound.webp?v=b1b68845" width="640" height="591" alt="" loading="lazy" />
       </div>
     </section>
   </main>
 
-  <footer>
-    <div class="wrap foot">
-      <span>Apache 2.0 &middot; weights CC BY-NC 4.0</span>
-      <nav aria-label="Links">
-        <a href="https://github.com/hanxiao/omni-macos" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/hanxiao/omni-macos/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://arxiv.org/abs/2608.05543" target="_blank" rel="noopener">arXiv</a>
-              </nav>
+  <footer class="soil">
+    <div class="wrap cols">
+      <div>
+        <h3>Omni <span class="dl-ver">v0.23.1</span></h3>
+        <p>Signed and notarized by Apple. MD5 <code class="dl-md5">d090a0a3c1bef3f408d853a5b1b83ce5</code></p>
+        <p>The code is Apache 2.0. The model weights are CC BY-NC 4.0.</p>
+      </div>
+      <div>
+        <h3>Learn more</h3>
+        <ul>
+          <li><a href="help/">Help</a></li>
+          <li><a href="benchmarks/">All benchmark results</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md">Command line</a></li>
+          <li><a href="llms.txt">For agents (llms.txt)</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Project</h3>
+        <ul>
+          <li><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/releases">Releases</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/issues">Report a problem</a></li>
+          <li><a href="https://arxiv.org/abs/2608.05543">Paper on arXiv</a></li>
+        </ul>
+      </div>
     </div>
   </footer>
-
-  <script>
-  (function () {
-    // Gallery paddles: a card at a time; disabled at either end. Swipe and trackpad scroll natively.
-    var g = document.getElementById("gallery");
-    if (!g) return;
-    var paddles = document.querySelectorAll(".g-paddle");
-    function step() {
-      var cards = g.querySelectorAll(".g-card");
-      return cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : g.clientWidth;
-    }
-    function update() {
-      var max = g.scrollWidth - g.clientWidth - 2;
-      paddles[0].disabled = g.scrollLeft <= 2;
-      paddles[1].disabled = g.scrollLeft >= max;
-    }
-    paddles.forEach(function (p) {
-      p.addEventListener("click", function () {
-        g.scrollBy({ left: step() * Number(p.getAttribute("data-dir")), behavior: "smooth" });
-      });
-    });
-    g.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
-    update();
-  })();
-  </script>
-
-  <script>
-  (function () {
-    var b = document.querySelector("[data-copy]");
-    if (!b) return;
-    b.addEventListener("click", function () {
-      var t = document.getElementById(b.getAttribute("data-copy")).textContent;
-      var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1600); };
-      if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, function () {});
-    });
-  })();
-  </script>
-
-  <script>
-  (function () {
-    var ENDPOINT = "https://hanxiao.io/omni/profiling";
-    // Chip line colors - mid-saturation hues readable on both light and dark panels.
-    var PALETTE = ["#4f8ef7", "#34c08b", "#f2a33c", "#e0566e", "#9a6cf2",
-                   "#2ab7c9", "#c08a3e", "#7d9c4a", "#d164b6", "#8aa0b4"];
-
-    function esc(s) {
-      return String(s).replace(/[&<>"]/g, function (c) {
-        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
-      });
-    }
-    function fmt1(n) {
-      return (typeof n === "number" && isFinite(n)) ? n.toFixed(1) : "\u2014";
-    }
-    function fmtInt(n) {
-      return (typeof n === "number" && isFinite(n))
-        ? Math.round(n).toLocaleString("en-US") : "\u2014";
-    }
-    function gb(bytes) {
-      if (typeof bytes !== "number" || !isFinite(bytes)) return "\u2014";
-      return (bytes / 1073741824).toFixed(0) + " GB";
-    }
-    function relTime(ms) {
-      if (typeof ms !== "number" || !isFinite(ms)) return "";
-      var diff = Math.max(0, Date.now() - ms);
-      var s = Math.floor(diff / 1000);
-      if (s < 60) return "just now";
-      var m = Math.floor(s / 60);
-      if (m < 60) return m + (m === 1 ? " minute ago" : " minutes ago");
-      var h = Math.floor(m / 60);
-      if (h < 24) return h + (h === 1 ? " hour ago" : " hours ago");
-      var d = Math.floor(h / 24);
-      if (d < 30) return d + (d === 1 ? " day ago" : " days ago");
-      var mo = Math.floor(d / 30);
-      if (mo < 12) return mo + (mo === 1 ? " month ago" : " months ago");
-      var y = Math.floor(d / 365);
-      return y + (y === 1 ? " year ago" : " years ago");
-    }
-    function cmpVer(a, b) {
-      var A = String(a).split("."), B = String(b).split(".");
-      for (var i = 0; i < Math.max(A.length, B.length); i++) {
-        var d = (parseInt(A[i], 10) || 0) - (parseInt(B[i], 10) || 0);
-        if (d) return d;
-      }
-      return 0;
-    }
-    function niceStep(maxV) {
-      var raw = maxV / 4;
-      var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
-      var n = raw / mag;
-      return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
-    }
-
-    var EMPTY =
-      '<div class="profiling-empty">' +
-      '<strong>No results yet</strong>' +
-      '<span>Click the logo in About Omni five times, then run one in Settings &rsaquo; Performance with Share results on.</span>' +
-      "</div>";
-
-    function showEmpty() {
-      var content = document.getElementById("profiling-content");
-      if (content) content.innerHTML = EMPTY;
-      var meta = document.getElementById("profiling-meta");
-      if (meta) meta.hidden = true;
-    }
-
-    function hasTable(data) {
-      var b = data && data.bench;
-      return !!(b && b.runs > 0 && Array.isArray(b.machines) && b.machines.length && Array.isArray(b.rows));
-    }
-
-    function render(data) {
-      var content = document.getElementById("profiling-content");
-      if (!content) return;
-      if (view === null) view = hasTable(data) ? "tasks" : "history";
-      var tabs =
-        '<div class="bench-toggle mono" role="tablist" aria-label="Benchmark view">' +
-          ["tasks", "history"].map(function (v) {
-            return '<button role="tab" aria-selected="' + (view === v ? "true" : "false") + '" data-view="' + v + '"' +
-              (view === v ? ' class="on"' : "") + ">" + (v === "tasks" ? "Tasks" : "Indexing history") + "</button>";
-          }).join("") +
-        "</div>";
-      content.innerHTML = tabs + '<div id="bench-view"></div>';
-      var buttons = content.querySelectorAll("[data-view]");
-      for (var i = 0; i < buttons.length; i++) {
-        buttons[i].addEventListener("click", function () {
-          var v = this.getAttribute("data-view");
-          if (v && v !== view && lastData) { view = v; render(lastData); }
-        });
-      }
-      var holder = document.getElementById("bench-view");
-      if (view === "tasks") renderTable(data, holder);
-      else renderHistory(data, holder);
-    }
-
-    function shortChip(c) { return String(c || "Unknown").replace(/^Apple /, ""); }
-
-    // One cell's text. Latency rows show the median; under a bulk change, the median and the worst
-    // wait, since the worst wait is what the row is about.
-    function cellText(row, c) {
-      if (!c) return null;
-      function n(v) {
-        if (typeof v !== "number" || !isFinite(v)) return "\u2014";
-        var a = Math.abs(v);
-        return a >= 1000 ? Math.round(v).toLocaleString("en-US") : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
-      }
-      if (row.kind === "value") return esc(n(c.value));
-      if (row.kind === "conditions") {
-        return esc(n(c.cpu)) + ' <span class="mx">/ ' + esc(n(c.gpu)) + "</span>";
-      }
-      if (row.g === "Search under load" && typeof c.max === "number") {
-        return esc(n(c.p50)) + ' <span class="mx">/ ' + esc(n(c.max)) + "</span>";
-      }
-      return esc(n(c.p50));
-    }
-
-    // What else the Mac was doing while a group's rows were measured (its Conditions row).
-    function conditionsLine(m, group) {
-      var k = m.cells ? m.cells["Conditions/" + group] : null;
-      if (!k) return "";
-      var bits = [];
-      if (typeof k.cpu === "number") bits.push("other apps' CPU " + esc(k.cpu.toFixed(1)) + "%");
-      if (typeof k.gpu === "number") bits.push("GPU " + esc(k.gpu.toFixed(1)) + "%");
-      if (typeof k.clk === "number" && k.clk > 0.5) bits.push("clock up to " + esc(k.clk.toFixed(0)) + "% slower");
-      if (typeof k.swp === "number" && k.swp >= 1) bits.push(esc(k.swp.toFixed(0)) + " MB read back from swap");
-      return bits.length ? '<div class="cond">measured beside ' + bits.join(", ") + "</div>" : "";
-    }
-
-    function cellTip(row, m, c) {
-      var head = "<div class=\"t\">" + esc(row.t) + " \u00B7 " + esc(shortChip(m.chip)) + "</div>";
-      if (row.kind === "conditions") {
-        var lines = [];
-        if (typeof c.cpu === "number") lines.push("other apps' CPU <strong>" + esc(c.cpu.toFixed(1)) + "%</strong> of all cores");
-        if (typeof c.gpu === "number") lines.push("other apps' GPU <strong>" + esc(c.gpu.toFixed(1)) + "%</strong> of its time");
-        if (typeof c.clk === "number") lines.push("clock at most <strong>" + esc(c.clk.toFixed(1)) + "%</strong> below the run's fastest");
-        if (typeof c.swp === "number") lines.push("<strong>" + esc(c.swp.toFixed(0)) + " MB</strong> read back from swap");
-        return head + "<div>" + lines.join("</div><div>") + "</div><div class=\"cond\">median over the cases behind these rows</div>";
-      }
-      var cond = conditionsLine(m, row.g);
-      if (row.kind === "value") return head + "<div><strong>" + esc(String(c.value)) + "</strong> " + esc(row.u) + "</div>" + cond;
-      var parts = ["p50", "p95", "p99", "max"].filter(function (k) { return typeof c[k] === "number"; })
-        .map(function (k) { return k + " <strong>" + esc(String(c[k])) + "</strong>"; });
-      var op = typeof c.op === "number" ? "<div>the change itself took " + esc(c.op.toFixed(1)) + " s</div>" : "";
-      return head + "<div>" + parts.join(" \u00B7 ") + " ms</div>" + op + cond;
-    }
-
-    function renderTable(data, holder) {
-      var meta = document.getElementById("profiling-meta");
-      if (!hasTable(data)) {
-        holder.innerHTML = EMPTY;
-        if (meta) meta.hidden = true;
-        return;
-      }
-      var b = data.bench;
-      var machines = b.machines;
-      if (meta) {
-        var rel = relTime(data.updatedAt);
-        meta.innerHTML =
-          fmtInt(b.runs) + (b.runs === 1 ? " run" : " runs") +
-          '<span class="dot">&middot;</span>' + machines.length + (machines.length === 1 ? " Mac" : " Macs") +
-          (b.latestVersion ? '<span class="dot">&middot;</span>latest v' + esc(b.latestVersion) : "") +
-          (rel ? '<span class="dot">&middot;</span>updated ' + esc(rel) : "");
-        meta.hidden = false;
-      }
-      var head = "<thead><tr><th>Task</th>" + machines.map(function (m) {
-        var hw = [typeof m.releaseYear === "number" ? m.releaseYear : null,
-                  typeof m.memoryBytes === "number" ? gb(m.memoryBytes) : null].filter(Boolean).join(" \u00B7 ");
-        var run = [m.model || null, (m.runs || 1) + ((m.runs || 1) === 1 ? " run" : " runs")].filter(Boolean).join(" \u00B7 ");
-        return "<th>" + esc(shortChip(m.chip)) + '<span class="mach">' + esc(hw) + '</span><span class="mach">' + esc(run) + "</span></th>";
-      }).join("") + "</tr></thead>";
-      var body = "", group = null;
-      b.rows.forEach(function (row) {
-        if (row.g !== group) {
-          group = row.g;
-          body += '<tr class="grp"><td colspan="' + (machines.length + 1) + '">' + esc(group) + "</td></tr>";
-        }
-        var worst = row.g === "Search under load" && machines.some(function (m) {
-          var c = m.cells ? m.cells[row.g + "/" + row.t] : null;
-          return c && typeof c.max === "number";
-        });
-        var unit = worst ? "ms, median / worst" : row.kind === "conditions" ? "other apps, % CPU / GPU" : row.u;
-        body += "<tr><td>" + esc(row.t) + '<span class="unit">' + esc(unit) + "</span></td>" +
-          machines.map(function (m) {
-            var c = m.cells ? m.cells[row.g + "/" + row.t] : null;
-            var text = cellText(row, c);
-            if (text === null) return '<td class="na">\u2013</td>';
-            return '<td class="v" data-tip="' + esc(cellTip(row, m, c)) + '">' + text + "</td>";
-          }).join("") + "</tr>";
-      });
-      holder.innerHTML =
-        '<div class="bench-panel"><div class="bench-table-wrap"><table class="bench-table">' + head +
-        "<tbody>" + body + "</tbody></table></div></div>" +
-        '<p class="bench-note">Medians over each Mac&rsquo;s runs. Search under load: a search every 50&nbsp;ms during one bulk change to a 946,568-row index. ' +
-        'Each Mac measures beside whatever else it is running; Conditions gives the other apps&rsquo; share of the CPU and GPU behind each group of rows.</p>';
-      wireTips(holder, "td.v", null);
-    }
-
-    var tipEl = null;
-    function tipNode() {
-      if (!tipEl) {
-        tipEl = document.getElementById("bench-tip");
-        if (!tipEl) {
-          tipEl = document.createElement("div");
-          tipEl.id = "bench-tip";
-          tipEl.hidden = true;
-          document.body.appendChild(tipEl);
-        }
-      }
-      return tipEl;
-    }
-    function moveTip(e) {
-      var tip = tipNode(), pad = 14;
-      var tw = tip.offsetWidth, th = tip.offsetHeight;
-      var px = e.clientX + pad, py = e.clientY + pad;
-      if (px + tw > window.innerWidth - 8) px = e.clientX - tw - pad;
-      if (py + th > window.innerHeight - 8) py = e.clientY - th - pad;
-      tip.style.left = px + "px";
-      tip.style.top = py + "px";
-    }
-    // Hover tips by delegation: elements matching `sel` carry their payload in data-tip.
-    function wireTips(root, sel, onEnter, onLeave) {
-      root.addEventListener("mouseover", function (e) {
-        var el = e.target.closest ? e.target.closest(sel) : null;
-        if (!el || !root.contains(el)) return;
-        var tip = tipNode();
-        tip.innerHTML = el.getAttribute("data-tip") || "";
-        tip.hidden = false;
-        if (onEnter) onEnter(el);
-        moveTip(e);
-      });
-      root.addEventListener("mousemove", function (e) { if (!tipNode().hidden) moveTip(e); });
-      root.addEventListener("mouseout", function (e) {
-        var el = e.target.closest ? e.target.closest(sel) : null;
-        if (!el) return;
-        tipNode().hidden = true;
-        if (onLeave) onLeave(el);
-      });
-    }
-
-    function renderHistory(data, content) {
-      var meta = document.getElementById("profiling-meta");
-
-      var byChip = (data && Array.isArray(data.byChip)) ? data.byChip.slice() : [];
-      var total = (data && typeof data.totalRuns === "number") ? data.totalRuns : 0;
-      // Only chips that carry a per-version series can be plotted.
-      var chips = byChip.filter(function (c) {
-        return Array.isArray(c.versions) && c.versions.length > 0;
-      });
-
-      if (!total || chips.length === 0) {
-        content.innerHTML = EMPTY;
-        if (meta) meta.hidden = true;
-        return;
-      }
-
-      if (meta) {
-        var rel = relTime(data.updatedAt);
-        meta.innerHTML =
-          fmtInt(total) + (total === 1 ? " run" : " runs") +
-          '<span class="dot">&middot;</span>' + chips.length + (chips.length === 1 ? " chip" : " chips") +
-          (data.latestVersion ? '<span class="dot">&middot;</span>latest v' + esc(data.latestVersion) : "") +
-          (rel ? '<span class="dot">&middot;</span>updated ' + esc(rel) : "");
-        meta.hidden = false;
-      }
-
-      // Legend/color order: fastest chip (by overall median tok/s) first.
-      chips.sort(function (a, b) {
-        return (b.medianTokensPerSec || 0) - (a.medianTokensPerSec || 0);
-      });
-
-      // X domain: every app version seen on any chip, semver order.
-      var verSet = {};
-      chips.forEach(function (c) {
-        c.versions.forEach(function (v) { if (v && v.version) verSet[v.version] = true; });
-      });
-      var versions = Object.keys(verSet).sort(cmpVer);
-      var vIndex = {};
-      versions.forEach(function (v, i) { vIndex[v] = i; });
-
-      // Metric accessor: tokens/s (throughput of the model) or files/s (end-to-end indexing rate).
-      var isTPS = metric === "tps";
-      function yVal(v) {
-        var n = isTPS ? v.medianTokensPerSec : v.medianFilesPerSec;
-        return (typeof n === "number" && isFinite(n)) ? n : 0;
-      }
-
-      // Y domain: 0 .. max with headroom.
-      var yMax = isTPS ? 1 : 0.1;
-      chips.forEach(function (c) {
-        c.versions.forEach(function (v) { yMax = Math.max(yMax, yVal(v)); });
-      });
-      yMax *= 1.1;
-
-      var W = 920, H = 380;
-      var m = { t: 14, r: 44, b: 48, l: 64 };   // right margin fits the last centered x-label
-      var pw = W - m.l - m.r, ph = H - m.t - m.b;
-      function x(ver) {
-        var i = vIndex[ver] || 0;
-        return m.l + (versions.length <= 1 ? pw / 2 : pw * i / (versions.length - 1));
-      }
-      function y(v) { return m.t + ph * (1 - v / yMax); }
-
-      // Grid + Y ticks (k-format for big tokens/s values, one decimal for small files/s values).
-      var step = niceStep(yMax);
-      function tickLabel(t) {
-        if (t >= 1000) return (t / 1000) + "k";
-        if (step < 1) return t.toFixed(1);
-        return String(Math.round(t));
-      }
-      var grid = "", yTicks = "";
-      for (var t = 0; t <= yMax; t += step) {
-        var yy = y(t).toFixed(1);
-        grid += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + yy + '" y2="' + yy + '"/>';
-        yTicks += '<text x="' + (m.l - 10) + '" y="' + yy + '" text-anchor="end" dominant-baseline="middle">' +
-          tickLabel(t) + "</text>";
-      }
-
-      // X labels: at most ~8, always including the first and last version.
-      var every = Math.max(1, Math.ceil(versions.length / 8));
-      var xTicks = versions.map(function (v, i) {
-        if (i % every !== 0 && i !== versions.length - 1) return "";
-        return '<text x="' + x(v).toFixed(1) + '" y="' + (H - m.b + 20) + '" text-anchor="middle">v' + esc(v) + "</text>";
-      }).join("");
-
-      // Series: a polyline + dots per chip. Dots carry their tooltip payload in data- attrs.
-      var series = chips.map(function (c, ci) {
-        var color = PALETTE[ci % PALETTE.length];
-        var pts = c.versions.slice().sort(function (a, b) { return cmpVer(a.version, b.version); });
-        var line = pts.length > 1
-          ? '<polyline stroke="' + color + '" points="' +
-            pts.map(function (v) {
-              return x(v.version).toFixed(1) + "," + y(yVal(v)).toFixed(1);
-            }).join(" ") + '"/>'
-          : "";
-        var dots = pts.map(function (v) {
-          var tip = [
-            "<div class=\"t\">" + esc(c.chip || "Unknown") +
-              (typeof c.releaseYear === "number" ? " (" + c.releaseYear + ")" : "") +
-              " \u00B7 v" + esc(v.version) + "</div>",
-            "<div><strong>" + fmtInt(v.medianTokensPerSec) + "</strong> tokens/s" +
-              (typeof v.medianFilesPerSec === "number" ? " \u00B7 <strong>" + fmt1(v.medianFilesPerSec) + "</strong> files/s" : "") + "</div>",
-            "<div>" + (v.runs || 1) + ((v.runs || 1) === 1 ? " run" : " runs") +
-              " \u00B7 " + gb(c.memoryBytes) + " memory \u00B7 " + gb(c.vramBytes) + " GPU</div>",
-            (Array.isArray(c.macosVersions) && c.macosVersions.length
-              ? "<div>macOS " + esc(c.macosVersions.filter(Boolean).join(", ")) + "</div>" : ""),
-          ].join("");
-          return '<circle class="bench-dot" r="4.5" fill="' + color + '" cx="' + x(v.version).toFixed(1) +
-            '" cy="' + y(yVal(v)).toFixed(1) + '" data-tip="' + esc(tip) + '" data-series="' + ci + '"/>';
-        }).join("");
-        return '<g class="bench-series" data-series="' + ci + '">' + line + dots + "</g>";
-      }).join("");
-
-      var legend = chips.map(function (c, ci) {
-        var color = PALETTE[ci % PALETTE.length];
-        return '<span><span class="sw" style="background:' + color + '"></span>' + esc(c.chip || "Unknown") +
-          (typeof c.releaseYear === "number" ? '<span class="chip-year">' + c.releaseYear + "</span>" : "") + "</span>";
-      }).join("");
-
-      var toggle =
-        '<div class="bench-toggle mono" role="tablist" aria-label="Chart metric">' +
-          '<button role="tab" aria-selected="' + (isTPS ? "true" : "false") + '" data-metric="tps"' +
-            (isTPS ? ' class="on"' : "") + '>tokens/s</button>' +
-          '<button role="tab" aria-selected="' + (!isTPS ? "true" : "false") + '" data-metric="fps"' +
-            (!isTPS ? ' class="on"' : "") + '>files/s</button>' +
-        "</div>";
-
-      content.innerHTML =
-        toggle +
-        '<div class="bench-panel">' +
-          '<svg class="bench-svg" id="bench-svg" viewBox="0 0 ' + W + " " + H + '" role="img" ' +
-            'aria-label="Indexing throughput in tokens per second by Omni version, one line per Apple chip">' +
-            '<g class="bench-grid">' + grid + "</g>" +
-            '<g class="bench-axis">' + yTicks + xTicks +
-              '<text class="axis-name" x="' + (m.l + pw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">Omni version</text>' +
-              '<text class="axis-name" transform="translate(14 ' + (m.t + ph / 2) + ') rotate(-90)" text-anchor="middle">' +
-                (isTPS ? "tokens / s" : "files / s") + "</text>" +
-            "</g>" + series +
-          "</svg>" +
-          '<div class="bench-legend">' + legend + "</div>" +
-        "</div>";
-
-      // Tooltip + line spotlight (event delegation; dots carry their payload).
-      var svg = document.getElementById("bench-svg");
-      wireTips(svg, ".bench-dot", function (dot) {
-        dot.setAttribute("r", "6.5");
-        svg.classList.add("focusing");
-        var si = dot.getAttribute("data-series");
-        var groups = svg.querySelectorAll(".bench-series");
-        for (var i = 0; i < groups.length; i++) {
-          groups[i].classList.toggle("focus", groups[i].getAttribute("data-series") === si);
-        }
-      }, function (dot) {
-        dot.setAttribute("r", "4.5");
-        svg.classList.remove("focusing");
-      });
-
-      var buttons = content.querySelectorAll("[data-metric]");
-      for (var bi = 0; bi < buttons.length; bi++) {
-        buttons[bi].addEventListener("click", function () {
-          var m2 = this.getAttribute("data-metric");
-          if (m2 && m2 !== metric && lastData) {
-            metric = m2;
-            render(lastData);
-          }
-        });
-      }
-    }
-
-    var lastData = null;
-    var view = null;      // "tasks" | "history"; null picks tasks once any table run exists
-    var metric = "tps";   // "tps" (tokens/s) | "fps" (files/s), the history chart
-
-    function load() {
-      fetch(ENDPOINT, { method: "GET" })
-        .then(function (r) {
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          return r.json();
-        })
-        .then(function (data) { lastData = data; render(data); })
-        .catch(function () { showEmpty(); });
-    }
-
-    // expose render for local testing; real load runs on DOM ready
-    window.__omniProfilingRender = render;
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", load);
-    } else {
-      load();
-    }
-  })();
-  </script>
-
-  <script>
-  (function () {
-    function esc(s) {
-      return String(s).replace(/[&<>"]/g, function (c) {
-        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
-      });
-    }
-    fetch("faq.json", { cache: "no-cache" })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (data) {
-        var content = document.getElementById("faq-content");
-        if (!content || !data || !Array.isArray(data.categories)) return;
-        content.innerHTML = data.categories.map(function (cat) {
-          var items = (cat.items || []).map(function (it) {
-            var sc = it.shortcut ? ' <kbd class="faq-kbd">' + esc(it.shortcut) + "</kbd>" : "";
-            return '<details class="faq-item"><summary>' + esc(it.q) + sc +
-                   '</summary><div class="faq-a">' + esc(it.a) + "</div></details>";
-          }).join("");
-          return '<div class="faq-cat"><h3 class="faq-cat-title">' + esc(cat.title) +
-                 "</h3>" + items + "</div>";
-        }).join("");
-
-        // Structured data so the FAQ is eligible for rich results despite JS rendering.
-        var qa = [];
-        data.categories.forEach(function (c) {
-          (c.items || []).forEach(function (it) {
-            qa.push({ "@type": "Question", name: it.q,
-                      acceptedAnswer: { "@type": "Answer", text: it.a } });
-          });
-        });
-        var ld = document.createElement("script");
-        ld.type = "application/ld+json";
-        ld.textContent = JSON.stringify({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: qa });
-        document.head.appendChild(ld);
-      })
-      .catch(function () {
-        var content = document.getElementById("faq-content");
-        if (content) content.innerHTML = '<p class="faq-loading mono">Couldn’t load the FAQ.</p>';
-      });
-  })();
-  </script>
+  <script src="assets/site.js?v=9051500f" defer></script>
 </body>
 </html>

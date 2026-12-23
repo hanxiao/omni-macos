@@ -9,9 +9,8 @@ the plan; `clock.py` the measured score marks and where each line starts.
 2. `music.py <prefix> 3` asks Lyria for the score; the chosen one is used whole (`clock.SCORE`).
 3. New plates and sprites come from `../launch/gen.py` with the launch assets as references, cut out
    with `../work/launch/cutout`.
-4. App takes: two isolated instances of the release build linked over loopback (perf script steps
-   `linkwindow`, `linkpair`, `linkcode`, `linkaccept`, `waitfile`), recorded with
-   `../work/launch/recwin`; the second Mac's folder is generated photos, the first is the launch
-   film's index clone. Only queries whose visible results are landscapes.
+4. `takes.sh <demo home> <scratch> <Omni.app>` records the app: two isolated instances linked over
+   loopback on a virtual 2x display (`Tools/readme/demo-app.sh`), the demo home on one and its mountain
+   photos on the other. It pictures the pairing at each state and writes what `omni search` prints.
 5. `mix.py <out.wav>`, then `render.py stills <dir> t1,t2 --fast` to review and
    `render.py video <out.mp4>` for the master.

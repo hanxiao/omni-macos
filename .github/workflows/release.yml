@@ -180,19 +180,10 @@ jobs:
           git config --global user.email "han.xiao@jina.ai"
           git config --global user.name "Han Xiao"
           MD5=$(md5 -q "$DMG")
-          UPDATED=$(python3 -c 'import datetime; d = datetime.date.today(); print(f"{d:%B} {d.day}, {d.year}")')
           # The DMG ships under a VERSIONED filename (Omni-<version>.dmg). Each release is therefore a
           # brand-new URL Cloudflare has never cached, so a download can never serve a stale binary -
-          # which the old fixed Omni.dmg name did (CF caches the binary on a long TTL). The page stamps
-          # the version pill, every download href, and the MD5 (so users can verify the download).
-          stamp() {
-            sed -i '' "s#<span class=\"dl-ver\">v[0-9.]*</span>#<span class=\"dl-ver\">${VER}</span>#g" "$1"
-            sed -i '' "s#href=\"Omni[^\"]*\.dmg\"#href=\"Omni-${VERSION}.dmg\"#g" "$1"
-            sed -i '' "s#<span class=\"dl-md5\">[^<]*</span>#<span class=\"dl-md5\">${MD5}</span>#g" "$1"
-            # The link-preview labels Slack shows under the title: version, and the day it shipped.
-            sed -i '' "s#<meta name=\"twitter:data1\" content=\"[^\"]*\"#<meta name=\"twitter:data1\" content=\"${VER}\"#" "$1"
-            sed -i '' "s#<meta name=\"twitter:data2\" content=\"[^\"]*\"#<meta name=\"twitter:data2\" content=\"${UPDATED}\"#" "$1"
-          }
+          # which the old fixed Omni.dmg name did (CF caches the binary on a long TTL).
+          python3 Tools/site/build.py --refresh   # the community benchmark as it stands today
           # Self-healing deploy: the page (index.html + all assets) is owned by this repo's site/omni/
           # and pushed in full every release, so a dropped asset or an outside clobber self-repairs.
           rm -rf /tmp/site   # self-hosted runner reuses /tmp; a prior run's clone would block this one
@@ -208,7 +199,8 @@ jobs:
           # Manifest the in-app updater ("Check for Updates") reads to detect new versions.
           printf '{"version":"%s","url":"https://hanxiao.io/omni/Omni-%s.dmg","md5":"%s"}\n' \
             "$VERSION" "$VERSION" "$MD5" > /tmp/site/omni/latest.json
-          stamp /tmp/site/omni/index.html
+          # The version, every download address, the MD5 and the date, on the page and in its Markdown.
+          Tools/site/stamp.sh /tmp/site/omni "$VERSION" "$MD5"
           ( cd /tmp/site && git add -A omni && (git diff --cached --quiet || (git commit -m "omni: ${VER} (md5 ${MD5})" && git push)) )
           echo "updated hanxiao.io/omni to ${VER}, dmg Omni-${VERSION}.dmg md5 ${MD5}"
 
@@ -247,11 +239,11 @@ jobs:
           # Surgical purge of just the /omni URLs (GitHub Pages origin is already updated above).
           # Without this, Cloudflare serves the stale cached HTML/DMG until TTL expiry, making a
           # release look like it never landed. Blog deploys purge_everything; this only touches omni.
-          # Include the long-TTL assets (icon/favicon, og-image, latest.json): they change rarely, but
-          # when they do CF would otherwise serve the stale copy for the full max-age (4h).
+          # Include the long-TTL files whose address stays (icon, latest.json, the texts); every other
+          # asset carries its content hash (Tools/site/build.py) and needs no purge.
           curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE_ID}/purge_cache" \
             -H "Authorization: Bearer ${CF_API_TOKEN}" -H "Content-Type: application/json" \
-            --data "{\"files\":[\"https://hanxiao.io/omni/\",\"https://hanxiao.io/omni/index.html\",\"https://hanxiao.io/omni/${DMG_NAME}\",\"https://hanxiao.io/omni/latest.json\",\"https://hanxiao.io/omni/faq.json\",\"https://hanxiao.io/omni/assets/icon.png\",\"https://hanxiao.io/omni/assets/og-image.png\"]}" \
+            --data "{\"files\":[\"https://hanxiao.io/omni/\",\"https://hanxiao.io/omni/index.html\",\"https://hanxiao.io/omni/${DMG_NAME}\",\"https://hanxiao.io/omni/latest.json\",\"https://hanxiao.io/omni/faq.json\",\"https://hanxiao.io/omni/llms.txt\",\"https://hanxiao.io/omni/index.md\",\"https://hanxiao.io/omni/help/\",\"https://hanxiao.io/omni/benchmarks/\",\"https://hanxiao.io/omni/assets/icon.png\"]}" \
             && echo "purged Cloudflare cache for /omni" || echo "Cloudflare purge failed (non-fatal)"
 
       # Self-hosted hygiene: the cert import adds a temp build.keychain to the user search list -

@@ -1,394 +1,439 @@
 {
-  "categories": [
+ "categories": [
+  {
+   "title": "Getting started",
+   "items": [
     {
-      "title": "Getting started",
-      "items": [
-        {
-          "q": "What is Omni?",
-          "a": "A native macOS app that searches your files by meaning. A fully local embedding model indexes text, PDFs, images, audio, and video into one vector space, and search ranks files by similarity to your query. Linked Macs extends the same search to your other Macs running Omni.",
-          "shortcut": ""
-        },
-        {
-          "q": "What does Omni download on first launch?",
-          "a": "The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I choose what gets indexed?",
-          "a": "Click Add... in the sidebar's Index section and pick one or more folders, or your Photos library. New sources start indexing right away.",
-          "shortcut": ""
-        },
-        {
-          "q": "Where is the list of keyboard shortcuts?",
-          "a": "Help > Omni Keyboard Shortcuts, or ⌘/.",
-          "shortcut": "⌘/"
-        }
-      ]
+     "q": "What is Omni?",
+     "a": "A native macOS app that finds files by what is in them. A model on your Mac turns text, PDFs, Office files, images, audio and video into vectors in one space, and a search ranks files by how close they are to what you typed. Linked Macs extends the same search to your other Macs running Omni.",
+     "shortcut": ""
     },
     {
-      "title": "Searching",
-      "items": [
-        {
-          "q": "How do I search?",
-          "a": "Press ⌘F to focus the search field and describe what you are looking for. Results update as you type; turn off Search as you type in Settings > Performance to search only on ↩.",
-          "shortcut": "⌘F"
-        },
-        {
-          "q": "Does Omni also match file names?",
-          "a": "Yes. When a query looks like a file name (it has an extension, or is a few uncommon words), matches from a file-name index are merged into the ranking. The filename: qualifier matches names explicitly.",
-          "shortcut": ""
-        },
-        {
-          "q": "Can I search with a file or image instead of text?",
-          "a": "Yes. Drag a file, image, or text onto the results area, paste one with ⌘V, or choose File > Search by a File... (⇧⌘O). A \"Searching by\" chip shows the source; its X clears it.",
-          "shortcut": "⇧⌘O"
-        },
-        {
-          "q": "How do I find files similar to a result?",
-          "a": "Select the result and press ⌥⌘F, or right-click and choose Find similar. The chip then reads \"Similar to\".",
-          "shortcut": "⌥⌘F"
-        },
-        {
-          "q": "Why are some results stacked?",
-          "a": "Identical copies of a file always collapse into one result, and near-identical files do too by default. Show copies expands a stack; turn off Stack near-identical results in Settings > Performance to stack only identical copies.",
-          "shortcut": ""
-        }
-      ]
+     "q": "How is Omni different from Spotlight?",
+     "a": "Spotlight is quick at app names, file names and exact words. Omni compares the meaning of what you type with what is in each file, so it finds a photo by what it shows, a recording by what is said in it and a note written in another language, and it names the page, line or moment. The two work side by side.",
+     "shortcut": ""
     },
     {
-      "title": "Filters and query language",
-      "items": [
-        {
-          "q": "Which key:value qualifiers can I type?",
-          "a": "type: (image, video, audio, text, scanned), tag:, ext:, in: (a folder), filename:, date: (week, month, year, or 2026-09), after: and before: (60d, 2w, 3m, 1y, 2026-09, 2026-09-15), score: (for example 70%), and sort: (relevance, name, date). The rest of the text is the semantic query.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I combine or exclude filters?",
-          "a": "Separate values with commas (type:image,video) and prefix a minus to exclude (-type:audio, -in:~/Library). Repeated tag: or in: qualifiers match any of them. Quote values with spaces: in:\"~/My Documents\".",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I search for text that looks like a filter?",
-          "a": "A qualifier needs a known key and a value right after the colon, so 12:30, URLs, and \"type: theory\" stay in the query. When the query does contain a qualifier, As plain query in the filter menu embeds the text exactly as typed.",
-          "shortcut": ""
-        },
-        {
-          "q": "What does the filter menu do?",
-          "a": "The funnel button next to the results filters by file type, folder, extension, date, and relevance, and writes the result back into the search field as qualifiers. Clear filters resets them.",
-          "shortcut": ""
-        },
-        {
-          "q": "Why do some searches show \"No results above 50%\"?",
-          "a": "Only when Relevance in the filter menu is set to Only Strong Matches: a 50% floor, scaled per file type. Click Show N Weaker Matches, or set Relevance back to All.",
-          "shortcut": ""
-        }
-      ]
+     "q": "Which Macs does Omni run on?",
+     "a": "Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more.",
+     "shortcut": ""
     },
     {
-      "title": "Working with results",
-      "items": [
-        {
-          "q": "How do I open or preview a result?",
-          "a": "↩ or ⌘O opens the selection in its default app. Space or ⌘Y opens Quick Look.",
-          "shortcut": "⌘O / ⌘Y"
-        },
-        {
-          "q": "What is on a result's context menu?",
-          "a": "Open, Quick Look, Transcribe, Find similar, Generate Tags, Reveal in Finder (⇧⌘R), Copy path (⌥⌘C), Share, Move to Trash (⌘⌫), and Ignore folder. Most are also in the File menu, where the shortcuts work.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I change the view or sort order?",
-          "a": "⌘1 for gallery, ⌘2 for list. View > Sort by, or the toolbar, sorts by Relevance (default), Name, or Date modified.",
-          "shortcut": "⌘1 / ⌘2"
-        },
-        {
-          "q": "What do \"Page 3\" or \"Line 1240\" on a result mean?",
-          "a": "Where the best-matching passage is in the file: a page for PDFs, a slide for decks, a sheet and its cells for workbooks (\"Guests A12:E21\"), a line for text and code. In list view, a text result expands to show its matching passages. The percentage is cosine similarity, shown as 0-100%.",
-          "shortcut": ""
-        }
-      ]
+     "q": "How long does the first index take?",
+     "a": "It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.",
+     "shortcut": ""
     },
     {
-      "title": "Folders, Photos, and indexing",
-      "items": [
-        {
-          "q": "What happens when I click a folder in the sidebar?",
-          "a": "It opens a Finder-style browser of that folder's indexed files and scopes search to it. Double-click descends; Go > Enclosing Folder (⌘↑) goes up, and ⌘[ / ⌘] go back and forward.",
-          "shortcut": "⌘↑"
-        },
-        {
-          "q": "How do I search several folders at once?",
-          "a": "Right-click a folder and choose Add to Search Scope, or type several in: qualifiers.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I pause or remove a folder?",
-          "a": "Right-click it: Pause this folder stops indexing it and keeps its files searchable; Remove from Omni drops its files from the index. Removing a subfolder adds an ignore rule instead.",
-          "shortcut": ""
-        },
-        {
-          "q": "Can Omni index my Apple Photos library?",
-          "a": "Yes. Choose Add... and pick the Photos library, then index the whole library or selected albums. Photos and videos are indexed; items stored only in iCloud are counted in Settings > Storage as Photos in iCloud only.",
-          "shortcut": ""
-        },
-        {
-          "q": "Is the index kept up to date?",
-          "a": "Yes. Omni watches indexed folders with FSEvents and re-embeds only new or changed files. File > Update Index (⇧⌘I) runs a pass by hand.",
-          "shortcut": "⇧⌘I"
-        },
-        {
-          "q": "What happens when I rename or move an indexed folder?",
-          "a": "Omni follows it to its new name or place and reuses the vectors it already has instead of indexing it again. A folder moved to the Trash is not followed.",
-          "shortcut": ""
-        },
-        {
-          "q": "How are long documents and scanned PDFs handled?",
-          "a": "Text is read up to 2 MB per file and split into chunks, all of which are indexed. A PDF with no text layer is indexed page by page as images, and so are the pages of a text PDF that its text does not carry, such as a scanned page or a full-page photo. A deck is indexed by each slide's words and picture, a workbook sheet by sheet.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I exclude files or types?",
-          "a": "Settings > Files turns whole file types on or off and chooses whether iCloud files that are not downloaded are skipped. Settings > Content has minimum sizes per type and ignore rules in .gitignore syntax. A .omniignore file inside a folder applies its rules to that folder only.",
-          "shortcut": ""
-        }
-      ]
+     "q": "What does Omni cost?",
+     "a": "Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.",
+     "shortcut": ""
     },
     {
-      "title": "Linked Macs",
-      "items": [
-        {
-          "q": "What are Linked Macs?",
-          "a": "Federated search across your Macs. Link another Mac running Omni, and every search here also searches there, on that Mac's own index and GPU. Its results join yours as they arrive, and its folders appear in the sidebar under Linked Macs."
-        },
-        {
-          "q": "How do I link a Mac?",
-          "a": "Choose File > Link a Mac... on both Macs. On one, pick the other Mac from the list and click Link; it shows a six-digit code, which you type on the other. A Mac on another network can be linked by its name or address, for example over Tailscale or another VPN you already use."
-        },
-        {
-          "q": "Is the link private?",
-          "a": "No server is involved. Macs find each other on the local network with Bonjour, or by address, and talk directly over TLS 1.3 with each other's keys pinned at pairing. The code proves nobody sat in the middle while you linked, and a Mac accepts a link only while its own Link a Mac window is open."
-        },
-        {
-          "q": "What can a linked Mac reach?",
-          "a": "Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac and Allow Opening Files. Either way it reaches only files in this Mac's index, never the clipboard history or any other path. Files opened from a linked Mac arrive as read-only copies."
-        },
-        {
-          "q": "Do both Macs need the same model?",
-          "a": "No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture works too: each Mac reads it with its own model."
-        },
-        {
-          "q": "What if a linked Mac is asleep or off?",
-          "a": "It is left out. This Mac's results never wait for it, and a Mac that does not answer in time is skipped for that search. Its name dims in the sidebar, and Reconnect on its right-click menu tries again."
-        },
-        {
-          "q": "How many Macs can I link?",
-          "a": "There is no fixed limit. Each linked Mac searches its own index on its own GPU, so one search fans out to all of them at once."
-        },
-        {
-          "q": "Do agents see linked Macs?",
-          "a": "Yes. MCP search and omni search cover linked Macs by default, listing each Mac's results under its name; --macs picks some of them or none. get_linked_file copies a file from a linked Mac so an agent can read it. HTTP /v1/search stays on this Mac."
-        },
-        {
-          "q": "How do I unlink a Mac?",
-          "a": "Right-click it in the sidebar and choose Unlink.... Neither Mac can search the other until you link them again."
-        }
-      ]
+     "q": "What does Omni download on first launch?",
+     "a": "The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.",
+     "shortcut": ""
     },
     {
-      "title": "Tags and the folder map",
-      "items": [
-        {
-          "q": "What are image and video tags?",
-          "a": "Short labels such as \"cat, couch, crib\", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings > Content.",
-          "shortcut": ""
-        },
-        {
-          "q": "What is the folder map?",
-          "a": "Right-click a folder and choose Visualize > UMAP or PCA to lay out its indexed files in 2D by embedding similarity. Clicking a file highlights its 10 nearest neighbors; the map reads existing vectors and embeds nothing.",
-          "shortcut": ""
-        }
-      ]
+     "q": "How do I choose what gets indexed?",
+     "a": "Click Add... in the sidebar's Index section and pick one or more folders, or your Photos library. New sources start indexing right away.",
+     "shortcut": ""
     },
     {
-      "title": "Transcription (OCR)",
-      "items": [
-        {
-          "q": "What is the OCR workspace?",
-          "a": "A mode that transcribes PDFs and images to Markdown on your Mac with the jina-ocr-v1 model: tables as HTML, formulas as LaTeX. Toggle it with the toolbar button or ⌥⌘O. Indexing pauses while a document is transcribed.",
-          "shortcut": "⌥⌘O"
-        },
-        {
-          "q": "How do I open a document to transcribe?",
-          "a": "Drop a PDF or images on the workspace, paste an image, or press ⌘O. From search results, choose Transcribe (⌥⌘T).",
-          "shortcut": "⌥⌘T"
-        },
-        {
-          "q": "How do I save or share a transcript?",
-          "a": "Save Markdown... (⌘S) writes a .md file, Copy Markdown (⇧⌘C) copies it, and Share... sends it.",
-          "shortcut": "⌘S"
-        },
-        {
-          "q": "Can I search inside a transcript?",
-          "a": "Yes. ⌘F finds text in the document; ⌘G and ⇧⌘G step through matches. Edit > Search for Selected Text (⌥⌘E) searches your index with the selection.",
-          "shortcut": "⌘F / ⌘G"
-        },
-        {
-          "q": "Are transcripts cached?",
-          "a": "Yes. Pages are saved as Markdown and reused until the file or the model changes. The cache location and switch are in Settings > OCR.",
-          "shortcut": ""
-        }
-      ]
+     "q": "Where is the list of keyboard shortcuts?",
+     "a": "Help > Omni Keyboard Shortcuts, or ⌘/.",
+     "shortcut": "⌘/"
     },
     {
-      "title": "History and bookmarks",
-      "items": [
-        {
-          "q": "How does search history work?",
-          "a": "Settled searches appear in the sidebar under History, one row per day; today and yesterday start open. Clicking one re-runs it with its filters.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I bookmark a search?",
-          "a": "Press ⌘D or click the star in the toolbar. Bookmarks are pinned at the top of the sidebar and never pruned.",
-          "shortcut": "⌘D"
-        },
-        {
-          "q": "How do I control what is recorded?",
-          "a": "Settings > History: Add searches to history (Automatically, When I press Return, or Only when I bookmark), Save serving history for agent and API searches, and Keep history for 3, 7 or 14 days, 1 month (the default), or forever. Clear... removes all recents and keeps bookmarks.",
-          "shortcut": ""
-        }
-      ]
-    },
-    {
-      "title": "Screenshots",
-      "items": [
-        {
-          "q": "What does Screenshots do?",
-          "a": "When you turn it on, Omni takes a picture of the desktop while you use the Mac and makes it searchable like any other screenshot, by what it shows and by the text on it. Click Screenshots in the sidebar to turn it on and to browse the shots on a timeline. It is off until you turn it on, and macOS asks once for Screen & System Audio Recording.",
-          "shortcut": ""
-        },
-        {
-          "q": "When is a screenshot taken?",
-          "a": "Every 5 seconds while you type, click or scroll, once more when you stop, then at longer intervals while the screen stays as it was. A screen that has not changed stores nothing. Every stored shot is on the timeline; only a shot that differs enough from the recent ones is added to the index.",
-          "shortcut": ""
-        },
-        {
-          "q": "What is left out of screenshots?",
-          "a": "Omni's own windows, the pointer, and the apps you add under Settings > Files > Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I browse and delete screenshots?",
-          "a": "Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear on the sidebar row's context menu removes everything.",
-          "shortcut": "⌘="
-        },
-        {
-          "q": "How much disk do screenshots use?",
-          "a": "Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Files > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.",
-          "shortcut": ""
-        },
-        {
-          "q": "Can agents use my screenshots?",
-          "a": "Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. Linked Macs find screenshots as they find other files.",
-          "shortcut": ""
-        }
-      ]
-    },
-    {
-      "title": "Settings, model, and privacy",
-      "items": [
-        {
-          "q": "How is Settings organized?",
-          "a": "Seven tabs: Files, Content, Performance, Storage, OCR, History, and Serving.",
-          "shortcut": "⌘,"
-        },
-        {
-          "q": "How do I trade indexing speed for detail?",
-          "a": "Settings > Performance: Max image size (1024-2048 px, default 1568), Max frames per video (6, 16, or 32, default 32), and Characters per chunk (1200-3600, default 1800).",
-          "shortcut": ""
-        },
-        {
-          "q": "What does Maximum memory do?",
-          "a": "It caps the memory the models and their buffer cache use, not the whole app. The first-launch default is 40% of RAM, between 2 and 6 GB; Off means unlimited. A live breakdown of Omni's memory is shown below it.",
-          "shortcut": ""
-        },
-        {
-          "q": "Which embedding models are available?",
-          "a": "v5.1-omni-nano, the default, and v5.1-omni-small, which finds more and indexes more slowly. Choose on first launch or in Settings > Storage; switching between the two rebuilds the index. If you have v5, the same place offers the upgrade to v5.1, which indexes only pictures, videos and recordings again.",
-          "shortcut": ""
-        },
-        {
-          "q": "Can I move the index?",
-          "a": "Yes. Settings > Storage > Location > Change... copies the index to another folder, such as an external drive, and leaves the old copy for you to delete.",
-          "shortcut": ""
-        },
-        {
-          "q": "Does anything leave my Mac?",
-          "a": "Indexing, search, tagging, and OCR run locally on the GPU. Network use is limited to model downloads, a daily update check, and the optional benchmark. Results are uploaded only if you turn on Share results. If you link another Mac, searches and the files you open travel directly between the two Macs, encrypted, and nowhere else.",
-          "shortcut": ""
-        },
-        {
-          "q": "What does Run Benchmark do?",
-          "a": "Settings > Performance > Run Benchmark generates the same data on every Mac (text, images, audio, video and a 946,568-row index) and reports a table: indexing speed, query latency, search during bulk changes, and what each optimization saves. Your files and index are not touched, indexing pauses during the run and resumes afterwards, and results are shared only if Share results is on.",
-          "shortcut": ""
-        },
-        {
-          "q": "How are updates delivered?",
-          "a": "Omni checks once a day on launch and prompts when a newer version exists. Omni > Check for Updates... checks now.",
-          "shortcut": ""
-        }
-      ]
-    },
-    {
-      "title": "Agents and API",
-      "items": [
-        {
-          "q": "What does Serving do?",
-          "a": "It runs a local HTTP server (default port 51234) with /v1/search, embedding endpoints, OCR endpoints, source management under /v1/sources, and an MCP endpoint at /mcp. Turn it on in Settings > Serving or with the toolbar's network button.",
-          "shortcut": ""
-        },
-        {
-          "q": "How do I connect Claude Code or another MCP client?",
-          "a": "In Settings > Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni http://127.0.0.1:51234/mcp.",
-          "shortcut": ""
-        },
-        {
-          "q": "Which MCP tools are available?",
-          "a": "Eleven: search, search_inline, read_file, file_status, tag_image, ocr, get_linked_file, list_sources, add_source, pause_source, and remove_source. They return paths, scores, the passage that matched, tags, and transcripts; read_file returns a document's text by page, line, or offset, including Word, Pages, Keynote, PowerPoint, Excel, and Numbers files, a slide or a sheet at a time, and an image as a JPEG.",
-          "shortcut": ""
-        },
-        {
-          "q": "What is the SKILL.md button for?",
-          "a": "It shows a skill file for agents that follow written instructions, generated from Omni's own tool definitions so it always matches the app. It tells the agent to use the omni command line, which works whether or not the server is on. Save it where your agent reads skills, such as ~/.claude/skills/omni-local-search/SKILL.md, or print it with omni skill.",
-          "shortcut": ""
-        },
-        {
-          "q": "Can I use Omni from Shortcuts, Siri, or Spotlight?",
-          "a": "Yes. Shortcuts has Search Files by Meaning, which returns files with the passage that matched without opening Omni, plus Search in Omni and Find Similar in Omni, which open the window. Make Find Similar a Quick Action to get it in Finder's context menu. Services > Search in Omni searches for text selected in any app.",
-          "shortcut": ""
-        },
-        {
-          "q": "Is there a command line?",
-          "a": "Yes. omni search \"invoice from february\" searches through the running app, starting it if needed, so no model is loaded twice. omni tools lists the tools, omni <tool> --help shows their options, and --json gives raw output. It ships inside Omni.app; Settings > Serving > Install puts it on your PATH. It talks to the app over a private socket, so Serving does not need to be on."
-        },
-        {
-          "q": "Which embedding APIs are supported?",
-          "a": "OpenAI and Jina (/v1/embeddings), Cohere (/v1/embed, /v2/embed), and Gemini (:embedContent, :batchEmbedContents). Each honors its query or document role, such as input_type or taskType; a missing role means document.",
-          "shortcut": ""
-        },
-        {
-          "q": "Can I run OCR over the API?",
-          "a": "Yes. /v1/chat/completions takes the OpenAI chat shape with streaming, /v1/ocr takes Mistral's OCR shape with page selection, and MCP has an ocr tool (10 pages per call). Documents are sent as data: URIs or local paths; remote URLs are not fetched.",
-          "shortcut": ""
-        },
-        {
-          "q": "Is the server safe to expose?",
-          "a": "By default it listens on this Mac only. Local network access always requires a bearer token, generated if none is set. Path arguments are limited to indexed folders.",
-          "shortcut": ""
-        }
-      ]
+     "q": "How do I remove Omni?",
+     "a": "Quit it and drag it from Applications to the Trash. The models, the index and the caches are in ~/Library/Application Support/Omni; delete that folder too. Your own files are never changed by indexing.",
+     "shortcut": ""
     }
-  ]
+   ]
+  },
+  {
+   "title": "Searching",
+   "items": [
+    {
+     "q": "How do I search?",
+     "a": "Press ⌘F to focus the search field and describe what you are looking for. Results update as you type; turn off Search as you type in Settings > Performance to search only on ↩.",
+     "shortcut": "⌘F"
+    },
+    {
+     "q": "Does Omni also match file names?",
+     "a": "Yes. When a query looks like a file name (it has an extension, or is a few uncommon words), matches from a file-name index are merged into the ranking. The filename: qualifier matches names explicitly.",
+     "shortcut": ""
+    },
+    {
+     "q": "Can I search with a file or image instead of text?",
+     "a": "Yes. Drag a file, image, or text onto the results area, paste one with ⌘V, or choose File > Search by a File... (⇧⌘O). A \"Searching by\" chip shows the source; its X clears it.",
+     "shortcut": "⇧⌘O"
+    },
+    {
+     "q": "How do I find files similar to a result?",
+     "a": "Select the result and press ⌥⌘F, or right-click and choose Find similar. The chip then reads \"Similar to\".",
+     "shortcut": "⌥⌘F"
+    },
+    {
+     "q": "Why are some results stacked?",
+     "a": "Identical copies of a file always collapse into one result, and near-identical files do too by default. Show copies expands a stack; turn off Stack near-identical results in Settings > Performance to stack only identical copies.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Filters and query language",
+   "items": [
+    {
+     "q": "Which key:value qualifiers can I type?",
+     "a": "type: (image, video, audio, text, scanned), tag:, ext:, in: (a folder), filename:, date: (week, month, year, or 2026-09), after: and before: (60d, 2w, 3m, 1y, 2026-09, 2026-09-15), score: (for example 70%), and sort: (relevance, name, date). The rest of the text is the semantic query.",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I combine or exclude filters?",
+     "a": "Separate values with commas (type:image,video) and prefix a minus to exclude (-type:audio, -in:~/Library). Repeated tag: or in: qualifiers match any of them. Quote values with spaces: in:\"~/My Documents\".",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I search for text that looks like a filter?",
+     "a": "A qualifier needs a known key and a value right after the colon, so 12:30, URLs, and \"type: theory\" stay in the query. When the query does contain a qualifier, As plain query in the filter menu embeds the text exactly as typed.",
+     "shortcut": ""
+    },
+    {
+     "q": "What does the filter menu do?",
+     "a": "The funnel button next to the results filters by file type, folder, extension, date, and relevance, and writes the result back into the search field as qualifiers. Clear filters resets them.",
+     "shortcut": ""
+    },
+    {
+     "q": "Why do some searches show \"No results above 50%\"?",
+     "a": "Only when Relevance in the filter menu is set to Only Strong Matches: a 50% floor, scaled per file type. Click Show N Weaker Matches, or set Relevance back to All.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Working with results",
+   "items": [
+    {
+     "q": "How do I open or preview a result?",
+     "a": "↩ or ⌘O opens the selection in its default app. Space or ⌘Y opens Quick Look.",
+     "shortcut": "⌘O / ⌘Y"
+    },
+    {
+     "q": "What is on a result's context menu?",
+     "a": "Open, Quick Look, Transcribe, Find similar, Generate Tags, Reveal in Finder (⇧⌘R), Copy path (⌥⌘C), Share, Move to Trash (⌘⌫), and Ignore folder. Most are also in the File menu, where the shortcuts work.",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I change the view or sort order?",
+     "a": "⌘1 for gallery, ⌘2 for list. View > Sort by, or the toolbar, sorts by Relevance (default), Name, or Date modified.",
+     "shortcut": "⌘1 / ⌘2"
+    },
+    {
+     "q": "What do \"Page 3\" or \"Line 1240\" on a result mean?",
+     "a": "Where the best-matching passage is in the file: a page for PDFs, a slide for decks, a sheet and its cells for workbooks (\"Guests A12:E21\"), a line for text and code. In list view, a text result expands to show its matching passages. The percentage is cosine similarity, shown as 0-100%.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Folders, Photos, and indexing",
+   "items": [
+    {
+     "q": "What happens when I click a folder in the sidebar?",
+     "a": "It opens a Finder-style browser of that folder's indexed files and scopes search to it. Double-click descends; Go > Enclosing Folder (⌘↑) goes up, and ⌘[ / ⌘] go back and forward.",
+     "shortcut": "⌘↑"
+    },
+    {
+     "q": "How do I search several folders at once?",
+     "a": "Right-click a folder and choose Add to Search Scope, or type several in: qualifiers.",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I pause or remove a folder?",
+     "a": "Right-click it: Pause this folder stops indexing it and keeps its files searchable; Remove from Omni drops its files from the index. Removing a subfolder adds an ignore rule instead.",
+     "shortcut": ""
+    },
+    {
+     "q": "Can Omni index my Apple Photos library?",
+     "a": "Yes. Choose Add... and pick the Photos library, then index the whole library or selected albums. Photos and videos are indexed; items stored only in iCloud are counted in Settings > Storage as Photos in iCloud only.",
+     "shortcut": ""
+    },
+    {
+     "q": "Is the index kept up to date?",
+     "a": "Yes. Omni watches indexed folders with FSEvents and re-embeds only new or changed files. File > Update Index (⇧⌘I) runs a pass by hand.",
+     "shortcut": "⇧⌘I"
+    },
+    {
+     "q": "What happens when I rename or move an indexed folder?",
+     "a": "Omni follows it to its new name or place and reuses the vectors it already has instead of indexing it again. A folder moved to the Trash is not followed.",
+     "shortcut": ""
+    },
+    {
+     "q": "How are long documents and scanned PDFs handled?",
+     "a": "Text is read up to 2 MB per file and split into chunks, all of which are indexed. A PDF with no text layer is indexed page by page as images, and so are the pages of a text PDF that its text does not carry, such as a scanned page or a full-page photo. A deck is indexed by each slide's words and picture, a workbook sheet by sheet.",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I exclude files or types?",
+     "a": "Settings > Files turns whole file types on or off and chooses whether iCloud files that are not downloaded are skipped. Settings > Content has minimum sizes per type and ignore rules in .gitignore syntax. A .omniignore file inside a folder applies its rules to that folder only.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Linked Macs",
+   "items": [
+    {
+     "q": "What are Linked Macs?",
+     "a": "Federated search across your Macs. Link another Mac running Omni, and every search here also searches there, on that Mac's own index and GPU. Its results join yours as they arrive, and its folders appear in the sidebar under Linked Macs."
+    },
+    {
+     "q": "How do I link a Mac?",
+     "a": "Choose File > Link a Mac... on both Macs. On one, pick the other Mac from the list and click Link; it shows a six-digit code, which you type on the other. A Mac on another network can be linked by its name or address, for example over Tailscale or another VPN you already use."
+    },
+    {
+     "q": "Is the link private?",
+     "a": "No server is involved. Macs find each other on the local network with Bonjour, or by address, and talk directly over TLS 1.3 with each other's keys pinned at pairing. The code proves nobody sat in the middle while you linked, and a Mac accepts a link only while its own Link a Mac window is open."
+    },
+    {
+     "q": "What can a linked Mac reach?",
+     "a": "Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac and Allow Opening Files. Either way it reaches only files in this Mac's index, never the clipboard history or any other path. Files opened from a linked Mac arrive as read-only copies."
+    },
+    {
+     "q": "Do both Macs need the same model?",
+     "a": "No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture works too: each Mac reads it with its own model."
+    },
+    {
+     "q": "What if a linked Mac is asleep or off?",
+     "a": "It is left out. This Mac's results never wait for it, and a Mac that does not answer in time is skipped for that search. Its name dims in the sidebar, and Reconnect on its right-click menu tries again."
+    },
+    {
+     "q": "How many Macs can I link?",
+     "a": "There is no fixed limit. Each linked Mac searches its own index on its own GPU, so one search fans out to all of them at once."
+    },
+    {
+     "q": "Do agents see linked Macs?",
+     "a": "Yes. MCP search and omni search cover linked Macs by default, listing each Mac's results under its name; --macs picks some of them or none. get_linked_file copies a file from a linked Mac so an agent can read it. HTTP /v1/search stays on this Mac."
+    },
+    {
+     "q": "How do I unlink a Mac?",
+     "a": "Right-click it in the sidebar and choose Unlink.... Neither Mac can search the other until you link them again."
+    }
+   ]
+  },
+  {
+   "title": "Tags and the folder map",
+   "items": [
+    {
+     "q": "What are image and video tags?",
+     "a": "Short labels such as \"cat, couch, crib\", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings > Content.",
+     "shortcut": ""
+    },
+    {
+     "q": "What is the folder map?",
+     "a": "Right-click a folder and choose Visualize > UMAP or PCA to lay out its indexed files in 2D by embedding similarity. Clicking a file highlights its 10 nearest neighbors; the map reads existing vectors and embeds nothing.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Transcription (OCR)",
+   "items": [
+    {
+     "q": "What is the OCR workspace?",
+     "a": "A mode that transcribes PDFs and images to Markdown on your Mac with the jina-ocr-v1 model: tables as HTML, formulas as LaTeX. Toggle it with the toolbar button or ⌥⌘O. Indexing pauses while a document is transcribed.",
+     "shortcut": "⌥⌘O"
+    },
+    {
+     "q": "How do I open a document to transcribe?",
+     "a": "Drop a PDF or images on the workspace, paste an image, or press ⌘O. From search results, choose Transcribe (⌥⌘T).",
+     "shortcut": "⌥⌘T"
+    },
+    {
+     "q": "How do I save or share a transcript?",
+     "a": "Save Markdown... (⌘S) writes a .md file, Copy Markdown (⇧⌘C) copies it, and Share... sends it.",
+     "shortcut": "⌘S"
+    },
+    {
+     "q": "Can I search inside a transcript?",
+     "a": "Yes. ⌘F finds text in the document; ⌘G and ⇧⌘G step through matches. Edit > Search for Selected Text (⌥⌘E) searches your index with the selection.",
+     "shortcut": "⌘F / ⌘G"
+    },
+    {
+     "q": "Are transcripts cached?",
+     "a": "Yes. Pages are saved as Markdown and reused until the file or the model changes. The cache location and switch are in Settings > OCR.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "History and bookmarks",
+   "items": [
+    {
+     "q": "How does search history work?",
+     "a": "Settled searches appear in the sidebar under History, one row per day; today and yesterday start open. Clicking one re-runs it with its filters.",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I bookmark a search?",
+     "a": "Press ⌘D or click the star in the toolbar. Bookmarks are pinned at the top of the sidebar and never pruned.",
+     "shortcut": "⌘D"
+    },
+    {
+     "q": "How do I control what is recorded?",
+     "a": "Settings > History: Add searches to history (Automatically, When I press Return, or Only when I bookmark), Save serving history for agent and API searches, and Keep history for 3, 7 or 14 days, 1 month (the default), or forever. Clear... removes all recents and keeps bookmarks.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Screenshots",
+   "items": [
+    {
+     "q": "What does Screenshots do?",
+     "a": "When you turn it on, Omni takes a picture of the desktop while you use the Mac and makes it searchable like any other screenshot, by what it shows and by the text on it. Click Screenshots in the sidebar to turn it on and to browse the shots on a timeline. It is off until you turn it on, and macOS asks once for Screen & System Audio Recording.",
+     "shortcut": ""
+    },
+    {
+     "q": "When is a screenshot taken?",
+     "a": "Every 5 seconds while you type, click or scroll, once more when you stop, then at longer intervals while the screen stays as it was. A screen that has not changed stores nothing. Every stored shot is on the timeline; only a shot that differs enough from the recent ones is added to the index.",
+     "shortcut": ""
+    },
+    {
+     "q": "What is left out of screenshots?",
+     "a": "Omni's own windows, the pointer, and the apps you add under Settings > Files > Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I browse and delete screenshots?",
+     "a": "Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear on the sidebar row's context menu removes everything.",
+     "shortcut": "⌘="
+    },
+    {
+     "q": "How much disk do screenshots use?",
+     "a": "Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Files > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.",
+     "shortcut": ""
+    },
+    {
+     "q": "Can agents use my screenshots?",
+     "a": "Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. Linked Macs find screenshots as they find other files.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Clipboard history",
+   "items": [
+    {
+     "q": "What does Clipboard do?",
+     "a": "When you turn it on, text and images you copy are kept as files and indexed, so you can search for something you copied last week. Click Clipboard in the sidebar to turn it on and to browse it. Items are kept for 30 days by default. What a password manager marks as secret is skipped, and neither agents nor linked Macs see any of it.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Settings, model, and privacy",
+   "items": [
+    {
+     "q": "How is Settings organized?",
+     "a": "Seven tabs: Files, Content, Performance, Storage, OCR, History, and Serving.",
+     "shortcut": "⌘,"
+    },
+    {
+     "q": "How do I trade indexing speed for detail?",
+     "a": "Settings > Performance: Max image size (1024-2048 px, default 1568), Max frames per video (6, 16, or 32, default 32), and Characters per chunk (1200-3600, default 1800).",
+     "shortcut": ""
+    },
+    {
+     "q": "What does Maximum memory do?",
+     "a": "It caps the memory the models and their buffer cache use, not the whole app. The first-launch default is 40% of RAM, between 2 and 6 GB; Off means unlimited. A live breakdown of Omni's memory is shown below it.",
+     "shortcut": ""
+    },
+    {
+     "q": "Which embedding models are available?",
+     "a": "v5.1-omni-nano, the default, and v5.1-omni-small, which finds more and indexes more slowly. Choose on first launch or in Settings > Storage; switching between the two rebuilds the index. If you have v5, the same place offers the upgrade to v5.1, which indexes only pictures, videos and recordings again.",
+     "shortcut": ""
+    },
+    {
+     "q": "Can I move the index?",
+     "a": "Yes. Settings > Storage > Location > Change... copies the index to another folder, such as an external drive, and leaves the old copy for you to delete.",
+     "shortcut": ""
+    },
+    {
+     "q": "Does anything leave my Mac?",
+     "a": "Not from indexing, search, tagging or OCR: they run on the Mac. The network is used to download models, to check for a new version once a day, and to talk to Macs you link, directly and encrypted. Benchmark timings are sent only if you turn on Share results. With the network off, everything but those keeps working.",
+     "shortcut": ""
+    },
+    {
+     "q": "What does Use the Neural Engine (ANE) do?",
+     "a": "It moves embedding to the Neural Engine and the index scan to the CPU, so Omni leaves the GPU to other apps. Turn it on in Settings > Performance. The first time, each kind of file moves over as its program is prepared.",
+     "shortcut": ""
+    },
+    {
+     "q": "Where is the benchmark?",
+     "a": "In developer mode: click the logo in Omni > About Omni five times, then open Settings > Performance. It generates the same data on every Mac (text, images, audio, video and a 946,568-row index) and reports indexing speed, query latency, search during bulk changes and memory. Your files and index are not touched, indexing pauses during the run, and results are shared only if Share results is on.",
+     "shortcut": ""
+    },
+    {
+     "q": "How are updates delivered?",
+     "a": "Omni checks once a day on launch and prompts when a newer version exists. Omni > Check for Updates... checks now.",
+     "shortcut": ""
+    }
+   ]
+  },
+  {
+   "title": "Agents and API",
+   "items": [
+    {
+     "q": "What does Serving do?",
+     "a": "It runs a local HTTP server (default port 51234) with /v1/search, embedding endpoints, OCR endpoints, source management under /v1/sources, and an MCP endpoint at /mcp. Turn it on in Settings > Serving or with the toolbar's network button.",
+     "shortcut": ""
+    },
+    {
+     "q": "How do I connect Claude Code or another MCP client?",
+     "a": "In Settings > Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni http://127.0.0.1:51234/mcp.",
+     "shortcut": ""
+    },
+    {
+     "q": "Which MCP tools are available?",
+     "a": "Twelve: search, search_inline, read_file, file_status, tag_image, ocr, decide (while the decision model is installed), get_linked_file, list_sources, add_source, pause_source, and remove_source. They return paths, scores, the passage that matched, tags, and transcripts; read_file returns a document's text by page, line, or offset, including Word, Pages, Keynote, PowerPoint, Excel, and Numbers files, a slide or a sheet at a time, and an image as a JPEG.",
+     "shortcut": ""
+    },
+    {
+     "q": "What does the decide tool do?",
+     "a": "It asks jina-decision-v1 about a text or JSON and returns a probability for every answer: yes or no, one of your options, or a level on a scale. Agents use it to check a command before running it, screen a page for injected instructions, or rank a list by a question. The model is an optional 16.1 GB download for Macs with 32 GB of memory or more, and it is also served at /v1/decisions.",
+     "shortcut": ""
+    },
+    {
+     "q": "What is the SKILL.md button for?",
+     "a": "It shows a skill file for agents that follow written instructions, generated from Omni's own tool definitions so it always matches the app. It tells the agent to use the omni command line, which works whether or not the server is on. Save it where your agent reads skills, such as ~/.claude/skills/omni-local-search/SKILL.md, or print it with omni skill.",
+     "shortcut": ""
+    },
+    {
+     "q": "Can I use Omni from Shortcuts, Siri, or Spotlight?",
+     "a": "Yes. Shortcuts has Search Files by Meaning, which returns files with the passage that matched without opening Omni, plus Search in Omni and Find Similar in Omni, which open the window. Make Find Similar a Quick Action to get it in Finder's context menu. Services > Search in Omni searches for text selected in any app.",
+     "shortcut": ""
+    },
+    {
+     "q": "Is there a command line?",
+     "a": "Yes. omni search \"invoice from february\" searches through the running app, starting it if needed, so no model is loaded twice. omni tools lists the tools, omni <tool> --help shows their options, and --json gives raw output. It ships inside Omni.app; Settings > Serving > Install puts it on your PATH. It talks to the app over a private socket, so Serving does not need to be on."
+    },
+    {
+     "q": "Which embedding APIs are supported?",
+     "a": "OpenAI and Jina (/v1/embeddings), Cohere (/v1/embed, /v2/embed), and Gemini (:embedContent, :batchEmbedContents). Each honors its query or document role, such as input_type or taskType; a missing role means document.",
+     "shortcut": ""
+    },
+    {
+     "q": "Can I run OCR over the API?",
+     "a": "Yes. /v1/chat/completions takes the OpenAI chat shape with streaming, /v1/ocr takes Mistral's OCR shape with page selection, and MCP has an ocr tool (10 pages per call). Documents are sent as data: URIs or local paths; remote URLs are not fetched.",
+     "shortcut": ""
+    },
+    {
+     "q": "Is the server safe to expose?",
+     "a": "By default it listens on this Mac only. Local network access always requires a bearer token, generated if none is set. Path arguments are limited to indexed folders.",
+     "shortcut": ""
+    }
+   ]
+  }
+ ]
 }

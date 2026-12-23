@@ -1,0 +1,21 @@
+#!/bin/zsh
+# Writes a release's version, checksum and date into a deployed copy of site/omni (release.yml and
+# site.yml both run it, on the target tree and never on this repository's).
+#   stamp.sh <dir> <version> <md5> [YYYY-MM-DD]
+set -euo pipefail
+DIR=$1 V=$2 MD5=$3 DAY=${4:-$(date +%F)}
+LONG=$(date -j -f %F "$DAY" "+%B %-d, %Y")
+sed -i '' -E \
+  -e "s#(class=\"dl-ver\">)v[0-9.]+<#\1v$V<#g" \
+  -e "s#(href=\")Omni-[0-9.]+\.dmg\"#\1Omni-$V.dmg\"#g" \
+  -e "s#(class=\"dl-md5\">)[0-9a-f]+<#\1$MD5<#g" \
+  -e "s#(name=\"twitter:data1\" content=\")[^\"]*\"#\1v$V\"#" \
+  -e "s#(name=\"twitter:data2\" content=\")[^\"]*\"#\1$LONG\"#" \
+  -e "s#(\"softwareVersion\": \")[^\"]*\"#\1$V\"#" \
+  -e "s#(\"dateModified\": \")[^\"]*\"#\1$DAY\"#" \
+  -e "s#(\"downloadUrl\": \"https://hanxiao.io/omni/)Omni-[0-9.]+\.dmg\"#\1Omni-$V.dmg\"#" "$DIR/index.html"
+sed -i '' -E -e "s#Omni-[0-9.]+\.dmg#Omni-$V.dmg#g" -e "s#v[0-9]+\.[0-9]+\.[0-9]+, for Apple silicon#v$V, for Apple silicon#" "$DIR/index.md" "$DIR/llms.txt"
+for want in "class=\"dl-ver\">v$V<" "href=\"Omni-$V.dmg\"" "class=\"dl-md5\">$MD5<" "\"softwareVersion\": \"$V\""; do
+  grep -qF "$want" "$DIR/index.html" || { echo "stamp.sh: the page has no place for $want" >&2; exit 1; }
+done
+echo "stamped v$V (md5 $MD5, $DAY)"

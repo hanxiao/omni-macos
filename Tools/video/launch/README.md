@@ -10,8 +10,8 @@ TTS, a Lyria score, app takes recorded from the real app, all composited in skia
 3. `vo.py` reads the script with Gemini TTS (Sadaltager, `gemini-2.5-pro-preview-tts`); the chosen
    takes are trimmed into `../work/launch/vo/fast/`. `words.py` gives word timings (mlx-whisper),
    which the picture syncs to. `mix.py` joins score and voice, ducking the score under speech.
-4. `probe.sh` and `take.sh` record app takes on an APFS clone of the index in a Developer-ID-signed
-   dev build, with synthetic sidebar history. Use queries whose visible results are safe to show.
+4. `takes.sh <demo home> <scratch> <Omni.app>` records the five app takes on a virtual 2x display over
+   the README's demo home (`Tools/readme/demo-home.sh`, `demo-app.sh`): public files only.
 5. `film.py` is the edit, `core.py` the drawing kit, `render.py` the renderer:
    `render.py stills <dir> t1,t2 --fast` for review, `render.py video <out.mp4>` for the master.
    `listen.py` and `watch.py` ask Gemini to review audio and video.

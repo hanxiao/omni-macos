@@ -1039,26 +1039,43 @@ toolbar to /tmp/omni-debug-toolbar.txt inside the VM. The nano model runs in the
   matches"); a plain button is hit only on its glyphs, so clicks between or beside the letters did
   nothing - the "sometimes not responding" report. Verified by clicking the button's edge.
 
-## hanxiao.io/omni (redesigned 2026-09-22)
+## hanxiao.io/omni (redesigned 2026-12-23)
 
-- `site/omni` is the page. `gh workflow run site.yml` deploys it WITHOUT an app release: it reads
-  version and MD5 from the live latest.json, stamps the same three hooks a release stamps
-  (`dl-ver`, every `href="Omni*.dmg"`, `dl-md5`) and purges Cloudflare for the page, faq.json and
-  every asset. Keep those three hooks in any redesign; the release step rewrites them.
-- Copy is lean: a headline and a few words per item, no explanatory paragraphs. FAQ answers live in
-  faq.json and were fact-checked against the code; keep them true when features change.
-- Screenshots (the gallery, 2026-10-13): NOT from a real index. Limiting `-omni.addedFolders` to
-  three folders does not limit search - a clone of the real index still answered with agent session
-  logs and a backup volume's files. The gallery is shot on a demo index of public content only: this
-  repo, its SwiftPM checkouts, arXiv papers, the synthetic OCR bench scan, the films and their
-  narration, in ~/Projects, ~/Papers and ~/Media (home paths so rows read `~/Papers`; none of them is
-  a root of the real install), plus a second isolated instance ("Mac mini") for Linked Macs. Text
-  first: one image-free query per card. Window 1440x900 (this display is 1x), captured with
-  `screencapture -o -l <window>` so the window keeps its own corners, then a two-layer shadow baked
-  into the alpha on a 1500x960 WebP. PerfScript `ocrview:` and `ocrpage:` set the OCR workspace's
-  layout and page; synthetic clicks posted to the instance did not reach its toolbar. Check every OCR
-  card against the scan: the handwritten pages misread digits (4.3 -> 7.8), the printed table pages
-  are exact.
+- THE PAGE SHOWS THE APP ANSWERING. The window under the headline is a recording of the published build
+  per search (six), chosen by the visitor or one after another; each says why the file could not have
+  been found by its name. The four feature cards are recordings too (the map is a picture: the app
+  draws it at once). No stat bands, no gradients behind things, no card that only holds a phrase.
+- THE CLIPS ARE MADE, NOT CAPTURED: `Tools/readme/clips.sh <demo home> <scratch> <Omni.app> [name...]`,
+  light and dark, over the demo home (testing.md, "The README's pictures"). Nothing in them is a
+  person's own file. Before this the hero loop showed Han's folders and the October window.
+  - A 2x virtual display (`Tools/readme/display.m`, CGVirtualDisplay) because this Mac's is 1x, with a
+    plain backdrop: a window's glass takes its tint from the wallpaper, and that one moves.
+  - `open -n`, not the binary: a process a shell starts is not activated and its traffic lights stay grey.
+  - `recwin ... display`: macOS draws a "being shared" badge over the traffic lights of a window that is
+    captured by itself (the old hero had it). The display is captured and cropped, other apps left out
+    BY BUNDLE - with two copies of one bundle running, excluding one leaves out both.
+  - H.264 with at most FOUR REFERENCE FRAMES. `-preset veryslow` uses sixteen, and Chrome's hardware
+    decoder then left 15 blocks of an older frame standing in every play at 2240 x 1400; ffmpeg decodes
+    the same file clean, so only the browser shows it.
+- WHAT IS DERIVED IS GENERATED: `python3 Tools/site/build.py` (system Python, 3.9) fills in the questions,
+  the speed table and a content hash on every asset, and writes `help/`, `benchmarks/`, `index.md` and
+  `sitemap.xml`. Run it after editing index.html, faq.json or an asset. Every page reads whole without
+  JavaScript: the FAQ and the benchmark used to be fetched by script, and an agent saw two empty sections.
+- `gh workflow run site.yml` deploys WITHOUT an app release, `release.yml` with one. Both run `build.py
+  --refresh` (the community benchmark as it stands) and `Tools/site/stamp.sh`, the one place that writes
+  version, MD5, DMG address and date into the deployed copy; it fails when the page has lost a hook.
+  (`deploy-site.yml` was a second copy of site.yml, and removed.) No Cloudflare secrets are set, so an
+  asset's address must change with its content: that is what the hashes are for.
+- FOR AGENTS: `llms.txt` (how to install, set up and use Omni, step by step), `index.md` (the whole page
+  and every answer), JSON-LD for the app, both films and the questions. hanxiao.io/llms.txt, at the
+  root, belongs to the blog and does not exist.
+- A phone cannot open a DMG: there the button is "Send to my Mac" and opens the share sheet.
+- The mole over the window's edge: `mole-peek.webp` behind it, `mole-paws.webp` before it (one generated
+  picture of the icon's character, cut at the edge). `Tools/site/cards.sh` draws the link preview and the
+  repository's social preview from one template; the second is uploaded by hand.
+- Copy: what a visitor can check, in plain words. FAQ answers live in faq.json and are fact-checked
+  against the code; "Which Macs", "How long", "What does it cost" and "How do I remove it" are what a
+  person asks before a download. Lighthouse on 2026-12-23: 98 to 100 in every category, phone and desktop.
 
 ## Dragging files out (owner's decisions, 2026-10-02)
 
@@ -2208,7 +2225,6 @@ Read, and left for Han:
   on a light sheet the empty boxes are faint, a shade off the sheet's white.
 - The sidebar's selection is drawn by hand at 4.5% (10% dark) and does not read
   `colorSchemeContrast`: with Increase Contrast it stays that faint.
-- The site's Features section has nine cards where CLAUDE.md says four.
 
 On macOS 14.8.7 and 15.7.7 the windows are the earlier system's own: the unified toolbar with
 plain items, the square-cornered sidebar, grouped forms in Settings, materials where Tahoe has

@@ -550,8 +550,8 @@ def ribbon(c, path, width):
     t = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=5, Color4f=rgb(TEAL, 0.95))
     t.setStrokeCap(skia.Paint.kRound_Cap); c.drawPath(path, t)
 
-AGENTS = [("search_files", "“q3 board deck”", -1), ("find_similar", "“logo_final.png”", 1),
-          ("search_files", "“Rechnung März”", -1)]
+AGENTS = [("search", "“q3 board deck”", -1), ("read_file", "“board-update.pptx”", 1),
+          ("search", "“Rechnung März”", -1)]
 def s_agents(c, t):
     w = Tall(keys(t, [(AGENTS0, CHAMBER[1] - 200.0), (PAPER0 + 0.4, CHAMBER[1] - 420.0)], ease_io), keys(t, [(AGENTS0, 1.25), (PAPER0 + 0.4, 0.95)], ease_io),
              CHAMBER[0])
@@ -582,7 +582,7 @@ def s_agents(c, t):
             call = f"{fn}({arg})"
             n = int(len(call) * prog(t, tk + 1.1, tk + 1.9))
             draw_text(c, call[:n], x0 + 24, ey + 10, 27, 500, CREAM, ca, "left", "mono")
-            res = ["12 results · 9 ms", "40 similar · 6 ms", "7 results · 10 ms"][k]
+            res = ["12 results", "slides 1 to 5", "7 results"][k]
             draw_text(c, res, x0 + 24, ey + 52, 24, 500, "#CDBBA3", prog(t, tk + 2.0, tk + 2.3) * ca, "left", "mono")
     # the boundary: all of it inside the machine
     bt = at("agents", "never") - 0.2
@@ -636,9 +636,8 @@ CLIPS = None
 def clips():
     global CLIPS
     if CLIPS is None:
-        CLIPS = {"T1": Footage("T1-mountain", 9.0, 21.0), "T2": Footage("T2-moon", 13.4, 21.0),
-                 "T3": Footage("T3-cats", 11.8, 22.0), "T4": Footage("T4-browse", 9.6, 19.0),
-                 "T5": Footage("T5-history", 9.6, 17.0)}
+        # takes.sh: recorded at 2x, so the punch-in on the search field stays sharp
+        CLIPS = {"T%d" % n: Footage("N%d" % n, 0.0, d, 2560, 1600) for n, d in enumerate([12.0, 8.0, 10.0, 10.0, 9.0], 1)}
     return CLIPS
 
 L0 = T.LIFT
@@ -669,7 +668,8 @@ def s_app(c, t):
     out = expo_io(prog(t, CUTS[5] - 0.6, CUTS[5] + 1.3))
     push = inn * (1 - out)
     breathe = 1 + 0.02 * ((t - L0) % (2 * BAR)) / (2 * BAR)
-    full = 1.22 * breathe                                      # window scale when it fills the frame
+    px = frame.width() / 1280                                  # footage pixels per window point
+    full = 1.22 * breathe / px                                 # window scale when it fills the frame
     scr_w = LAP_SCREEN[2] - LAP_SCREEN[0]
     small_lw = 900                                             # laptop width on the desk
     lw = lerp(small_lw, frame.width() * full * lap.width() / scr_w, push)
@@ -685,12 +685,12 @@ def s_app(c, t):
         if a0 - 0.5 < t < a1 + 0.6:
             pz = max(pz, expo_io(prog(t, a0 - 0.5, a0)) * (1 - expo_io(prog(t, a1, a1 + 0.6))))
     if pz > 0:
-        fx, fy = 1130, 26
+        fx, fy = 1130 * px, 26 * px
         z = 1 + 1.25 * pz
         c.save(); c.translate(W / 2, H / 2); c.scale(z, z)
         c.translate(-W / 2 - (fx - frame.width() / 2) * s_win * pz * 0.9, -H / 2 - (fy - frame.height() / 2) * s_win * pz * 0.75)
     lh = lw * lap.height() / lap.width()
-    draw_window(c, frame, lx - lw / 2 + sx0, ly - lh / 2 + sy0, s_win, 1.0, radius=25, shadow=push)
+    draw_window(c, frame, lx - lw / 2 + sx0, ly - lh / 2 + sy0, s_win, 1.0, radius=18 * px, shadow=push)
     if pz > 0: c.restore()
     if push > 0.9:
         ci = next((i for i in range(5) if t < CUTS[i + 1]), 4)

@@ -1,0 +1,97 @@
+WEBVTT
+
+00:01.200 --> 00:04.320
+Semantic search has existed for decades.
+
+00:07.200 --> 00:09.380
+Today it is mostly a cloud service,
+
+00:09.380 --> 00:13.460
+so your files are uploaded and
+searched on remote servers.
+
+00:15.800 --> 00:19.660
+Omni keeps all of it on the
+Mac that holds the files,
+
+00:19.660 --> 00:22.820
+with no server and no
+network connection.
+
+00:26.396 --> 00:28.176
+This is Omni.
+
+00:29.388 --> 00:32.988
+Running the embedding model
+locally is straightforward.
+
+00:33.388 --> 00:37.488
+Omni runs it in Swift on
+Metal, without Python.
+
+00:38.177 --> 00:41.477
+Inference, however, is only
+one part of the problem.
+
+00:43.007 --> 00:47.207
+The harder part is keeping the index
+current when folders hold version
+
+00:47.207 --> 00:51.587
+one, version two,
+final, and final final.
+
+00:52.172 --> 00:56.292
+Omni stores each passage
+once, keyed by its content.
+
+00:56.292 --> 01:02.392
+A copy adds no vectors, and an edit
+re-encodes only the passage it changes.
+
+01:03.493 --> 01:06.113
+Indexing shares the machine with you.
+
+01:06.113 --> 01:10.193
+While you type, it gives the
+GPU smaller units of work,
+
+01:10.193 --> 01:13.253
+within one memory limit that you set.
+
+01:13.984 --> 01:15.684
+There is no vector database.
+
+01:15.684 --> 01:21.024
+Each query scans a one-bit copy of
+every vector and rescores the best
+
+01:21.024 --> 01:22.404
+candidates exactly.
+
+01:25.306 --> 01:29.286
+Local agents can search
+the same index over MCP,
+
+01:29.286 --> 01:32.266
+and their queries never
+leave the machine.
+
+01:33.081 --> 01:37.121
+We describe the design and its
+measurements in a paper at the NeurIPS
+
+01:37.121 --> 01:40.841
+twenty twenty-six workshop
+on on-device intelligence.
+
+01:44.530 --> 01:48.030
+In the app, you search by
+meaning in any language,
+
+01:48.030 --> 01:52.810
+find similar files, and browse
+folders as you do in Finder.
+
+02:12.323 --> 02:15.143
+Omni is free and open source.

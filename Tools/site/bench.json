@@ -1,0 +1,2693 @@
+{
+"bench": {
+"datasetVersion": "bench-v10",
+"latestVersion": "0.20.5",
+"machines": [
+{
+"appVersions": [
+"0.17.3"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 8.58,
+"cpu": 12.54,
+"gpu": 18.41,
+"swp": 0
+},
+"Conditions/Mechanisms": {
+"clk": 136.66,
+"cpu": 11.97,
+"gpu": 20.17,
+"swp": 0
+},
+"Conditions/Memory": {
+"clk": 2.91,
+"cpu": 11.03,
+"gpu": 18.88,
+"swp": 0
+},
+"Conditions/Queries": {
+"clk": 130.46,
+"cpu": 10.62,
+"gpu": 16.75,
+"swp": 0
+},
+"Conditions/Search under load": {
+"clk": 2.95,
+"cpu": 11.93,
+"gpu": 18.24,
+"swp": 0
+},
+"Conditions/Sharing the GPU": {
+"clk": 5.34,
+"cpu": 12.34,
+"gpu": 19.63,
+"swp": 0
+},
+"Conditions/Whole run": {
+"clk": 136.66,
+"cpu": 11.56,
+"gpu": 18.53,
+"swp": 0
+},
+"Indexing/Every file searchable": {
+"value": 3.79
+},
+"Indexing/Index one image": {
+"max": 40.91,
+"p50": 15.45,
+"p95": 31.3
+},
+"Indexing/Peak memory while indexing": {
+"value": 1133.17
+},
+"Indexing/Save one edit": {
+"max": 41.34,
+"p50": 8.73,
+"p95": 12.71,
+"p99": 31.82
+},
+"Indexing/Text indexing": {
+"value": 75433.39
+},
+"Indexing/Text indexing, files": {
+"value": 76.79
+},
+"Indexing/Whole pass, same files": {
+"value": 7.55
+},
+"Indexing/Write vectors in bulk": {
+"value": 28340.78
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 23.78
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 43.44
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.52
+},
+"Mechanisms/One-bit scan speedup, 1M rows": {
+"value": 0.72
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.57
+},
+"Mechanisms/One-bit scan speedup, 2M rows": {
+"value": 1.16
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 0.61
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": 3.66
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 11.44
+},
+"Memory/At rest, model and index loaded": {
+"value": 11426.13
+},
+"Memory/Peak over what the setting allows": {
+"value": 330.08
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 12510.09
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 13733.89
+},
+"Queries/Audio query": {
+"max": 94.88,
+"p50": 72.41,
+"p95": 91.34
+},
+"Queries/Filename query": {
+"max": 12.29,
+"p50": 4.38,
+"p95": 5.5,
+"p99": 6.16
+},
+"Queries/Filtered query": {
+"max": 5.44,
+"p50": 3.95,
+"p95": 4.73,
+"p99": 5.17
+},
+"Queries/Find similar": {
+"max": 5.47,
+"p50": 3.83,
+"p95": 4.67,
+"p99": 5.28
+},
+"Queries/Identifier query": {
+"max": 9.57,
+"p50": 7.29,
+"p95": 8.57,
+"p99": 8.99
+},
+"Queries/Image query": {
+"max": 118.2,
+"p50": 30.88,
+"p95": 116.37
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 7.08
+},
+"Queries/Query leaning toward images, search": {
+"max": 5.23,
+"p50": 3.75,
+"p95": 4.72,
+"p99": 5.1
+},
+"Queries/Text query": {
+"max": 8.64,
+"p50": 6.69,
+"p95": 7.9,
+"p99": 8.32
+},
+"Queries/Text query, encode": {
+"max": 4.54,
+"p50": 2.72,
+"p95": 3.65,
+"p99": 4.08
+},
+"Queries/Text query, search": {
+"max": 5.78,
+"p50": 3.94,
+"p95": 4.81,
+"p99": 5.34
+},
+"Queries/Video query": {
+"max": 103.81,
+"p50": 95.77,
+"p95": 101.54
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 14.99,
+"p50": 4.77,
+"p95": 7.15,
+"p99": 13.91
+},
+"Search under load/While deleting files": {
+"max": 114.86,
+"op": 5,
+"p50": 5.09,
+"p95": 106.88,
+"p99": 112.55
+},
+"Search under load/While indexing": {
+"max": 217.81,
+"p50": 69.43,
+"p95": 107.12,
+"p99": 160.79
+},
+"Search under load/While re-indexing changed files": {
+"max": 134.94,
+"op": 2.26,
+"p50": 5.19,
+"p95": 41.14
+},
+"Search under load/While reclaiming space": {
+"max": 98.84,
+"op": 2.36,
+"p50": 4.45,
+"p95": 79.98
+},
+"Search under load/While removing a folder": {
+"max": 114.73,
+"op": 1.57,
+"p50": 4.45,
+"p95": 89.18
+},
+"Search under load/While removing a kind": {
+"max": 111.24,
+"op": 1.27,
+"p50": 4.61,
+"p95": 88.72
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 16.81,
+"p50": 4.56,
+"p95": 7.03,
+"p99": 9.94
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 13.54,
+"p50": 4.94,
+"p95": 6.28,
+"p99": 7.33
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 16.78,
+"p50": 5.7,
+"p95": 7.82,
+"p99": 9.25
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 0.16
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 21.44
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 207.77,
+"p50": 11.96,
+"p95": 18.41,
+"p99": 55.04
+}
+},
+"chip": "Apple M3 Ultra",
+"cpuCores": 32,
+"macosVersions": [
+"26.6.2"
+],
+"memoryBytes": 549755813888,
+"model": "nano",
+"releaseYear": 2025,
+"runs": 2,
+"vramBytes": 498216206336
+},
+{
+"appVersions": [
+"0.20.5"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 29.03,
+"cpu": 9.26,
+"gpu": 10.99,
+"swp": 0
+},
+"Conditions/Mechanisms": {
+"clk": 12.95,
+"cpu": 11.71,
+"gpu": 10.6,
+"swp": 0
+},
+"Conditions/Memory": {
+"clk": 11.4,
+"cpu": 8.21,
+"gpu": 10.28,
+"swp": 0
+},
+"Conditions/Queries": {
+"clk": 14.12,
+"cpu": 13.29,
+"gpu": 9.58,
+"swp": 0
+},
+"Conditions/Search under load": {
+"clk": 4.3,
+"cpu": 6.35,
+"gpu": 8.94,
+"swp": 0
+},
+"Conditions/Sharing the GPU": {
+"clk": 10.61,
+"cpu": 9.12,
+"gpu": 14.37,
+"swp": 0
+},
+"Conditions/Whole run": {
+"clk": 29.03,
+"cpu": 9.7,
+"gpu": 10.49,
+"swp": 0
+},
+"Indexing/Every file searchable": {
+"value": 8.06
+},
+"Indexing/Index one image": {
+"max": 46.05,
+"p50": 20.62,
+"p95": 44.58
+},
+"Indexing/Peak memory while indexing": {
+"value": 1146.48
+},
+"Indexing/Save one edit": {
+"max": 32.47,
+"p50": 19.09,
+"p95": 30.2,
+"p99": 32.15
+},
+"Indexing/Text indexing": {
+"value": 34958.84
+},
+"Indexing/Text indexing, files": {
+"value": 35.71
+},
+"Indexing/Whole pass, same files": {
+"value": 17.14
+},
+"Indexing/Write vectors in bulk": {
+"value": 31946.16
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 20.12
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 34.52
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.61
+},
+"Mechanisms/One-bit scan speedup, 1M rows": {
+"value": 1.12
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.76
+},
+"Mechanisms/One-bit scan speedup, 2M rows": {
+"value": 1.46
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 0.83
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": 2.75
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 34.88
+},
+"Memory/At rest, model and index loaded": {
+"value": 7282.62
+},
+"Memory/Peak over what the setting allows": {
+"value": -125.05
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 8251.67
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 9135.25
+},
+"Queries/Audio query": {
+"max": 498.97,
+"p50": 67.47,
+"p95": 157.04
+},
+"Queries/Filename query": {
+"max": 19.85,
+"p50": 5.33,
+"p95": 5.64,
+"p99": 6
+},
+"Queries/Filtered query": {
+"max": 5.34,
+"p50": 4.93,
+"p95": 5.28,
+"p99": 5.31
+},
+"Queries/Find similar": {
+"max": 5.58,
+"p50": 4.98,
+"p95": 5.31,
+"p99": 5.46
+},
+"Queries/Identifier query": {
+"max": 18.08,
+"p50": 11.59,
+"p95": 12.14,
+"p99": 12.27
+},
+"Queries/Image query": {
+"max": 45.28,
+"p50": 43.11,
+"p95": 45.02
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 5.51
+},
+"Queries/Query leaning toward images, search": {
+"max": 5.35,
+"p50": 4.2,
+"p95": 4.89,
+"p99": 5.26
+},
+"Queries/Text query": {
+"max": 12.55,
+"p50": 5.09,
+"p95": 5.37,
+"p99": 12.32
+},
+"Queries/Text query, encode": {
+"max": 6.06,
+"p50": 0,
+"p95": 0,
+"p99": 6.05
+},
+"Queries/Text query, search": {
+"max": 6.64,
+"p50": 5.09,
+"p95": 5.37,
+"p99": 6.28
+},
+"Queries/Video query": {
+"max": 114.09,
+"p50": 67.08,
+"p95": 76.19
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 9.82,
+"p50": 8.19,
+"p95": 9.38,
+"p99": 9.75
+},
+"Search under load/While deleting files": {
+"max": 120.93,
+"op": 3.7,
+"p50": 8.59,
+"p95": 105.44
+},
+"Search under load/While indexing": {
+"max": 101.49,
+"p50": 24.27,
+"p95": 73.07,
+"p99": 90.57
+},
+"Search under load/While re-indexing changed files": {
+"max": 318.59,
+"op": 1.66,
+"p50": 8.95,
+"p95": 20.96
+},
+"Search under load/While reclaiming space": {
+"max": 107.96,
+"op": 2.09,
+"p50": 8.31,
+"p95": 68.55
+},
+"Search under load/While removing a folder": {
+"max": 102.6,
+"op": 1.11,
+"p50": 8.92,
+"p95": 58.65
+},
+"Search under load/While removing a kind": {
+"max": 108.99,
+"op": 0.87,
+"p50": 8.77,
+"p95": 48.5
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 9.1,
+"p50": 4.4,
+"p95": 5.57,
+"p99": 6.68
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 14.02,
+"p50": 6.99,
+"p95": 10.41,
+"p99": 11.96
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 16.12,
+"p50": 7.29,
+"p95": 10.77,
+"p99": 12.3
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 0
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 23.24
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 31.93,
+"p50": 13.23,
+"p95": 22.6,
+"p99": 26.75
+}
+},
+"chip": "Apple M5 Max",
+"cpuCores": 18,
+"macosVersions": [
+"27.3.0"
+],
+"memoryBytes": 137438953472,
+"model": "small",
+"releaseYear": 2025,
+"runs": 1,
+"vramBytes": 115448725504
+},
+{
+"appVersions": [
+"0.19.8"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 29.03,
+"cpu": 52.27,
+"gpu": 33.66,
+"swp": 0
+},
+"Conditions/Mechanisms": {
+"clk": 30.23,
+"cpu": 51.39,
+"gpu": 24.32,
+"swp": 0
+},
+"Conditions/Memory": {
+"clk": 29.97,
+"cpu": 53.95,
+"gpu": 25.34,
+"swp": 0
+},
+"Conditions/Queries": {
+"clk": 31.51,
+"cpu": 57.51,
+"gpu": 23.46,
+"swp": 0
+},
+"Conditions/Search under load": {
+"clk": 30.45,
+"cpu": 55.41,
+"gpu": 25.05,
+"swp": 0
+},
+"Conditions/Sharing the GPU": {
+"clk": 10.78,
+"cpu": 54.44,
+"gpu": 34.31,
+"swp": 0
+},
+"Conditions/Whole run": {
+"clk": 80.81,
+"cpu": 54.2,
+"gpu": 25.34,
+"swp": 0
+},
+"Indexing/Every file searchable": {
+"value": 7.93
+},
+"Indexing/Index one image": {
+"max": 59.35,
+"p50": 25.64,
+"p95": 54.8
+},
+"Indexing/Peak memory while indexing": {
+"value": 897.94
+},
+"Indexing/Save one edit": {
+"max": 34.06,
+"p50": 15.94,
+"p95": 25.28,
+"p99": 32.4
+},
+"Indexing/Text indexing": {
+"value": 34500.87
+},
+"Indexing/Text indexing, files": {
+"value": 35.12
+},
+"Indexing/Whole pass, same files": {
+"value": 16.55
+},
+"Indexing/Write vectors in bulk": {
+"value": 17488.06
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 23.79
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 13.65
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.59
+},
+"Mechanisms/One-bit scan speedup, 1M rows": {
+"value": 0.73
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.64
+},
+"Mechanisms/One-bit scan speedup, 2M rows": {
+"value": 1.17
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 0.65
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": 1.25
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": -1.08
+},
+"Memory/At rest, model and index loaded": {
+"value": 7847.25
+},
+"Memory/Peak over what the setting allows": {
+"value": 52.51
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 8886.54
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 9877.43
+},
+"Queries/Audio query": {
+"max": 1651.44,
+"p50": 239.08,
+"p95": 445.09
+},
+"Queries/Filename query": {
+"max": 31.11,
+"p50": 5.98,
+"p95": 7.83,
+"p99": 19
+},
+"Queries/Filtered query": {
+"max": 10.94,
+"p50": 5.36,
+"p95": 7.34,
+"p99": 8.62
+},
+"Queries/Find similar": {
+"max": 10.25,
+"p50": 5.5,
+"p95": 6.89,
+"p99": 9.11
+},
+"Queries/Identifier query": {
+"max": 59.81,
+"p50": 18.05,
+"p95": 28.2,
+"p99": 37.76
+},
+"Queries/Image query": {
+"max": 93.54,
+"p50": 62.94,
+"p95": 74.28
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 10.84
+},
+"Queries/Query leaning toward images, search": {
+"max": 13.07,
+"p50": 5.54,
+"p95": 8.97,
+"p99": 12.68
+},
+"Queries/Text query": {
+"max": 10.67,
+"p50": 5.25,
+"p95": 6.74,
+"p99": 9.78
+},
+"Queries/Text query, encode": {
+"max": 4.29,
+"p50": 0,
+"p95": 0,
+"p99": 4.14
+},
+"Queries/Text query, search": {
+"max": 10.67,
+"p50": 5.24,
+"p95": 6.49,
+"p99": 7.5
+},
+"Queries/Video query": {
+"max": 1149.27,
+"p50": 160.98,
+"p95": 217.3
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 15.63,
+"p50": 5.64,
+"p95": 9.61,
+"p99": 12.61
+},
+"Search under load/While deleting files": {
+"max": 126.74,
+"op": 10.63,
+"p50": 5.86,
+"p95": 111.05,
+"p99": 124.91
+},
+"Search under load/While indexing": {
+"max": 350.53,
+"p50": 31.66,
+"p95": 202.59,
+"p99": 282.2
+},
+"Search under load/While re-indexing changed files": {
+"max": 218.69,
+"op": 5.05,
+"p50": 7.2,
+"p95": 83.48,
+"p99": 204.06
+},
+"Search under load/While reclaiming space": {
+"max": 252.3,
+"op": 8.24,
+"p50": 47.23,
+"p95": 108.7,
+"p99": 139.38
+},
+"Search under load/While removing a folder": {
+"max": 121.2,
+"op": 3.55,
+"p50": 6.11,
+"p95": 86.48,
+"p99": 113.57
+},
+"Search under load/While removing a kind": {
+"max": 119.9,
+"op": 2.82,
+"p50": 6.26,
+"p95": 79.76
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 35.47,
+"p50": 10.52,
+"p95": 20.96,
+"p99": 28.59
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 24.19,
+"p50": 8.4,
+"p95": 11.23,
+"p99": 14.65
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 17.19,
+"p50": 8.63,
+"p95": 11.48,
+"p99": 14.78
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 15.46
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 32.58
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 368.31,
+"p50": 12.95,
+"p95": 22.51,
+"p99": 53.41
+}
+},
+"chip": "Apple M1 Ultra",
+"cpuCores": 20,
+"macosVersions": [
+"27.2.0"
+],
+"memoryBytes": 137438953472,
+"model": "nano",
+"releaseYear": 2022,
+"runs": 1,
+"vramBytes": 115448725504
+},
+{
+"appVersions": [
+"0.17.3"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 4.79,
+"cpu": 9.83,
+"gpu": 5.91,
+"swp": 0
+},
+"Conditions/Mechanisms": {
+"clk": 9.55,
+"cpu": 8.89,
+"gpu": 5.53,
+"swp": 0
+},
+"Conditions/Memory": {
+"clk": 8.42,
+"cpu": 9.63,
+"gpu": 5.81,
+"swp": 0
+},
+"Conditions/Queries": {
+"clk": 8.99,
+"cpu": 8.4,
+"gpu": 3.89,
+"swp": 0
+},
+"Conditions/Search under load": {
+"clk": 1.37,
+"cpu": 9.51,
+"gpu": 5.61,
+"swp": 0
+},
+"Conditions/Sharing the GPU": {
+"clk": 8.21,
+"cpu": 9.27,
+"gpu": 9.51,
+"swp": 0
+},
+"Conditions/Whole run": {
+"clk": 9.99,
+"cpu": 9.19,
+"gpu": 5.75,
+"swp": 0
+},
+"Indexing/Every file searchable": {
+"value": 10.59
+},
+"Indexing/Index one image": {
+"max": 68.76,
+"p50": 33.26,
+"p95": 67.89
+},
+"Indexing/Peak memory while indexing": {
+"value": 1178.03
+},
+"Indexing/Save one edit": {
+"max": 35.64,
+"p50": 15.3,
+"p95": 25.13,
+"p99": 31.88
+},
+"Indexing/Text indexing": {
+"value": 25768.91
+},
+"Indexing/Text indexing, files": {
+"value": 26.23
+},
+"Indexing/Whole pass, same files": {
+"value": 22.12
+},
+"Indexing/Write vectors in bulk": {
+"value": 32408.49
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 18.8
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 16.93
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.62
+},
+"Mechanisms/One-bit scan speedup, 1M rows": {
+"value": 1.26
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.73
+},
+"Mechanisms/One-bit scan speedup, 2M rows": {
+"value": 2.18
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 0.9
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": -0.25
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 48.53
+},
+"Memory/At rest, model and index loaded": {
+"value": 6049.14
+},
+"Memory/Peak over what the setting allows": {
+"value": 112.01
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 6925.01
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 8138.82
+},
+"Queries/Audio query": {
+"max": 277.14,
+"p50": 179.66,
+"p95": 244.1
+},
+"Queries/Filename query": {
+"max": 7.68,
+"p50": 6.47,
+"p95": 6.77,
+"p99": 7.01
+},
+"Queries/Filtered query": {
+"max": 6.38,
+"p50": 5.62,
+"p95": 5.89,
+"p99": 6.04
+},
+"Queries/Find similar": {
+"max": 7.04,
+"p50": 6.18,
+"p95": 6.37,
+"p99": 6.79
+},
+"Queries/Identifier query": {
+"max": 12.41,
+"p50": 9.89,
+"p95": 10.36,
+"p99": 10.63
+},
+"Queries/Image query": {
+"max": 88.03,
+"p50": 67.75,
+"p95": 71.14
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 6.63
+},
+"Queries/Query leaning toward images, search": {
+"max": 6.48,
+"p50": 5.94,
+"p95": 6.2,
+"p99": 6.38
+},
+"Queries/Text query": {
+"max": 11.36,
+"p50": 9.2,
+"p95": 9.61,
+"p99": 10.62
+},
+"Queries/Text query, encode": {
+"max": 4.01,
+"p50": 3.53,
+"p95": 3.66,
+"p99": 3.9
+},
+"Queries/Text query, search": {
+"max": 7.77,
+"p50": 5.66,
+"p95": 6.02,
+"p99": 6.74
+},
+"Queries/Video query": {
+"max": 109.95,
+"p50": 94.54,
+"p95": 103.07
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 19.06,
+"p50": 12.99,
+"p95": 15.17,
+"p99": 16.62
+},
+"Search under load/While deleting files": {
+"max": 111.66,
+"op": 4.17,
+"p50": 13.41,
+"p95": 102.22
+},
+"Search under load/While indexing": {
+"max": 145.02,
+"p50": 71.52,
+"p95": 118.06,
+"p99": 132.37
+},
+"Search under load/While re-indexing changed files": {
+"max": 217.48,
+"op": 1.52,
+"p50": 13.36,
+"p95": 21.94
+},
+"Search under load/While reclaiming space": {
+"max": 139.07,
+"op": 1.58,
+"p50": 13.46,
+"p95": 54.97
+},
+"Search under load/While removing a folder": {
+"max": 97.36,
+"op": 1.24,
+"p50": 15.01,
+"p95": 73.05
+},
+"Search under load/While removing a kind": {
+"max": 109.43,
+"op": 0.99,
+"p50": 14.07,
+"p95": 61.54
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 19.43,
+"p50": 4.62,
+"p95": 7.86,
+"p99": 13.34
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 18.23,
+"p50": 8.32,
+"p95": 11.44,
+"p99": 14.58
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 19.41,
+"p50": 12.27,
+"p95": 15.57,
+"p99": 16.46
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 0.1
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 22.3
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 81.72,
+"p50": 37.73,
+"p95": 64.6,
+"p99": 77.39
+}
+},
+"chip": "Apple M4 Pro",
+"cpuCores": 14,
+"macosVersions": [
+"26.7.1"
+],
+"memoryBytes": 51539607552,
+"model": "nano",
+"releaseYear": 2024,
+"runs": 1,
+"vramBytes": 40200896512
+},
+{
+"appVersions": [
+"0.17.3"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 1.73,
+"cpu": 11.19,
+"gpu": 0.96,
+"swp": 27.98
+},
+"Conditions/Mechanisms": {
+"clk": 3.94,
+"cpu": 8.22,
+"gpu": 0.87,
+"swp": 377.59
+},
+"Conditions/Memory": {
+"clk": 4.42,
+"cpu": 14.38,
+"gpu": 0.72,
+"swp": 352.3
+},
+"Conditions/Queries": {
+"clk": 4.7,
+"cpu": 8.83,
+"gpu": 0.83,
+"swp": 1367.69
+},
+"Conditions/Search under load": {
+"clk": 2.22,
+"cpu": 10.78,
+"gpu": 0.64,
+"swp": 397.52
+},
+"Conditions/Sharing the GPU": {
+"clk": 4.43,
+"cpu": 9.64,
+"gpu": 0.68,
+"swp": 48.45
+},
+"Conditions/Whole run": {
+"clk": 4.7,
+"cpu": 10.3,
+"gpu": 0.9,
+"swp": 2233.41
+},
+"Indexing/Every file searchable": {
+"value": 17
+},
+"Indexing/Index one image": {
+"max": 158.49,
+"p50": 50.17,
+"p95": 99.65
+},
+"Indexing/Peak memory while indexing": {
+"value": 1136.77
+},
+"Indexing/Save one edit": {
+"max": 51.31,
+"p50": 18.74,
+"p95": 33.28,
+"p99": 38.94
+},
+"Indexing/Text indexing": {
+"value": 16068.85
+},
+"Indexing/Text indexing, files": {
+"value": 16.36
+},
+"Indexing/Whole pass, same files": {
+"value": 35.59
+},
+"Indexing/Write vectors in bulk": {
+"value": 28764.36
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 16.33
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 24.92
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.67
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.86
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 1.3
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": -2.04
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 49.73
+},
+"Memory/At rest, model and index loaded": {
+"value": 5783.9
+},
+"Memory/Peak over what the setting allows": {
+"value": -149.13
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 6554.11
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 7612.45
+},
+"Queries/Audio query": {
+"max": 5841.76,
+"p50": 279.04,
+"p95": 401.03
+},
+"Queries/Filename query": {
+"max": 13.87,
+"p50": 7.87,
+"p95": 8.68,
+"p99": 9.21
+},
+"Queries/Filtered query": {
+"max": 8.28,
+"p50": 7.38,
+"p95": 7.63,
+"p99": 7.81
+},
+"Queries/Find similar": {
+"max": 9.38,
+"p50": 7.45,
+"p95": 7.61,
+"p99": 8.09
+},
+"Queries/Identifier query": {
+"max": 14.98,
+"p50": 12.61,
+"p95": 13.3,
+"p99": 13.66
+},
+"Queries/Image query": {
+"max": 204.48,
+"p50": 104.5,
+"p95": 113.28
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 7.25
+},
+"Queries/Query leaning toward images, search": {
+"max": 7.93,
+"p50": 7.4,
+"p95": 7.58,
+"p99": 7.68
+},
+"Queries/Text query": {
+"max": 13.91,
+"p50": 12.08,
+"p95": 12.38,
+"p99": 13.55
+},
+"Queries/Text query, encode": {
+"max": 5.06,
+"p50": 4.77,
+"p95": 4.86,
+"p99": 4.93
+},
+"Queries/Text query, search": {
+"max": 9.02,
+"p50": 7.31,
+"p95": 7.57,
+"p99": 8.65
+},
+"Queries/Video query": {
+"max": 364.86,
+"p50": 162.69,
+"p95": 170.59
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 17.17,
+"p50": 14.1,
+"p95": 16.08,
+"p99": 17.07
+},
+"Search under load/While deleting files": {
+"max": 129.06,
+"op": 4.58,
+"p50": 15.13,
+"p95": 114.7
+},
+"Search under load/While indexing": {
+"max": 205.21,
+"p50": 95.57,
+"p95": 180.64,
+"p99": 195.24
+},
+"Search under load/While re-indexing changed files": {
+"max": 117.15,
+"op": 1.8,
+"p50": 17.99,
+"p95": 35.63
+},
+"Search under load/While reclaiming space": {
+"max": 82.45,
+"op": 2.04,
+"p50": 17.33,
+"p95": 60.81
+},
+"Search under load/While removing a folder": {
+"max": 120.48,
+"op": 1.45,
+"p50": 15.52,
+"p95": 77.27
+},
+"Search under load/While removing a kind": {
+"max": 110.88,
+"op": 1.23,
+"p50": 17.24,
+"p95": 79.29
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 12.79,
+"p50": 4.73,
+"p95": 8.15,
+"p99": 10.12
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 15.13,
+"p50": 4.88,
+"p95": 7.42,
+"p99": 9.59
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 15.71,
+"p50": 9.32,
+"p95": 12.7,
+"p99": 13.51
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 0
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 14.93
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 185.62,
+"p50": 33.83,
+"p95": 60.97,
+"p99": 115.32
+}
+},
+"chip": "Apple M3 Pro",
+"cpuCores": 11,
+"macosVersions": [
+"26.5.0"
+],
+"memoryBytes": 19327352832,
+"model": "nano",
+"releaseYear": 2023,
+"runs": 1,
+"vramBytes": 14302248960
+},
+{
+"appVersions": [
+"0.17.3"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 2.86,
+"cpu": 7.06,
+"gpu": 1.59,
+"swp": 0.06
+},
+"Conditions/Mechanisms": {
+"clk": 8.08,
+"cpu": 6.98,
+"gpu": 1.63,
+"swp": 4.28
+},
+"Conditions/Memory": {
+"clk": 7.32,
+"cpu": 8.13,
+"gpu": 1.32,
+"swp": 0.38
+},
+"Conditions/Queries": {
+"clk": 7.9,
+"cpu": 6.97,
+"gpu": 1.11,
+"swp": 2.31
+},
+"Conditions/Search under load": {
+"clk": 2.69,
+"cpu": 8.48,
+"gpu": 1.31,
+"swp": 2.78
+},
+"Conditions/Sharing the GPU": {
+"clk": 7.44,
+"cpu": 8.05,
+"gpu": 1.16,
+"swp": 0.38
+},
+"Conditions/Whole run": {
+"clk": 8.08,
+"cpu": 7.86,
+"gpu": 1.49,
+"swp": 8.16
+},
+"Indexing/Every file searchable": {
+"value": 20.95
+},
+"Indexing/Index one image": {
+"max": 181.09,
+"p50": 62.3,
+"p95": 124.87
+},
+"Indexing/Peak memory while indexing": {
+"value": 588.02
+},
+"Indexing/Save one edit": {
+"max": 59.51,
+"p50": 21.2,
+"p95": 36.5,
+"p99": 42.8
+},
+"Indexing/Text indexing": {
+"value": 13027.44
+},
+"Indexing/Text indexing, files": {
+"value": 13.26
+},
+"Indexing/Whole pass, same files": {
+"value": 44.04
+},
+"Indexing/Write vectors in bulk": {
+"value": 32309.08
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 12.52
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 22.59
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.73
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 1
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 1.32
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": -0.83
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 57.97
+},
+"Memory/At rest, model and index loaded": {
+"value": 5774.9
+},
+"Memory/Peak over what the setting allows": {
+"value": -323.21
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 6503.76
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 7429.37
+},
+"Queries/Audio query": {
+"max": 494.69,
+"p50": 358.24,
+"p95": 490.96
+},
+"Queries/Filename query": {
+"max": 11.26,
+"p50": 8.79,
+"p95": 9.08,
+"p99": 9.88
+},
+"Queries/Filtered query": {
+"max": 10.11,
+"p50": 8.48,
+"p95": 8.73,
+"p99": 9.49
+},
+"Queries/Find similar": {
+"max": 9.41,
+"p50": 8.42,
+"p95": 8.98,
+"p99": 9.32
+},
+"Queries/Identifier query": {
+"max": 16.36,
+"p50": 13.82,
+"p95": 14.55,
+"p99": 15.19
+},
+"Queries/Image query": {
+"max": 135.16,
+"p50": 127.75,
+"p95": 130.48
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 7.7
+},
+"Queries/Query leaning toward images, search": {
+"max": 9.48,
+"p50": 8.45,
+"p95": 9.17,
+"p99": 9.44
+},
+"Queries/Text query": {
+"max": 14.71,
+"p50": 13.25,
+"p95": 13.69,
+"p99": 14.5
+},
+"Queries/Text query, encode": {
+"max": 5.41,
+"p50": 4.91,
+"p95": 5.04,
+"p99": 5.14
+},
+"Queries/Text query, search": {
+"max": 9.76,
+"p50": 8.32,
+"p95": 8.71,
+"p99": 9.57
+},
+"Queries/Video query": {
+"max": 283.84,
+"p50": 186.23,
+"p95": 193.3
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 11.98,
+"p50": 9.03,
+"p95": 11.01,
+"p99": 11.98
+},
+"Search under load/While deleting files": {
+"max": 153.4,
+"op": 4.75,
+"p50": 13.55,
+"p95": 120.8
+},
+"Search under load/While indexing": {
+"max": 226.11,
+"p50": 114.58,
+"p95": 212.37,
+"p99": 224.46
+},
+"Search under load/While re-indexing changed files": {
+"max": 271.99,
+"op": 1.52,
+"p50": 10.23,
+"p95": 19.87
+},
+"Search under load/While reclaiming space": {
+"max": 103.8,
+"op": 1.7,
+"p50": 10.48,
+"p95": 57.97
+},
+"Search under load/While removing a folder": {
+"max": 100.08,
+"op": 1.54,
+"p50": 12.39,
+"p95": 80.56
+},
+"Search under load/While removing a kind": {
+"max": 111.66,
+"op": 1.15,
+"p50": 11.52,
+"p95": 56.37
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 48.77,
+"p50": 5.09,
+"p95": 16.82,
+"p99": 29.19
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 8.27,
+"p50": 5.83,
+"p95": 7.18,
+"p99": 7.91
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 9.58,
+"p50": 6.56,
+"p95": 8.12,
+"p99": 8.25
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 5.1
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 18.19
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 192.74,
+"p50": 31.66,
+"p95": 55.04,
+"p99": 110.93
+}
+},
+"chip": "Apple M4",
+"cpuCores": 10,
+"macosVersions": [
+"15.7.3"
+],
+"memoryBytes": 17179869184,
+"model": "nano",
+"releaseYear": 2024,
+"runs": 1,
+"vramBytes": 11453251584
+},
+{
+"appVersions": [
+"0.19.2"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 0.39,
+"cpu": 7.69,
+"gpu": 0.83,
+"swp": 130.64
+},
+"Conditions/Mechanisms": {
+"clk": 0.82,
+"cpu": 6.5,
+"gpu": 0.61,
+"swp": 49.63
+},
+"Conditions/Memory": {
+"clk": 0.29,
+"cpu": 8.35,
+"gpu": 0.63,
+"swp": 0.56
+},
+"Conditions/Queries": {
+"clk": 0.68,
+"cpu": 7.13,
+"gpu": 0.63,
+"swp": 22.3
+},
+"Conditions/Search under load": {
+"clk": 2.62,
+"cpu": 7.73,
+"gpu": 0.6,
+"swp": 46.25
+},
+"Conditions/Sharing the GPU": {
+"clk": 0.87,
+"cpu": 7.3,
+"gpu": 0.71,
+"swp": 1.63
+},
+"Conditions/Whole run": {
+"clk": 2.62,
+"cpu": 7.63,
+"gpu": 0.75,
+"swp": 206.75
+},
+"Indexing/Every file searchable": {
+"value": 22.88
+},
+"Indexing/Index one image": {
+"max": 116.39,
+"p50": 53.75,
+"p95": 108.35
+},
+"Indexing/Peak memory while indexing": {
+"value": 871.67
+},
+"Indexing/Save one edit": {
+"max": 68.6,
+"p50": 26.84,
+"p95": 46.09,
+"p99": 53.06
+},
+"Indexing/Text indexing": {
+"value": 11927.38
+},
+"Indexing/Text indexing, files": {
+"value": 12.14
+},
+"Indexing/Whole pass, same files": {
+"value": 48.06
+},
+"Indexing/Write vectors in bulk": {
+"value": 22604.93
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 20.56
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 10.7
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.6
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.68
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 0.76
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": -3.15
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 37.93
+},
+"Memory/At rest, model and index loaded": {
+"value": 5351.53
+},
+"Memory/Peak over what the setting allows": {
+"value": 79.59
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 6364.86
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 7408.79
+},
+"Queries/Audio query": {
+"max": 579.67,
+"p50": 338.51,
+"p95": 478.89
+},
+"Queries/Filename query": {
+"max": 24.54,
+"p50": 11.92,
+"p95": 12.33,
+"p99": 14.07
+},
+"Queries/Filtered query": {
+"max": 13.17,
+"p50": 11.78,
+"p95": 12.18,
+"p99": 12.35
+},
+"Queries/Find similar": {
+"max": 12.83,
+"p50": 11.49,
+"p95": 11.74,
+"p99": 12.61
+},
+"Queries/Identifier query": {
+"max": 25.03,
+"p50": 18.46,
+"p95": 19.24,
+"p99": 19.8
+},
+"Queries/Image query": {
+"max": 121.91,
+"p50": 111.21,
+"p95": 118.55
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 10.45
+},
+"Queries/Query leaning toward images, search": {
+"max": 12.43,
+"p50": 11.33,
+"p95": 11.73,
+"p99": 12.23
+},
+"Queries/Text query": {
+"max": 20.29,
+"p50": 11.59,
+"p95": 11.99,
+"p99": 19.78
+},
+"Queries/Text query, encode": {
+"max": 6.38,
+"p50": 0,
+"p95": 0,
+"p99": 6.31
+},
+"Queries/Text query, search": {
+"max": 13.98,
+"p50": 11.59,
+"p95": 11.99,
+"p99": 13.47
+},
+"Queries/Video query": {
+"max": 333.74,
+"p50": 167.95,
+"p95": 176.55
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 27.87,
+"p50": 22.54,
+"p95": 25.23,
+"p99": 26.54
+},
+"Search under load/While deleting files": {
+"max": 131.61,
+"op": 6.76,
+"p50": 22.26,
+"p95": 103.66,
+"p99": 116.4
+},
+"Search under load/While indexing": {
+"max": 266.84,
+"p50": 83.57,
+"p95": 180.24,
+"p99": 263.45
+},
+"Search under load/While re-indexing changed files": {
+"max": 222.92,
+"op": 2.5,
+"p50": 22.32,
+"p95": 41.45
+},
+"Search under load/While reclaiming space": {
+"max": 116.4,
+"op": 2.33,
+"p50": 22.71,
+"p95": 45.36
+},
+"Search under load/While removing a folder": {
+"max": 127.45,
+"op": 2.26,
+"p50": 23.36,
+"p95": 96.27
+},
+"Search under load/While removing a kind": {
+"max": 113.02,
+"op": 1.7,
+"p50": 22.62,
+"p95": 70.07
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 30.91,
+"p50": 9.85,
+"p95": 15.97,
+"p99": 22.24
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 28.1,
+"p50": 8.32,
+"p95": 13.88,
+"p99": 19.46
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 14.1,
+"p50": 8.89,
+"p95": 12.42,
+"p99": 13.33
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 2.74
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 22.71
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 51.99,
+"p50": 37.46,
+"p95": 46.47,
+"p99": 49.95
+}
+},
+"chip": "Apple M1 Pro",
+"cpuCores": 8,
+"macosVersions": [
+"26.6.2"
+],
+"memoryBytes": 17179869184,
+"model": "nano",
+"releaseYear": 2021,
+"runs": 1,
+"vramBytes": 12713115648
+},
+{
+"appVersions": [
+"0.17.3"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 0.27,
+"cpu": 17.99,
+"gpu": 6.72,
+"swp": 393.25
+},
+"Conditions/Mechanisms": {
+"clk": 4.37,
+"cpu": 14.17,
+"gpu": 4.55,
+"swp": 243.58
+},
+"Conditions/Memory": {
+"clk": 3.32,
+"cpu": 21.11,
+"gpu": 4.57,
+"swp": 119.64
+},
+"Conditions/Queries": {
+"clk": 4.21,
+"cpu": 16.62,
+"gpu": 3.38,
+"swp": 53.38
+},
+"Conditions/Search under load": {
+"clk": 1.37,
+"cpu": 19.26,
+"gpu": 4.74,
+"swp": 240.16
+},
+"Conditions/Sharing the GPU": {
+"clk": 19.43,
+"cpu": 16.68,
+"gpu": 7.01,
+"swp": 101.31
+},
+"Conditions/Whole run": {
+"clk": 19.43,
+"cpu": 17.9,
+"gpu": 4.74,
+"swp": 960.97
+},
+"Indexing/Every file searchable": {
+"value": 31.36
+},
+"Indexing/Index one image": {
+"max": 231.75,
+"p50": 83.88,
+"p95": 176.8
+},
+"Indexing/Peak memory while indexing": {
+"value": 1004.91
+},
+"Indexing/Save one edit": {
+"max": 93.4,
+"p50": 31.35,
+"p95": 55.97,
+"p99": 70.76
+},
+"Indexing/Text indexing": {
+"value": 8694.25
+},
+"Indexing/Text indexing, files": {
+"value": 8.85
+},
+"Indexing/Whole pass, same files": {
+"value": 65.83
+},
+"Indexing/Write vectors in bulk": {
+"value": 24827.6
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 17.27
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 10.86
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.66
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.93
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 1.4
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": -0.7
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 55.61
+},
+"Memory/At rest, model and index loaded": {
+"value": 4379.71
+},
+"Memory/Peak over what the setting allows": {
+"value": -597.74
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 5269.48
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 5759.65
+},
+"Queries/Filename query": {
+"max": 16.19,
+"p50": 11.65,
+"p95": 13.73,
+"p99": 14.26
+},
+"Queries/Filtered query": {
+"max": 14.97,
+"p50": 11.06,
+"p95": 12.19,
+"p99": 13.25
+},
+"Queries/Find similar": {
+"max": 17.48,
+"p50": 10.77,
+"p95": 11.81,
+"p99": 12.76
+},
+"Queries/Identifier query": {
+"max": 23.13,
+"p50": 18.18,
+"p95": 20.57,
+"p99": 22.97
+},
+"Queries/Image query": {
+"max": 335.51,
+"p50": 186.89,
+"p95": 212.92
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 9.53
+},
+"Queries/Query leaning toward images, search": {
+"max": 12.7,
+"p50": 10.59,
+"p95": 11.95,
+"p99": 12.43
+},
+"Queries/Text query": {
+"max": 19.88,
+"p50": 17.4,
+"p95": 18.58,
+"p99": 19.13
+},
+"Queries/Text query, encode": {
+"max": 8.11,
+"p50": 6.42,
+"p95": 6.9,
+"p99": 7.56
+},
+"Queries/Text query, search": {
+"max": 12.77,
+"p50": 10.94,
+"p95": 11.8,
+"p99": 12.58
+},
+"Queries/Video query": {
+"max": 518.12,
+"p50": 229.48,
+"p95": 394.72
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 26.71,
+"p50": 16.44,
+"p95": 21.34,
+"p99": 24.65
+},
+"Search under load/While deleting files": {
+"max": 232.16,
+"op": 7.21,
+"p50": 17.04,
+"p95": 114.44,
+"p99": 140.12
+},
+"Search under load/While indexing": {
+"max": 591.51,
+"p50": 193.33,
+"p95": 316.26,
+"p99": 349
+},
+"Search under load/While re-indexing changed files": {
+"max": 453.1,
+"op": 2.73,
+"p50": 18.74,
+"p95": 36.25
+},
+"Search under load/While reclaiming space": {
+"max": 111.69,
+"op": 4.25,
+"p50": 17.65,
+"p95": 75.01
+},
+"Search under load/While removing a folder": {
+"max": 160.21,
+"op": 2.18,
+"p50": 19.66,
+"p95": 112.84
+},
+"Search under load/While removing a kind": {
+"max": 136.61,
+"op": 2.04,
+"p50": 19.87,
+"p95": 63.25
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 29,
+"p50": 9.23,
+"p95": 15.22,
+"p99": 17.59
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 28.25,
+"p50": 6.77,
+"p95": 15.96,
+"p99": 22.34
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 16.54,
+"p50": 12.86,
+"p95": 13.9,
+"p99": 14.74
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 1.47
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 13.75
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 332.91,
+"p50": 52.86,
+"p95": 160.03
+}
+},
+"chip": "Apple M2",
+"cpuCores": 8,
+"macosVersions": [
+"26.6.0"
+],
+"memoryBytes": 17179869184,
+"model": "nano",
+"releaseYear": 2022,
+"runs": 1,
+"vramBytes": 12713115648
+},
+{
+"appVersions": [
+"0.17.3"
+],
+"cells": {
+"Conditions/Indexing": {
+"clk": 6.21,
+"cpu": 10.01,
+"gpu": 0.39,
+"swp": 0
+},
+"Conditions/Mechanisms": {
+"clk": 9.51,
+"cpu": 8.75,
+"gpu": 0.92,
+"swp": 0
+},
+"Conditions/Memory": {
+"clk": 3.33,
+"cpu": 10.82,
+"gpu": 0.91,
+"swp": 0
+},
+"Conditions/Queries": {
+"clk": 5.1,
+"cpu": 10.16,
+"gpu": 1.23,
+"swp": 0
+},
+"Conditions/Search under load": {
+"clk": 0,
+"cpu": 9.57,
+"gpu": 0.36,
+"swp": 0
+},
+"Conditions/Sharing the GPU": {
+"clk": 9.33,
+"cpu": 10.18,
+"gpu": 0.33,
+"swp": 0
+},
+"Conditions/Whole run": {
+"clk": 10.33,
+"cpu": 10.01,
+"gpu": 0.51,
+"swp": 0
+},
+"Indexing/Every file searchable": {
+"value": 53.41
+},
+"Indexing/Index one image": {
+"max": 252.49,
+"p50": 126.43,
+"p95": 252.04
+},
+"Indexing/Peak memory while indexing": {
+"value": 1029.66
+},
+"Indexing/Save one edit": {
+"max": 151.26,
+"p50": 53.21,
+"p95": 90.85,
+"p99": 105.31
+},
+"Indexing/Text indexing": {
+"value": 5077.95
+},
+"Indexing/Text indexing, files": {
+"value": 5.19
+},
+"Indexing/Whole pass, same files": {
+"value": 112
+},
+"Indexing/Write vectors in bulk": {
+"value": 28199.21
+},
+"Mechanisms/Can't-win prune, latency saved": {
+"value": 17.92
+},
+"Mechanisms/Idle fold, latency saved": {
+"value": 36.11
+},
+"Mechanisms/One-bit scan speedup, 125k rows": {
+"value": 0.7
+},
+"Mechanisms/One-bit scan speedup, 1M rows": {
+"value": 1.75
+},
+"Mechanisms/One-bit scan speedup, 250k rows": {
+"value": 0.89
+},
+"Mechanisms/One-bit scan speedup, 2M rows": {
+"value": 2.69
+},
+"Mechanisms/One-bit scan speedup, 500k rows": {
+"value": 1.19
+},
+"Mechanisms/Shaping, indexing throughput lost": {
+"value": 1.23
+},
+"Mechanisms/Shaping, search p99 saved": {
+"value": 76.94
+},
+"Memory/At rest, model and index loaded": {
+"value": 7781.67
+},
+"Memory/Peak over what the setting allows": {
+"value": 255.48
+},
+"Memory/Peak process memory, deleting and compacting": {
+"value": 8638.24
+},
+"Memory/Peak process memory, indexing every kind while searching": {
+"value": 10014.82
+},
+"Queries/Audio query": {
+"max": 415.85,
+"p50": 271.32,
+"p95": 365.89
+},
+"Queries/Filename query": {
+"max": 1.43,
+"p50": 0.2,
+"p95": 0.34,
+"p99": 0.41
+},
+"Queries/Filtered query": {
+"max": 0.25,
+"p50": 0.04,
+"p95": 0.2,
+"p99": 0.23
+},
+"Queries/Find similar": {
+"max": 10.45,
+"p50": 7.52,
+"p95": 8.05,
+"p99": 9.05
+},
+"Queries/Identifier query": {
+"max": 20.8,
+"p50": 19.54,
+"p95": 20.22,
+"p99": 20.76
+},
+"Queries/Image query": {
+"max": 247.96,
+"p50": 245.21,
+"p95": 246.96
+},
+"Queries/One-bit funnel search, 500k rows": {
+"p50": 7.53
+},
+"Queries/Query leaning toward images, search": {
+"max": 9.86,
+"p50": 7.35,
+"p95": 7.81,
+"p99": 8.82
+},
+"Queries/Text query": {
+"max": 20.97,
+"p50": 19.21,
+"p95": 20.16,
+"p99": 20.56
+},
+"Queries/Text query, encode": {
+"max": 20.82,
+"p50": 19.14,
+"p95": 20.02,
+"p99": 20.38
+},
+"Queries/Text query, search": {
+"max": 0.27,
+"p50": 0.03,
+"p95": 0.19,
+"p99": 0.23
+},
+"Queries/Video query": {
+"max": 382.52,
+"p50": 304.65,
+"p95": 323.67
+},
+"Search under load/No writes, a search every 50 ms": {
+"max": 15.59,
+"p50": 12.22,
+"p95": 14.57,
+"p99": 14.85
+},
+"Search under load/While deleting files": {
+"max": 137.28,
+"op": 4.91,
+"p50": 13.35,
+"p95": 87.58,
+"p99": 99.89
+},
+"Search under load/While indexing": {
+"max": 278.14,
+"p50": 99.03,
+"p95": 251.52,
+"p99": 276.83
+},
+"Search under load/While re-indexing changed files": {
+"max": 188.2,
+"op": 1.82,
+"p50": 12.98,
+"p95": 28.09
+},
+"Search under load/While reclaiming space": {
+"max": 130.39,
+"op": 1.75,
+"p50": 12.45,
+"p95": 49.31
+},
+"Search under load/While removing a folder": {
+"max": 105.12,
+"op": 1.45,
+"p50": 14.08,
+"p95": 88.73
+},
+"Search under load/While removing a kind": {
+"max": 108.04,
+"op": 1.16,
+"p50": 13.98,
+"p95": 74.37
+},
+"Sharing the GPU/GPU app frame, Omni indexing": {
+"max": 8.95,
+"p50": 4.83,
+"p95": 6.97,
+"p99": 8.28
+},
+"Sharing the GPU/GPU app frame, Omni searching": {
+"max": 5.07,
+"p50": 4.66,
+"p95": 4.82,
+"p99": 4.88
+},
+"Sharing the GPU/GPU app frame, alone": {
+"max": 13.52,
+"p50": 6.99,
+"p95": 9.04,
+"p99": 11.53
+},
+"Sharing the GPU/GPU app frames missed, Omni indexing": {
+"value": 0
+},
+"Sharing the GPU/Indexing throughput lost, GPU app running": {
+"value": 12.97
+},
+"Sharing the GPU/Search, GPU app running": {
+"max": 33.42,
+"p50": 29.7,
+"p95": 33.03,
+"p99": 33.33
+}
+},
+"chip": "Apple M3 Pro",
+"cpuCores": 12,
+"macosVersions": [
+"26.7.1"
+],
+"memoryBytes": 38654705664,
+"model": "small",
+"releaseYear": 2023,
+"runs": 1,
+"vramBytes": 30150672384
+}
+],
+"rows": [
+{
+"g": "Indexing",
+"kind": "value",
+"t": "Text indexing",
+"u": "tokens/s"
+},
+{
+"g": "Indexing",
+"kind": "value",
+"t": "Text indexing, files",
+"u": "files/s"
+},
+{
+"g": "Indexing",
+"kind": "value",
+"t": "Peak memory while indexing",
+"u": "MB"
+},
+{
+"g": "Indexing",
+"kind": "latency",
+"t": "Index one image",
+"u": "ms"
+},
+{
+"g": "Indexing",
+"kind": "latency",
+"t": "Save one edit",
+"u": "ms"
+},
+{
+"g": "Indexing",
+"kind": "value",
+"t": "Write vectors in bulk",
+"u": "rows/s"
+},
+{
+"g": "Indexing",
+"kind": "value",
+"t": "Every file searchable",
+"u": "s"
+},
+{
+"g": "Indexing",
+"kind": "value",
+"t": "Whole pass, same files",
+"u": "s"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Filename query",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Text query",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Text query, encode",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Text query, search",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Identifier query",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Query leaning toward images, search",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Filtered query",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Find similar",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Image query",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Audio query",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "Video query",
+"u": "ms"
+},
+{
+"g": "Queries",
+"kind": "latency",
+"t": "One-bit funnel search, 500k rows",
+"u": "ms"
+},
+{
+"g": "Search under load",
+"kind": "latency",
+"t": "No writes, a search every 50 ms",
+"u": "ms"
+},
+{
+"g": "Search under load",
+"kind": "latency",
+"t": "While indexing",
+"u": "ms"
+},
+{
+"g": "Search under load",
+"kind": "latency",
+"t": "While re-indexing changed files",
+"u": "ms"
+},
+{
+"g": "Search under load",
+"kind": "latency",
+"t": "While deleting files",
+"u": "ms"
+},
+{
+"g": "Search under load",
+"kind": "latency",
+"t": "While removing a folder",
+"u": "ms"
+},
+{
+"g": "Search under load",
+"kind": "latency",
+"t": "While removing a kind",
+"u": "ms"
+},
+{
+"g": "Search under load",
+"kind": "latency",
+"t": "While reclaiming space",
+"u": "ms"
+},
+{
+"g": "Sharing the GPU",
+"kind": "latency",
+"t": "GPU app frame, alone",
+"u": "ms"
+},
+{
+"g": "Sharing the GPU",
+"kind": "latency",
+"t": "GPU app frame, Omni indexing",
+"u": "ms"
+},
+{
+"g": "Sharing the GPU",
+"kind": "latency",
+"t": "GPU app frame, Omni searching",
+"u": "ms"
+},
+{
+"g": "Sharing the GPU",
+"kind": "value",
+"t": "GPU app frames missed, Omni indexing",
+"u": "%"
+},
+{
+"g": "Sharing the GPU",
+"kind": "latency",
+"t": "Search, GPU app running",
+"u": "ms"
+},
+{
+"g": "Sharing the GPU",
+"kind": "value",
+"t": "Indexing throughput lost, GPU app running",
+"u": "%"
+},
+{
+"g": "Memory",
+"kind": "value",
+"t": "Peak process memory, indexing every kind while searching",
+"u": "MB"
+},
+{
+"g": "Memory",
+"kind": "value",
+"t": "Peak process memory, deleting and compacting",
+"u": "MB"
+},
+{
+"g": "Memory",
+"kind": "value",
+"t": "At rest, model and index loaded",
+"u": "MB"
+},
+{
+"g": "Memory",
+"kind": "value",
+"t": "Peak over what the setting allows",
+"u": "MB"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "Shaping, search p99 saved",
+"u": "%"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "Shaping, indexing throughput lost",
+"u": "%"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "Can't-win prune, latency saved",
+"u": "%"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "Idle fold, latency saved",
+"u": "%"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "One-bit scan speedup, 125k rows",
+"u": "x"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "One-bit scan speedup, 250k rows",
+"u": "x"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "One-bit scan speedup, 500k rows",
+"u": "x"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "One-bit scan speedup, 1M rows",
+"u": "x"
+},
+{
+"g": "Mechanisms",
+"kind": "value",
+"t": "One-bit scan speedup, 2M rows",
+"u": "x"
+},
+{
+"g": "Conditions",
+"kind": "conditions",
+"t": "Indexing",
+"u": "%"
+},
+{
+"g": "Conditions",
+"kind": "conditions",
+"t": "Queries",
+"u": "%"
+},
+{
+"g": "Conditions",
+"kind": "conditions",
+"t": "Search under load",
+"u": "%"
+},
+{
+"g": "Conditions",
+"kind": "conditions",
+"t": "Sharing the GPU",
+"u": "%"
+},
+{
+"g": "Conditions",
+"kind": "conditions",
+"t": "Memory",
+"u": "%"
+},
+{
+"g": "Conditions",
+"kind": "conditions",
+"t": "Mechanisms",
+"u": "%"
+},
+{
+"g": "Conditions",
+"kind": "conditions",
+"t": "Whole run",
+"u": "%"
+}
+],
+"runs": 10
+},
+"updatedAt": 1798054388969
+}

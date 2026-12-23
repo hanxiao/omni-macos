@@ -109,7 +109,7 @@ for (i, slide) in drawn.enumerated() {
 try? FileManager.default.removeItem(at: slides)
 
 // Paintings looked through.
-let paintings = ((try? FileManager.default.contentsOfDirectory(at: home.appendingPathComponent("Media/Paintings"), includingPropertiesForKeys: nil)) ?? [])
+let paintings = ((try? FileManager.default.contentsOfDirectory(at: home.appendingPathComponent("Pictures/Paintings"), includingPropertiesForKeys: nil)) ?? [])
     .filter { $0.pathExtension == "jpg" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
 for (i, painting) in paintings.prefix(8).enumerated() {
     add(alone(painting), app: "Preview", title: painting.lastPathComponent, minute: 148 + Double(i) * 1.5, settled: i % 3 == 0)

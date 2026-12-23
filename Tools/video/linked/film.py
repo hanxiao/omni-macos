@@ -115,9 +115,10 @@ def s_intro(c, t):
 # ---------------------------------------------------------------- 2. link: the real sheets
 LAP_SCREEN = (171, 72, 1110, 660)       # laptop-open-cut, trimmed px at max side 1400
 DESK_SCREEN = (54, 51, 791, 658)        # desktop-cut, trimmed px
-B_FOCUS = (584, 394, 600)               # q1's sheet: centre and the width of capture shown
-A_FOCUS = (700, 450, 640)               # n2 / n3's sheet
-FIELD = (394, 374, 773, 415)            # q1's code field, capture px; placeholder centred at x 584, baseline 405
+B_FOCUS = (1280, 800, 1180)             # ask.png's sheet: centre and the width of capture shown
+A_FOCUS = (1280, 800, 1240)             # code.png's and linked.png's sheet
+BOXES = [979, 1079, 1179, 1295, 1395, 1495]   # ask.png's six code boxes: left edges, capture px
+BOX_Y, BOX_W, BOX_H, RIM = 733, 85, 109, 8    # their top, size, and the focus ring's reach outside
 
 @functools.lru_cache(maxsize=None)
 def capture(name):
@@ -139,8 +140,8 @@ def typed(s, size):
     key = (s, size)
     if key not in _rounded:
         from PIL import Image as _I, ImageDraw as _D, ImageFont as _F
-        f = _F.truetype("/System/Library/Fonts/SFNSRounded.ttf", size * 2)
-        try: f.set_variation_by_axes([600])
+        f = _F.truetype("/System/Library/Fonts/SFNS.ttf", size * 2)
+        try: f.set_variation_by_axes([100, 28, 400, 700])      # width, optical size, grade, weight
         except Exception: pass
         wd = int(f.getlength(s)) + 8; asc, desc = f.getmetrics()
         im = _I.new("RGBA", (wd, asc + desc + 8), (0, 0, 0, 0))
@@ -149,7 +150,7 @@ def typed(s, size):
                                               alphaType=skia.kUnpremul_AlphaType), (asc + 4) / 2, wd / 2)
     return _rounded[key]
 
-CODE = "175554"
+CODE = open(TK("code.txt")).read().strip()
 LINK_OUT = T.VO["link"] + T.dur("link") + 0.6   # the link shot leaves; the proof shot is underneath
 def s_link(c, t):
     enter = expo_io(prog(t, S2_0, S2_0 + 0.9))
@@ -174,21 +175,26 @@ def s_link(c, t):
     linked = at("link", "other") + 0.35
     if on > 0:
         # Mac Studio shows the code; once linked, its confirmation
-        a_img = capture("n3-1826.png" if t > linked else "n2-1826.png")
+        a_img = capture("linked.png" if t > linked else "code.png")
         screen(c, a_img, A_FOCUS, (dsx, dsy, dsw, dsh), alpha=on)
         # MacBook Pro asks for it; the digits are typed in as they are spoken
-        src = screen(c, capture("q1-1818.png"), B_FOCUS, (lsx, lsy, lsw, lsh), alpha=on)
+        src = screen(c, capture("ask.png"), B_FOCUS, (lsx, lsy, lsw, lsh), alpha=on)
         k = lsw / src.width()
         X = lambda px: lsx + (px - src.x()) * k; Y = lambda py: lsy + (py - src.y()) * k
         t_type = at("link", "six")
         n = int(clamp((t - t_type) / 1.6) * 6.999) if t > t_type else 0
         if n > 0:
-            paper = skia.Paint(AntiAlias=True, Color=skia.Color(255, 255, 255))
-            c.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeLTRB(X(FIELD[0] + 2), Y(FIELD[1] + 2), X(FIELD[2] - 2), Y(FIELD[3] - 2)), 4 * k, 4 * k), paper)
-            s_ = CODE[:n][:3] + (" " + CODE[3:n] if n > 3 else "")
-            im, base, wd = typed(s_, 28)
-            iw, ih = im.width() / 2 * k, im.height() / 2 * k
-            c.drawImageRect(im, skia.Rect.MakeXYWH(X(584) - iw / 2, Y(405) - base * k, iw, ih), SAMPLE, skia.Paint(AntiAlias=True))
+            ask = capture("ask.png"); one = skia.Paint(AntiAlias=True); one.setAlphaf(on)
+            def copy(src_i, dst_i):   # one box of the picture drawn over another, its focus ring included
+                r = lambda i: (BOXES[i] - RIM, BOX_Y - RIM, BOX_W + 2 * RIM, BOX_H + 2 * RIM)
+                sx, sy, w_, h_ = r(src_i); ddx, ddy, _, _ = r(dst_i)
+                c.drawImageRect(ask, skia.Rect.MakeXYWH(sx, sy, w_, h_), skia.Rect.MakeXYWH(X(ddx), Y(ddy), w_ * k, h_ * k), SAMPLE, one)
+            copy(1, 0)
+            if n < 6: copy(0, n)
+            for i, ch in enumerate(CODE[:n]):
+                im, base, wd = typed(ch, 27)
+                iw, ih = im.width() * k, im.height() * k
+                c.drawImageRect(im, skia.Rect.MakeXYWH(X(BOXES[i] + BOX_W / 2) - iw / 2, Y(BOX_Y + BOX_H / 2 + 19) - base * 2 * k, iw, ih), SAMPLE, one)
         if t > linked:   # linked: the request is gone, a quiet check over the screen
             u = expo_out(prog(t, linked, linked + 0.5))
             c.drawRect(skia.Rect.MakeXYWH(lsx, lsy, lsw, lsh), skia.Paint(Color=skia.Color(243, 237, 226, int(150 * u))))
@@ -197,9 +203,9 @@ def s_link(c, t):
     rt = at("link", "six") - 0.15
     ra = prog(t, rt, rt + 0.3) * (1 - prog(t, linked - 0.4, linked))
     if ra > 0 and on > 0:
-        cx, cy = dsx + dsw * 0.5, dsy + dsh * 0.47
+        cx, cy = dsx + dsw * 0.5, dsy + dsh * 0.487
         pp = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=5, Color4f=rgb(TEAL_INK, ra))
-        c.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(cx - dsw * 0.27, cy - dsh * 0.1, dsw * 0.54, dsh * 0.2), 16, 16), pp)
+        c.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(cx - dsw * 0.27, cy - dsh * 0.072, dsw * 0.54, dsh * 0.144), 14, 14), pp)
     chip(c, "MacBook Pro", lx - 105, ly + 340, t, word("link", 0) + 0.2, 28, "tex-cream.png", INK)
     chip(c, "Mac Studio", dx - 95, dy + 375, t, word("link", 0) + 0.45, 28, "tex-cream.png", INK)
     headline(c, "Open Link a Mac on both.", 120, 150, 66, t, at("link", "Open") - 0.05, INK)
@@ -262,7 +268,7 @@ def s_search_under(c, t):
     work = at("search", "searches") - 0.2
     digging = t > work
     moles(c, P, s, t, "mole-dig-cut.png" if digging else "mole-listen-cut.png", "mole-dig-cut.png")
-    courier(c, P, s, t, q0, 1.3, None, label="fjord at sunset")
+    courier(c, P, s, t, q0, 1.3, None, label="snowy mountains")
     for (hx, hy) in (B_HOLE, A_HOLE):
         if digging:
             x, y = P(hx, hy - 40)
@@ -278,7 +284,7 @@ def s_search_under(c, t):
 K1 = None
 def k1():
     global K1
-    if K1 is None: K1 = Footage(TK("K1c"), 3.0, 17.9)
+    if K1 is None: K1 = Footage(TK("L1"), 0.0, 20.0, 2560, 1600)
     return K1
 
 def app_window(c, t, foot, tt, t_in, t_out=None, zoom=1.24, focus=(0.5, 0.5), caption_s=None, cap_t=0):
@@ -286,12 +292,13 @@ def app_window(c, t, foot, tt, t_in, t_out=None, zoom=1.24, focus=(0.5, 0.5), ca
     frame = foot.frame(tt)
     u = expo_io(prog(t, t_in, t_in + 1.0))
     v = expo_io(prog(t, t_out, t_out + 0.8)) if t_out else 0.0
-    sc = lerp(0.62, zoom, u) * (1 - 0.25 * v)
+    px = frame.width() / 1280                                  # footage pixels per window point
+    sc = lerp(0.62, zoom, u) * (1 - 0.25 * v) / px
     cx = W / 2 + (0.5 - focus[0]) * frame.width() * sc * u * 0.0
-    draw_window(c, frame, cx, H / 2 + 10 + (1 - u) * 120, sc, 1.0 - v, radius=25)
+    draw_window(c, frame, cx, H / 2 + 10 + (1 - u) * 120, sc, 1.0 - v, radius=18 * px)
     if caption_s and u > 0.9:
         chip(c, caption_s, 110, 1012, t, cap_t, 36, "tex-cream.png", INK, "sans", 650, 1 - v)
-    return sc
+    return sc * px
 
 def s_search_app(c, t):
     tt = 4.2 + (t - APP0) * 0.95
@@ -299,7 +306,7 @@ def s_search_app(c, t):
     # point at the first result's badge: the computer marks a linked Mac's file
     r = prog(t, APP0 + 1.6, APP0 + 2.2) * (1 - prog(t, SWARM0 - 0.6, SWARM0 - 0.2))
     if r > 0:
-        fr = k1().frame(tt); wx = W / 2 - fr.width() * sc / 2; wy = H / 2 + 10 - fr.height() * sc / 2
+        fr = k1().frame(tt); wx = W / 2 - 1280 * sc / 2; wy = H / 2 + 10 - 800 * sc / 2
         bx, by = wx + 321 * sc, wy + 89 * sc
         pp = skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=4, Color4f=rgb(TEAL_INK, r))
         c.drawCircle(bx, by, 28 + 6 * math.sin(t * 5), pp)
@@ -406,7 +413,7 @@ def s_away(c, t):
 K2 = None
 def k2():
     global K2
-    if K2 is None: K2 = Footage(TK("K2"), 2.0, 15.0)
+    if K2 is None: K2 = Footage(TK("L2"), 0.0, 14.0, 2560, 1600)
     return K2
 
 def s_open_under(c, t):
@@ -430,17 +437,17 @@ def s_open_app(c, t):
     sc = app_window(c, t, k2(), tt, SIDEBAR0, caption_s="Its folders are in your sidebar", cap_t=SIDEBAR0 + 0.8)
     r = prog(t, SIDEBAR0 + 1.0, SIDEBAR0 + 1.5)
     if r > 0:
-        fr = k2().frame(tt); wx = W / 2 - fr.width() * sc / 2; wy = H / 2 + 10 - fr.height() * sc / 2
-        rr = skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(wx + 14 * sc, wy + 470 * sc, 238 * sc, 60 * sc), 10, 10)
+        fr = k2().frame(tt); wx = W / 2 - 1280 * sc / 2; wy = H / 2 + 10 - 800 * sc / 2
+        rr = skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(wx + 14 * sc, wy + 436 * sc, 238 * sc, 64 * sc), 10, 10)
         c.drawRRect(rr, skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=4, Color4f=rgb(TEAL_INK, r)))
 
 # ---------------------------------------------------------------- 7. agents
 CLI = [("$ omni search \"snowy mountains by a lake\" --kinds image --top-k 2", CREAM),
-       ("1. …/out_vae/orig/meadow_photo.png  (image, 50%)", "#CDBBA3"),
-       ("2. …/out_vae/fix/meadow_photo.png  (image, 48%)", "#CDBBA3"),
+       ("1. ~/Pictures/Camera/IMG_2046.jpg  (image, 64%)", "#CDBBA3"),
+       ("2. ~/Pictures/Camera/IMG_2052.jpg  (image, 51%)", "#CDBBA3"),
        ("On MacBook Pro:", TEAL),
-       ("1. ~/Pictures/Iceland/IMG_4161.JPG  (image, 49%)", "#CDBBA3"),
-       ("2. ~/Pictures/Iceland/IMG_4190.JPG  (image, 46%)", "#CDBBA3")]
+       ("1. ~/Pictures/Hiking/IMG_2097.jpg  (image, 76%)", "#CDBBA3"),
+       ("2. ~/Pictures/Hiking/IMG_2094.jpg  (image, 63%)", "#CDBBA3")]
 AG0 = word("agents", 0) - 0.9
 def s_agents(c, t):
     L.plate(c, "bg-strata.png", 2752, 1700, 1.25)
@@ -478,7 +485,7 @@ def s_end(c, t):
     draw_text(c, "Linked Macs", 780, 500, 150, 720, INK, expo_out(prog(t, t0, t0 + 0.8)), "left",
               scale=1 + 0.06 * math.exp(-6 * max(0, t - t0)))
     reveal_words(c, "Federated search across your Macs.", 786, 592, 46, t, at("end", "multimodal") - 0.1, 0.1, 0.6, 600, TEAL_INK)
-    caption(c, "New in Omni 0.16 · hanxiao.io/omni", 786, 668, t, at("end", "federated") + 0.1, 32, MUTED, kind="mono", weight=550)
+    caption(c, "hanxiao.io/omni", 786, 668, t, at("end", "federated") + 0.1, 32, MUTED, kind="mono", weight=550)
 
 # ---------------------------------------------------------------- the edit
 UNDER0 = LINK_OUT + 0.15

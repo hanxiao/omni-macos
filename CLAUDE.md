@@ -527,7 +527,7 @@ codebase were already measured there, and many were rejected.
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's
-  pictures (`Tools/readme/demo-home.sh`, `shots.sh`: a home of public material, each window as the
+  pictures (`Tools/readme/demo-home.sh`, `shots.sh`, `clips.sh`: a home of public material, each window as the
   window server draws it, light and dark), and the suite on a Mac that is not the bench Mac (two
   tests that failed for the Mac, not the tree), and an older macOS in a virtual machine
   (`Tools/oldmac/review.sh`; the guest's GPU and an indexing pass; a sheet is not in its window's
@@ -562,5 +562,7 @@ codebase were already measured there, and many were rejected.
   `git log --format='%h %an %G?'` - expect G, not N.
 
 ## Style
-- Site (site/omni): keep the homepage Features section lean - exactly 4 cards.
+- Site (site/omni): keep the homepage Features section lean - exactly 4 cards. After an edit run
+  `python3 Tools/site/build.py`, commit, push, `gh workflow run site.yml`. Its recordings of the app come from
+  `Tools/readme/clips.sh`, never from a real index (ui.md, "hanxiao.io/omni").
 - No emojis, no em dashes. Lean commits and docs. License is Apache 2.0.

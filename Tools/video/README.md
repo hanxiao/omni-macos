@@ -1,5 +1,7 @@
 # Intro video (previous cut)
 
+`captions.py <launch|linked> <out.vtt>` writes a film's captions from its script and word timings.
+
 The launch film that replaced it is built in `launch/` (see `launch/README.md`). This is the
 earlier recorder-and-renderer pipeline; `recwin.swift` is still what records the app takes.
 

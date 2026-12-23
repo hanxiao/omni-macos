@@ -6,7 +6,7 @@ name: Site
 # Same deploy as release.yml's "Update hanxiao.io/omni download page" step, minus the DMG: the
 # version and MD5 stamped into the download block come from the LIVE latest.json, which only a
 # release writes, so the page always points at the DMG that is actually published.
-# Run with: gh workflow run site.yml
+# Run Tools/site/build.py after editing the page, commit, push, then: gh workflow run site.yml
 on:
   workflow_dispatch:
 
@@ -40,23 +40,28 @@ jobs:
           UPDATED=$(curl -fsSI "https://hanxiao.io/omni/Omni-${VERSION}.dmg?t=$(date +%s)" | python3 -c '
           import sys, email.utils as eu
           h = [l.split(":", 1)[1].strip() for l in sys.stdin if l.lower().startswith("last-modified:")]
-          d = eu.parsedate_to_datetime(h[0]); print(f"{d:%B} {d.day}, {d.year}")')
+          print(eu.parsedate_to_datetime(h[0]).date())')
           echo "stamping ${VER} md5 ${MD5} updated ${UPDATED}"
+          python3 Tools/site/build.py --refresh   # the community benchmark as it stands today
           rm -rf /tmp/site-only
           git clone --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/hanxiao/hanxiao.github.io.git" /tmp/site-only
-          # The DMGs, the benchmark data and latest.json belong to releases and the benchmark
-          # service, not to this repo's site/omni - keep them.
-          rsync -a --delete --exclude='*.dmg' --exclude='profiling-v*' --exclude='latest.json' \
-            site/omni/ /tmp/site-only/omni/
-          test -f "/tmp/site-only/omni/Omni-${VERSION}.dmg" || { echo "Omni-${VERSION}.dmg is not published"; exit 1; }
-          f=/tmp/site-only/omni/index.html
-          sed -i '' "s#<span class=\"dl-ver\">v[0-9.]*</span>#<span class=\"dl-ver\">${VER}</span>#g" "$f"
-          sed -i '' "s#href=\"Omni[^\"]*\.dmg\"#href=\"Omni-${VERSION}.dmg\"#g" "$f"
-          sed -i '' "s#<span class=\"dl-md5\">[^<]*</span>#<span class=\"dl-md5\">${MD5}</span>#g" "$f"
-          # The link-preview labels Slack shows under the title: version, and the day it shipped.
-          sed -i '' "s#<meta name=\"twitter:data1\" content=\"[^\"]*\"#<meta name=\"twitter:data1\" content=\"${VER}\"#" "$f"
-          sed -i '' "s#<meta name=\"twitter:data2\" content=\"[^\"]*\"#<meta name=\"twitter:data2\" content=\"${UPDATED}\"#" "$f"
-          ( cd /tmp/site-only && git add -A omni && (git diff --cached --quiet || (git commit -m "omni: site update (${VER})" && git push)) )
+          # The blog publishes to the same repository. When it gets in between, take its tree and lay
+          # omni/ over it again: this commit touches nothing else.
+          for attempt in 1 2 3 4 5; do
+            git -C /tmp/site-only fetch -q origin master && git -C /tmp/site-only reset -q --hard FETCH_HEAD
+            # The DMGs, the benchmark data and latest.json belong to releases and the benchmark
+            # service, not to this repo's site/omni - keep them.
+            rsync -a --delete --exclude='*.dmg' --exclude='profiling-v*' --exclude='latest.json' \
+              site/omni/ /tmp/site-only/omni/
+            test -f "/tmp/site-only/omni/Omni-${VERSION}.dmg" || { echo "Omni-${VERSION}.dmg is not published"; exit 1; }
+            Tools/site/stamp.sh /tmp/site-only/omni "$VERSION" "$MD5" "$UPDATED"
+            git -C /tmp/site-only add -A omni
+            git -C /tmp/site-only diff --cached --quiet && { echo "nothing to publish"; break; }
+            git -C /tmp/site-only commit -q -m "omni: site update (${VER})"
+            git -C /tmp/site-only push -q origin HEAD:master && { echo "published (attempt $attempt)"; break; }
+            [ "$attempt" = 5 ] && { echo "the push kept racing"; exit 1; }
+            sleep $((attempt * 3))
+          done
 
       - name: Purge Cloudflare cache for /omni
         env:
@@ -75,6 +80,7 @@ jobs:
           # outlives a purge sent before the publish, and this clears it without another release.
           VERSION=$(curl -fsS "https://hanxiao.io/omni/latest.json?t=$(date +%s)" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
           FILES=$( { echo "https://hanxiao.io/omni/"; echo "https://hanxiao.io/omni/index.html"; echo "https://hanxiao.io/omni/faq.json"; echo "https://hanxiao.io/omni/llms.txt";
+                     echo "https://hanxiao.io/omni/index.md"; echo "https://hanxiao.io/omni/help/"; echo "https://hanxiao.io/omni/benchmarks/";
                      echo "https://hanxiao.io/omni/latest.json"; echo "https://hanxiao.io/omni/Omni-${VERSION}.dmg";
                      for a in site/omni/assets/*; do echo "https://hanxiao.io/omni/assets/$(basename "$a")"; done; } \
                    | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')

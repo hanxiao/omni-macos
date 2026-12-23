@@ -1,5 +1,7 @@
 // recwin <pid> <seconds> <out.mov>: record the largest on-screen window of <pid> with ScreenCaptureKit,
 // at the window's backing resolution and 60 fps, cursor hidden. Works while the window is covered.
+// With `display` as the fifth argument the window's display is captured and cropped to the window: macOS
+// draws its "being shared" badge over the traffic lights of a window captured by itself.
 import Foundation
 import ScreenCaptureKit
 import AVFoundation
@@ -10,9 +12,10 @@ _ = NSApplication.shared   // connects to the window server; ScreenCaptureKit as
 
 let args = CommandLine.arguments
 guard args.count >= 4, let pid = Int32(args[1]), let seconds = Double(args[2]) else {
-    print("usage: recwin <pid> <seconds> <out.mov> [min-width]"); exit(2)
+    print("usage: recwin <pid> <seconds> <out.mov> [min-width] [display]"); exit(2)
 }
 let minWidth = args.count > 4 ? Double(args[4]) ?? 400 : 400
+let onDisplay = args.count > 5 && args[5] == "display"
 let out = URL(fileURLWithPath: args[3])
 try? FileManager.default.removeItem(at: out)
 
@@ -37,6 +40,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
               let raw = att[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete else { return }
         if !started {
             writer.startWriting(); writer.startSession(atSourceTime: sb.presentationTimeStamp); started = true
+            // The movie's zero on the wall clock, for a harness that cuts by when it sent a step.
+            let age = CMClockGetTime(CMClockGetHostTimeClock()).seconds - sb.presentationTimeStamp.seconds
+            print(String(format: "first frame at %.3f", Date().timeIntervalSince1970 - age)); fflush(stdout)
         }
         if input.isReadyForMoreMediaData { input.append(sb); frames += 1 }
     }
@@ -59,9 +65,23 @@ Task {
         }
         guard let win = found else { print("no window for pid \(pid)"); exit(1) }
         try await Task.sleep(for: .milliseconds(400))   // let the resize settle
-        let filter = SCContentFilter(desktopIndependentWindow: win)
+        var filter = SCContentFilter(desktopIndependentWindow: win)
         let scale = Int(filter.pointPixelScale)
         let cfg = SCStreamConfiguration()
+        if onDisplay {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let frame = content.windows.first(where: { $0.windowID == win.windowID })?.frame,
+                  let display = content.displays.first(where: { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) })
+            else { print("the window is on no display"); exit(1) }
+            // The desktop behind it stays (the window's glass is drawn over it); other apps' windows and
+            // system prompts are left out. By bundle: excluding another copy of the same app leaves out both.
+            let mine = win.owningApplication?.bundleIdentifier
+            let others = content.applications.filter {
+                $0.bundleIdentifier != mine && !["com.apple.dock", "com.apple.wallpaper.agent", "com.apple.WindowManager"].contains($0.bundleIdentifier) && $0.applicationName != "display"
+            }
+            filter = SCContentFilter(display: display, excludingApplications: others, exceptingWindows: [])
+            cfg.sourceRect = frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        }
         cfg.width = Int(win.frame.width) * scale
         cfg.height = Int(win.frame.height) * scale
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: 60)
@@ -73,7 +93,7 @@ Task {
         let stream = SCStream(filter: filter, configuration: cfg, delegate: rec)
         try stream.addStreamOutput(rec, type: .screen, sampleHandlerQueue: DispatchQueue(label: "rec"))
         try await stream.startCapture()
-        print("recording \(win.title ?? "") \(cfg.width)x\(cfg.height)")
+        print("recording \(win.title ?? "") \(cfg.width)x\(cfg.height)"); fflush(stdout)
         try await Task.sleep(for: .seconds(seconds))
         try await stream.stopCapture()
         rec.input.markAsFinished()

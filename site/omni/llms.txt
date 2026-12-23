@@ -1,21 +1,29 @@
 # Omni
 
-> Omni is a native macOS app for semantic search over the files on a Mac: text, code, PDFs (scanned ones through on-device OCR), slides, spreadsheets, images, audio and video, in one embedding space. Everything runs on the Mac; nothing is uploaded. Agents reach it through a command line, MCP or HTTP.
+> Omni is a free, open source Mac app that finds files by what is in them: documents, code, PDFs, slides, spreadsheets, photos, recordings and videos, in any language. Indexing, search and OCR run on the Mac. Agents use the same search through a command line, MCP or HTTP.
 
-## For agents
+v0.23.1, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/omni/Omni-0.23.1.dmg (signed and notarized; checksum and version in https://hanxiao.io/omni/latest.json)
 
-- Command line: `omni search "what you are looking for"` against the running app (it starts the app if needed and never loads a second model). `omni tools` lists the tools and `omni <tool> --help` shows their options. The command ships at `/Applications/Omni.app/Contents/Helpers/omni`; Settings > Serving > Install puts it on PATH.
-- Skill file: `omni skill` prints a SKILL.md generated from the app's own tool definitions (also Settings > Serving > SKILL.md).
-- MCP: turn on Serving in Settings, then `claude mcp add --transport http omni http://127.0.0.1:51234/mcp`. Tools: search, search_inline, read_file, file_status, tag_image, ocr, get_linked_file, list_sources, add_source, pause_source, remove_source. `read_file` returns a document's text or an image as a JPEG. With Linked Macs (File > Link a Mac), search also covers the user's other Macs running Omni; `get_linked_file` copies one of their files here to read.
-- HTTP: `POST /v1/search` with `{"query": "...", "top_k": 10, "filters": {...}}`, plus OpenAI, Jina, Cohere and Gemini embedding endpoints and OCR endpoints.
+## Set it up for a user
 
-Describe the content you want in natural language, in any language; results are absolute file paths with scores, snippets and positions (page or line). Read the files yourself for their full contents.
+1. Check for it: `ls /Applications/Omni.app`. If it is missing, ask the user before installing. Then: `curl -LO https://hanxiao.io/omni/Omni-0.23.1.dmg`, compare `md5 -q` with latest.json, `hdiutil attach` it, and copy Omni.app to /Applications.
+2. The user opens Omni once, lets it download its search model (1.9 GB) and adds folders. Do not answer macOS permission prompts for them.
+3. Use the command line. It needs no server and no token: `/Applications/Omni.app/Contents/Helpers/omni search "what you are looking for"`. Settings > Serving > Install links it to `omni` on the PATH.
+4. Keep the instructions: `omni skill` prints a SKILL.md made from the app's own tool definitions. For Claude Code: `mkdir -p ~/.claude/skills/omni-local-search && omni skill > ~/.claude/skills/omni-local-search/SKILL.md`.
+5. For MCP instead: the user turns on Settings > Serving, then `claude mcp add --transport http omni http://127.0.0.1:51234/mcp`. Any MCP client over HTTP works at that address.
 
-When the user records screenshots, a screenshot result says when it was taken and which apps were in use around then. `search` with `modified_after` and `modified_before` and no query lists the files changed in that stretch.
+## Use it
 
-## Links
+- Describe the content you want in natural language, in any language. Results are absolute paths with a score, the passage that matched and its place: a page, line, slide, cell range or time.
+- `omni read_file <path>` reads what a result points to, by page, line or offset: text files, PDF, Word, Pages, Keynote, PowerPoint, Excel, Numbers. An image comes back as a JPEG.
+- `omni tools` lists the tools and `omni <tool> --help` their options. Tools: search, search_inline, read_file, file_status, tag_image, ocr, decide (when the user has the decision model), get_linked_file, list_sources, add_source, pause_source, remove_source.
+- `search` with `modified_after` and `modified_before` and no query lists the files changed in that stretch. If the user keeps screenshots, a screenshot result says when it was taken and which apps were open.
+- With Linked Macs, search also covers the user's other Macs; `get_linked_file` copies one of their files here.
+- HTTP: `POST http://127.0.0.1:51234/v1/search` with `{"query": "...", "top_k": 10, "filters": {...}}`, embeddings in the OpenAI, Jina, Cohere and Gemini formats, OCR at /v1/ocr and /v1/chat/completions, decisions at /v1/decisions.
 
-- [Omni](https://hanxiao.io/omni/): download and overview
-- [Source](https://github.com/hanxiao/omni-macos): Apache 2.0
-- [Command line design](https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md)
-- [FAQ](https://hanxiao.io/omni/faq.json)
+## More
+
+- [The whole page as Markdown](https://hanxiao.io/omni/index.md): features, tools, speed on nine Macs, every question and answer
+- [Command line](https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md)
+- [Source, Apache 2.0](https://github.com/hanxiao/omni-macos); model weights CC BY-NC 4.0
+- [Paper](https://arxiv.org/abs/2608.05543): omni-macos: On-Device Omni-Modal Search on Apple Silicon, NeurIPS 2026 Workshop on On-Device Intelligence
