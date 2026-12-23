@@ -391,7 +391,7 @@
     },
     {
      "q": "How do I connect Claude Code or another MCP client?",
-     "a": "In Settings > Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni http://127.0.0.1:51234/mcp.",
+     "a": "In Settings > Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni http://127.0.0.1:51234/mcp. Claude Desktop installs Omni from the .mcpb file of the latest release instead, and needs no server.",
      "shortcut": ""
     },
     {

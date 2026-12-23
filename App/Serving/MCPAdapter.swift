@@ -223,7 +223,7 @@ enum MCPAdapter {
     /// socket). False when the server is open to the network, where a tool says nothing of the
     /// disk outside the indexed folders (`callFileStatus`).
     static func handle(_ req: HTTPRequest, _ backend: any ServingBackend, appVersion: String,
-                       sources: SourcesControl? = nil, surface: ServedSurface = .mcp, onThisMac: Bool = true) async -> HTTPResponse {
+                       sources: SourcesControl? = nil, onThisMac: Bool = true) async -> HTTPResponse {
         // GET is the SSE stream in the full spec; this server has no server-initiated
         // messages, and the spec allows refusing it.
         guard req.method == "POST" else {
@@ -246,7 +246,7 @@ enum MCPAdapter {
 
         if let version = (params["_meta"] as? [String: Any])?[versionMetaKey] as? String {
             return await handleModern(req, method: method, id: id, params: params, isNotification: msg["id"] == nil,
-                                      version: version, backend, appVersion: appVersion, sources: sources, surface: surface,
+                                      version: version, backend, appVersion: appVersion, sources: sources,
                                       onThisMac: onThisMac)
         }
         // After initialize the client names its revision on every request; one this server does
@@ -282,7 +282,7 @@ enum MCPAdapter {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "result": ["tools": tools(withSources: sources != nil)]], sortedKeys: true)
 
         case "tools/call":
-            return await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac, body: req.body)
+            return await callTool(id: id, params: params, backend, sources: sources, onThisMac: onThisMac, body: req.body)
 
         default:
             return HTTPResponse.json(jsonRPCError(id: id, code: -32601, message: "method not found: \(method)"))
@@ -1795,7 +1795,7 @@ enum MCPAdapter {
     /// `tools/call`, for either era: the arguments checked against the tool's schema, then the tool.
     /// `body`: the request as it arrived, for `decide`, whose options have an order `params` has lost.
     static func callTool(id: Any, params: [String: Any], _ backend: any ServingBackend,
-                         sources: SourcesControl?, surface: ServedSurface, onThisMac: Bool = true, body: Data) async -> HTTPResponse {
+                         sources: SourcesControl?, onThisMac: Bool = true, body: Data) async -> HTTPResponse {
         guard let name = params["name"] as? String else {
             return HTTPResponse.json(jsonRPCError(id: id, code: -32602, message: "missing tool name"))
         }
@@ -1813,9 +1813,10 @@ enum MCPAdapter {
             if let bad = invalidArgument(args, props) { return toolError(id: id, "\(name) failed: \(bad)") }
         }
         // The `omni` command line marks its calls (CLI.md): it gets structuredContent and the
-        // diagnostic blocks marked for stderr. Every other client's answer is unchanged.
+        // diagnostic blocks marked for stderr. Every other client's answer is unchanged, one that
+        // came through `omni mcp` on the same socket included: it is an MCP client, History too.
         let cli = (params["_meta"] as? [String: Any])?[cliMetaKey] as? Bool == true
-        let surface: ServedSurface = cli ? .cli : surface
+        let surface: ServedSurface = cli ? .cli : .mcp
         if cli, let cwd = (params["_meta"] as? [String: Any])?[CLIProtocol.cwdKey] as? String {
             args = resolvingRelativePaths(args, tool: name, cwd: cwd)
         }
@@ -1862,7 +1863,7 @@ enum MCPAdapter {
     /// header cannot be made to run something else), then the method.
     static func handleModern(_ req: HTTPRequest, method: String, id: Any, params: [String: Any], isNotification: Bool,
                              version: String, _ backend: any ServingBackend, appVersion: String,
-                             sources: SourcesControl?, surface: ServedSurface, onThisMac: Bool = true) async -> HTTPResponse {
+                             sources: SourcesControl?, onThisMac: Bool = true) async -> HTTPResponse {
         guard modernVersions.contains(version) else {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "error": [
                 "code": -32022, "message": "unsupported protocol version \(version)",
@@ -1906,7 +1907,7 @@ enum MCPAdapter {
             return HTTPResponse.json(["jsonrpc": "2.0", "id": id, "result": complete([
                 "tools": tools(withSources: sources != nil), "ttlMs": ttl, "cacheScope": "private"])], sortedKeys: true)
         case "tools/call":
-            let r = await callTool(id: id, params: params, backend, sources: sources, surface: surface, onThisMac: onThisMac, body: req.body)
+            let r = await callTool(id: id, params: params, backend, sources: sources, onThisMac: onThisMac, body: req.body)
             guard var obj = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any],
                   let value = obj["result"] as? [String: Any] else { return r }
             obj["result"] = complete(value)

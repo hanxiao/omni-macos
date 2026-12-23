@@ -71,7 +71,8 @@ codebase were already measured there, and many were rejected.
 - `omni-verify` (SPM executable): numeric validation against Python fixtures.
 - `omni` (Sources/OmniCLI, embedded at Omni.app/Contents/Helpers/omni): the command line, a generic
   client of the app's MCP tools over a private socket. The MCP tools are the one interface; the
-  CLI, SKILL.md and REST search filters all derive from them (docs/CLI.md).
+  CLI, SKILL.md and REST search filters all derive from them (docs/CLI.md). `omni mcp` is the same server
+  on stdio, for Claude Desktop, and each release's `.mcpb` (`Scripts/build-mcpb.sh`).
 - `OmniLink` (SPM library, Apple frameworks only): Linked Macs (docs/notes/link.md) - identity,
   pairing (commit-then-reveal code over TLS 1.3), the pinned TLS link and its messages. The app
   side is App/Link/. `linktool` is a linked Mac with no app, for testing a real one's answers.
@@ -114,7 +115,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,282 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,285 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -497,7 +498,8 @@ codebase were already measured there, and many were rejected.
   lift by kind, the media campaign through the existing passes, the Neural Engine recipes by generation,
   the upgrade killed part-way, the other size, the one download transport), and the batch that began
   again (excluded trees walked, a cancelled batch queued whole, the store's queue held by a count), a search
-  between two layers (MLX's lock, `LayerPace`, the token table in its file), and every surface at once.
+  between two layers (MLX's lock, `LayerPace`, the token table in its file), and every surface at once, and what
+  agents do with a search (this Mac's transcripts: asked again, pictures first, logs).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,
@@ -523,7 +525,7 @@ codebase were already measured there, and many were rejected.
   type per List element, the served keys taken out of the property while they change), and the models on
   the first-run screen and in Settings (short names, one download view, the size as two cards), and the
   review of 2026-12-22 (macOS 27's sidebar, one selection for every list, similar files that were called copies,
-  dates as typed).
+  dates as typed), and the transcription's edge under the toolbar on macOS 27.
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's

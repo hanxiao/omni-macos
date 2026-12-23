@@ -12,9 +12,8 @@ struct Router: Sendable {
     /// What Omni indexes, and how to change it. Optional because it is wired from AppModel after
     /// the store loads; a request that arrives first gets a 503 rather than a wrong answer.
     var sources: SourcesControl? = nil
-    /// What an MCP tool call through this router counts as: `.cli` on the command line's socket,
-    /// where the only caller is `omni`.
-    var mcpSurface: ServedSurface = .mcp
+    /// On the command line's socket, whose only caller is `omni`, on this Mac.
+    var onSocket = false
     /// Refuse requests that name another host or come from another site's page. On for the TCP
     /// server in local scope; off for the command line's socket, which no browser can reach.
     var loopbackOnly = false
@@ -46,8 +45,7 @@ struct Router: Sendable {
         // never requires a token; LAN scope always does, sent as a normal Authorization header).
         if route == "/mcp" {
             // In the local scope every caller is on this Mac, and on the command line's socket.
-            return await MCPAdapter.handle(req, backend, appVersion: appVersion, sources: sources, surface: mcpSurface,
-                                           onThisMac: loopbackOnly || mcpSurface == .cli)
+            return await MCPAdapter.handle(req, backend, appVersion: appVersion, sources: sources, onThisMac: loopbackOnly || onSocket)
         }
 
         // What Omni indexes (folders + Photos sources), and the four things the sidebar can do to it.

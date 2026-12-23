@@ -5290,3 +5290,25 @@ of three.
 - THE DECISION MODEL'S 14.6 GB COUNT when an OCR batch is sized (`OCRBatchPlan.decisionBytes`), both add-ons'
   weights go at once on a memory warning if nobody is using them, and what the embedding model holds is not
   measured while another's weights are up.
+
+## What agents do with a search (2026-12-23)
+
+Read from this Mac's own transcripts, on this Mac: 459 sessions, 856 searches over about two weeks, on 0.22.1 with v5
+Nano. A hit counts as used when the session names its path afterwards (read, opened, quoted), so every number is a
+lower bound.
+
+- A THIRD ARE ASKED AGAIN. 110 of 333 searches with a query were followed by another on the same thing after the answer
+  was read. Counting any search within a minute says 234 of 344, and is wrong: most of those are different
+  questions sent together.
+- PICTURES STOOD FIRST AND WERE NOT WHAT WAS WANTED. With no kind asked for, a picture led 221 of 760 searches; those
+  led to a used hit 14% of the time against 21.5%. By rank 1, text was used 10.4% and pictures 3.2%. The pictures are
+  on the subject (charts, page renders of earlier runs), so it is not an unrelated picture lifted by chance.
+- V5.1 PUTS THAT RIGHT BY ITSELF. The same questions scored with v5.1's picture vectors and its lift (the
+  reconstruction agrees with the logged scores, median 1.3 points under): a picture beats the best text in 27 of 701
+  instead of 199. Of 151 searches with a used hit, 110 have one in the first three instead of 101, and MRR is 0.605 for
+  0.579. No ranking code was changed.
+- LOGS OF AGENT RUNS ARE 46% OF THE TEXT HITS and 2.3% of them are used, against 11.5% for other files. Left indexed: agents
+  leave folders out themselves (101 of 856 searches pass `exclude_folders`), and the files are not copies of each other
+  (pi.log shares 41% of its text with events.jsonl, session files 22%). To look at again after the upgrade.
+- LATENCY BEFORE 0.23, from serving.log, 8 to 23 December: p50 762 ms, p90 2,302, p99 5,130, max 10,083 over 344
+  searches. To be read again on 0.23 after some days.

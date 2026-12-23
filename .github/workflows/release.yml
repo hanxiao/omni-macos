@@ -114,6 +114,12 @@ jobs:
           ./Scripts/notarize.sh omni-notary \
             .build/xcode-rel/Build/Products/Release/Omni.app "${{ steps.ver.outputs.version }}"
 
+      # The MCP package: the notarized app's own `omni mcp` with a manifest (docs/CLI.md).
+      - name: Build MCP package
+        run: |
+          ./Scripts/build-mcpb.sh .build/xcode-rel/Build/Products/Release/Omni.app \
+            "dist/omni-mcp-${{ steps.ver.outputs.version }}.mcpb"
+
       # Persist the bumped version back to main, so the next push bumps from here. [skip ci] keeps
       # this commit from re-triggering the release workflow (no infinite loop).
       - name: Commit version bump
@@ -160,6 +166,7 @@ jobs:
           } > /tmp/release-notes.md
           gh release create "${{ steps.ver.outputs.tag }}" \
             "dist/Omni-${{ steps.ver.outputs.version }}.dmg" \
+            "dist/omni-mcp-${{ steps.ver.outputs.version }}.mcpb" \
             --target "$(git rev-parse HEAD)" \
             --title "Omni ${{ steps.ver.outputs.version }}" \
             --notes-file /tmp/release-notes.md

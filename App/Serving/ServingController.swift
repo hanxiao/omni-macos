@@ -130,7 +130,7 @@ final class ServingController {
 
     private func socketHandler(backend: any ServingBackend) -> HTTPServer.Handler {
         let router = Router(backend: backend, auth: { _ in true }, appVersion: AppModel.appVersion, sources: sources,
-                            mcpSurface: .cli)
+                            onSocket: true)
         let held = self.held
         return { req in held.isOn ? Self.heldResponse : await router.handle(req) }
     }

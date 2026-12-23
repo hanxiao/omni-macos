@@ -10,7 +10,7 @@ v0.23.1, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/o
 2. The user opens Omni once, lets it download its search model (1.9 GB) and adds folders. Do not answer macOS permission prompts for them.
 3. Use the command line. It needs no server and no token: `/Applications/Omni.app/Contents/Helpers/omni search "what you are looking for"`. Settings > Serving > Install links it to `omni` on the PATH.
 4. Keep the instructions: `omni skill` prints a SKILL.md made from the app's own tool definitions. For Claude Code: `mkdir -p ~/.claude/skills/omni-local-search && omni skill > ~/.claude/skills/omni-local-search/SKILL.md`.
-5. For MCP instead: the user turns on Settings > Serving, then `claude mcp add --transport http omni http://127.0.0.1:51234/mcp`. Any MCP client over HTTP works at that address.
+5. For MCP instead: the user turns on Settings > Serving, then `claude mcp add --transport http omni http://127.0.0.1:51234/mcp`. Any MCP client over HTTP works at that address. A client that starts its servers as commands (Claude Desktop) runs `omni mcp` instead, with Serving on or off.
 
 ## Use it
 

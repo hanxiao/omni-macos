@@ -195,6 +195,10 @@ token. Settings > Serving links it into `/usr/local/bin`, enables the HTTP API o
 `127.0.0.1:51234` with the MCP endpoint at `/mcp`, and shows the SKILL.md that `omni skill` prints
 for agents.
 
+Claude Desktop, which starts its servers as commands, takes `omni mcp`: open `omni-mcp-<version>.mcpb`
+from the [latest release](https://github.com/hanxiao/omni-macos/releases/latest), or copy the lines
+under Settings > Serving > MCP. It needs no HTTP server.
+
 | Tool | Function |
 | --- | --- |
 | `search` | Ranks indexed files by meaning, with filters, paging and a sheet of the picture results |

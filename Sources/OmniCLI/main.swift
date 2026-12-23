@@ -66,7 +66,7 @@ var mayLaunch = true
 
 // MARK: - Transport
 
-var defaultSocketPath: String {
+func defaultSocketPath() -> String {
     let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
     return support.appendingPathComponent("Omni/omni.sock").path
 }
@@ -78,7 +78,7 @@ struct NotRunning: Error {}
 let readTimeout = ProcessInfo.processInfo.environment["OMNI_CLI_TIMEOUT"].flatMap { Int($0) } ?? 600
 
 /// One HTTP/1.1 exchange over a Unix socket: request out, `Connection: close`, read to EOF.
-func unixExchange(_ path: String, body: Data) throws -> (status: Int, body: Data) {
+func unixExchange(_ path: String, body: Data, headers: [String: String] = [:]) throws -> (status: Int, body: Data) {
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
     guard fd >= 0 else { throw Failure(message: "omni: socket: \(String(cString: strerror(errno)))", code: Exit.unavailable) }
     defer { close(fd) }
@@ -98,7 +98,9 @@ func unixExchange(_ path: String, body: Data) throws -> (status: Int, body: Data
         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0 }
     }
     guard ok else { throw NotRunning() }
-    var request = Data("POST /mcp HTTP/1.1\r\nHost: omni\r\nContent-Type: application/json\r\nAccept: application/json\r\nUser-Agent: omni-cli\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
+    var request = Data("POST /mcp HTTP/1.1\r\nHost: omni\r\nContent-Type: application/json\r\nAccept: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n".utf8)
+    for (k, v) in ["User-Agent": "omni-cli"].merging(headers, uniquingKeysWith: { $1 }) { request.append(Data("\(k): \(v)\r\n".utf8)) }
+    request.append(Data("\r\n".utf8))
     request.append(body)
     try request.withUnsafeBytes { raw in
         var sent = 0
@@ -154,7 +156,7 @@ func dechunk(_ d: Data) -> Data {
     return out
 }
 
-@MainActor func httpExchange(_ base: String, body: Data) throws -> (status: Int, body: Data) {
+func httpExchange(_ base: String, token: String?, body: Data, headers: [String: String] = [:]) throws -> (status: Int, body: Data) {
     let trimmed = base.hasSuffix("/") ? String(base.dropLast()) : base
     guard let url = URL(string: trimmed.hasSuffix("/mcp") ? trimmed : trimmed + "/mcp"), url.scheme != nil else {
         throw Failure(message: "omni: --url must be an address like http://192.168.1.20:51234 (got \(base))")
@@ -165,6 +167,7 @@ func dechunk(_ d: Data) -> Data {
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.setValue("application/json", forHTTPHeaderField: "Accept")
     if let token, !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
     let done = DispatchSemaphore(value: 0)
     nonisolated(unsafe) var result: Result<(Int, Data), Error> = .failure(Failure(message: "omni: no response", code: Exit.unavailable))
     URLSession.shared.dataTask(with: req) { data, resp, err in
@@ -182,10 +185,11 @@ func dechunk(_ d: Data) -> Data {
 /// Whether an Omni is running at all. Its socket can be missing while it is (still loading its
 /// model, or a version from before the socket), and then it must NOT be `open`ed: open sends a
 /// running app a reopen event, and Omni answers that by showing its window.
-var appIsRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
+func appIsRunning() -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
 
-/// The app this command ships in (…/Omni.app/Contents/Helpers/omni), else Omni by bundle id.
-@MainActor func launchApp() {
+/// The app this command ships in (…/Omni.app/Contents/Helpers/omni), else Omni by bundle id. False when
+/// there is none to open: the MCP package carries this command to a Mac that may not have the app.
+func launchApp() -> Bool {
     let me = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
     let bundle = me.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     let p = Process()
@@ -193,66 +197,81 @@ var appIsRunning: Bool { !NSRunningApplication.runningApplications(withBundleIde
     p.arguments = bundle.pathExtension == "app" ? ["-g", "-j", bundle.path] : ["-g", "-j", "-b", bundleID]
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice
-    try? p.run()
+    guard (try? p.run()) != nil else { return false }
     p.waitUntilExit()
+    return p.terminationStatus == 0
 }
+
+/// Where Omni answers: another Mac's address, or a socket here (the app's own when none is named).
+struct Endpoint: Sendable {
+    var url: String?
+    var token: String?
+    var socket: String?
+    var mayLaunch: Bool
+    /// One start of the app however many requests find it closed (`omni mcp` sends several at once).
+    private static let starting = NSLock()
+
+    /// One JSON-RPC message out and its answer back, the app started when nothing is there and it may
+    /// be. `changes`: the message may change something (`tools/call`), so only a connection that was
+    /// refused is tried again: nothing of the request has gone anywhere. A failure after that may be
+    /// after the app acted on it (`remove_source` run twice says the second time that there is no such
+    /// source).
+    func exchange(_ body: Data, headers: [String: String] = [:], changes: Bool) throws -> (status: Int, body: Data) {
+        if let url { return try httpExchange(url, token: token, body: body, headers: headers) }
+        let path = socket ?? defaultSocketPath()
+        do { return try unixExchange(path, body: body, headers: headers) } catch is NotRunning {}
+        // Not running, or still loading its model. Start it if allowed, then wait for the socket.
+        if socket != nil {
+            throw Failure(message: "omni: nothing is answering at \(path) (from --socket or OMNI_SOCKET). Check the path, or drop it to use Omni's own socket.",
+                          code: Exit.unavailable)
+        }
+        guard mayLaunch else {
+            throw Failure(message: "omni: Omni is not running. Open Omni, or drop --no-launch to let omni start it.", code: Exit.unavailable)
+        }
+        Self.starting.lock()
+        defer { Self.starting.unlock() }
+        func start() throws {
+            FileHandle.standardError.write(Data("Starting Omni...\n".utf8))
+            guard launchApp() else {
+                throw Failure(message: "omni: the Omni app is not on this Mac. Get it at https://hanxiao.io/omni, open it once, then try again.",
+                              code: Exit.unavailable)
+            }
+        }
+        // Another request may have started it while this one waited for the lock.
+        do { return try unixExchange(path, body: body, headers: headers) } catch is NotRunning {}
+        var running = appIsRunning()
+        if !running { try start() }
+        var deadline = Date().addingTimeInterval(running ? 60 : 180)
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.5)
+            do {
+                return try unixExchange(path, body: body, headers: headers)
+            } catch is NotRunning {
+                // The app that was running has quit: it is not still loading, and nothing will
+                // come of waiting out the minute.
+                if running, !appIsRunning() {
+                    running = false
+                    try start()
+                    deadline = Date().addingTimeInterval(180)
+                }
+            } catch {
+                if changes { throw error }
+            }
+        }
+        throw Failure(message: running
+            ? "omni: Omni is running but not answering on \(path). It is still loading (try again in a minute) or a version without the command line (update Omni)."
+            : "omni: Omni did not start within 3 minutes. Open it once by hand to see what it needs.", code: Exit.unavailable)
+    }
+}
+
+@MainActor func endpoint() -> Endpoint { Endpoint(url: remoteURL, token: token, socket: socketOverride, mayLaunch: mayLaunch) }
 
 var requestID = 0
 
 @MainActor func rpc(_ method: String, _ params: [String: Any] = [:]) throws -> [String: Any] {
     requestID += 1
     let body = RawJSON.splice(into: try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params]))
-    let (status, data): (Int, Data)
-    if let remoteURL {
-        (status, data) = try httpExchange(remoteURL, body: body)
-    } else {
-        let path = socketOverride ?? defaultSocketPath
-        do {
-            (status, data) = try unixExchange(path, body: body)
-        } catch is NotRunning {
-            // Not running, or still loading its model. Start it if allowed, then wait for the socket.
-            if socketOverride != nil {
-                throw Failure(message: "omni: nothing is answering at \(path) (from --socket or OMNI_SOCKET). Check the path, or drop it to use Omni's own socket.",
-                              code: Exit.unavailable)
-            }
-            guard mayLaunch else {
-                throw Failure(message: "omni: Omni is not running. Open Omni, or drop --no-launch to let omni start it.", code: Exit.unavailable)
-            }
-            var running = appIsRunning
-            if !running {
-                FileHandle.standardError.write(Data("Starting Omni...\n".utf8))
-                launchApp()
-            }
-            var deadline = Date().addingTimeInterval(running ? 60 : 180)
-            var answer: (Int, Data)?
-            // Only a connection refused is tried again: nothing of the request has gone anywhere. A
-            // failure after that may be after the app acted on it, and `tools/call` can be a change
-            // (`remove_source` run twice says the second time that there is no such source).
-            while answer == nil, Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.5)
-                do {
-                    answer = try unixExchange(path, body: body)
-                } catch is NotRunning {
-                    // The app that was running has quit: it is not still loading, and nothing will
-                    // come of waiting out the minute.
-                    if running, !appIsRunning {
-                        running = false
-                        FileHandle.standardError.write(Data("Starting Omni...\n".utf8))
-                        launchApp()
-                        deadline = Date().addingTimeInterval(180)
-                    }
-                } catch {
-                    if method == "tools/call" { throw error }
-                }
-            }
-            guard let answer else {
-                throw Failure(message: running
-                    ? "omni: Omni is running but not answering on \(path). It is still loading (try again in a minute) or a version without the command line (update Omni)."
-                    : "omni: Omni did not start within 3 minutes. Open it once by hand to see what it needs.", code: Exit.unavailable)
-            }
-            (status, data) = answer
-        }
-    }
+    let (status, data) = try endpoint().exchange(body, changes: method == "tools/call")
     if status == 401 {
         throw Failure(message: token == nil ? "omni: Omni at \(remoteURL ?? "") needs a token: pass --token <token> (Settings > Serving on that Mac)."
                                             : "omni: Omni refused the token. Copy it again from Settings > Serving on that Mac.")
@@ -464,6 +483,7 @@ func inCLITerms(_ message: String, tool: [String: Any]) -> String {
     omni <command> --help      usage, examples and options
     omni <command> --help-all  every option in full
     omni skill                 SKILL.md for agents
+    omni mcp                   the same tools as an MCP server on stdin and stdout
 
     Global: --json (structured output), --url <http://host:port> and --token <t> for another
     Mac's Serving, --no-launch. stdout is the answer; stderr is everything about it.
@@ -526,6 +546,8 @@ do {
         if jsonOutput { printJSON(tools) } else {
             for t in tools { print("\(t["name"] as? String ?? "")\t\(t["title"] as? String ?? "")") }
         }
+    case "mcp":
+        serveStdio(endpoint())
     case "skill":
         let info = try rpc("initialize", ["protocolVersion": "2025-06-18", "capabilities": [:] as [String: Any],
                                           "clientInfo": ["name": "omni-cli", "version": "1"]])
@@ -535,7 +557,7 @@ do {
         let tools = try rpc("tools/list")["tools"] as? [[String: Any]] ?? []
         let names = tools.compactMap { $0["name"] as? String }
         guard let tool = tools.first(where: { ($0["name"] as? String) == first }) else {
-            let hint = suggestion(first, names + ["tools", "skill", "help"]).map { "Did you mean '\($0)'? " } ?? ""
+            let hint = suggestion(first, names + ["tools", "skill", "mcp", "help"]).map { "Did you mean '\($0)'? " } ?? ""
             throw Failure(message: "omni: no command '\(first)'. \(hint)Commands: \(names.joined(separator: ", ")). See: omni --help")
         }
         let words = Array(args.dropFirst())

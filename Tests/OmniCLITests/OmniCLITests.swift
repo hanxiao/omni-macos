@@ -123,4 +123,48 @@ final class OmniCLITests: XCTestCase {
         XCTAssertThrowsError(try arguments(for: decide, ["s", "--questions", "[1]"]))
         XCTAssertEqual(Examples.commands(for: decide, command: "omni"), [#"omni decide 'a b' --questions '{"q":{"type":"noul"}}'"#])
     }
+
+    // MARK: omni mcp
+
+    /// A line in is the app's request as it was sent, and its answer comes back as one line.
+    func testStdioPassesAMessageThroughAndAnswersOnOneLine() throws {
+        let line = Data(#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"search","arguments":{"query":"a\\nb"}}}"#.utf8)
+        var sent: (Data, [String: String], Bool)?
+        let reply = try XCTUnwrap(stdioReply(to: line) { sent = ($0, $1, $2); return (200, Data("{\n \"jsonrpc\": \"2.0\", \"id\": 7,\r\n \"result\": {\"text\": \"one\\ntwo\"}}".utf8)) })
+        XCTAssertEqual(sent?.0, line)
+        XCTAssertEqual(sent?.1, [:])          // an earlier revision's request needs no headers
+        XCTAssertEqual(sent?.2, true)         // a tool call may change something: never sent twice
+        XCTAssertFalse(reply.contains(0x0a) || reply.contains(0x0d))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
+        XCTAssertEqual((obj["result"] as? [String: Any])?["text"] as? String, "one\ntwo")
+    }
+
+    /// Every request gets an answer, or the client waits for ever; a notification never does.
+    func testStdioAnswersWhatFailedAndNeverANotification() throws {
+        func error(_ line: String, _ exchange: (Data, [String: String], Bool) throws -> (status: Int, body: Data)) throws -> (id: Any?, code: Int?) {
+            let r = try XCTUnwrap(stdioReply(to: Data(line.utf8), exchange: exchange))
+            let o = try XCTUnwrap(JSONSerialization.jsonObject(with: r) as? [String: Any])
+            return (o["id"], (o["error"] as? [String: Any])?["code"] as? Int)
+        }
+        let down = try error(#"{"jsonrpc":"2.0","id":"x","method":"ping"}"#) { _, _, _ in throw Failure(message: "omni: not running", code: Exit.unavailable) }
+        XCTAssertEqual(down.id as? String, "x")
+        XCTAssertEqual(down.code, -32000)
+        XCTAssertEqual(try error(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#) { _, _, _ in (400, Data(#"{"error":"bad request"}"#.utf8)) }.code, -32000)
+        let garbage = try error("not json") { _, _, _ in XCTFail("nothing to send"); return (200, Data()) }
+        XCTAssertEqual(garbage.code, -32700)
+        XCTAssertTrue(garbage.id is NSNull)
+        XCTAssertNil(stdioReply(to: Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8)) { _, _, _ in (202, Data()) })
+        XCTAssertNil(stdioReply(to: Data(#"{"jsonrpc":"2.0","method":"notifications/cancelled"}"#.utf8)) { _, _, _ in throw NotRunning() })
+    }
+
+    /// The 2026-07-28 revision says over HTTP again, in headers, what the body says.
+    func testStdioMirrorsTheModernRevisionsHeaders() {
+        let meta = ["io.modelcontextprotocol/protocolVersion": "2026-07-28"]
+        XCTAssertEqual(mirroredHeaders(["method": "tools/call", "params": ["name": "search", "_meta": meta] as [String: Any]]),
+                       ["MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "search"])
+        XCTAssertEqual(mirroredHeaders(["method": "tools/call", "params": ["name": "é", "_meta": meta] as [String: Any]])["Mcp-Name"], "=?base64?w6k=?=")
+        XCTAssertEqual(mirroredHeaders(["method": "tools/list", "params": [:] as [String: Any]]), [:])
+        // Nothing of a message can add a header of its own.
+        XCTAssertNil(mirroredHeaders(["method": "x\r\nHost: y", "params": ["_meta": meta]])["Mcp-Method"])
+    }
 }

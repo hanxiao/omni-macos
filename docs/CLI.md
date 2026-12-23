@@ -40,6 +40,31 @@ to another Omni is left alone. Isolated runs (`-omni.dbDir`) get no socket unles
 
 `omni --url http://host:port --token T` uses HTTP instead, for another Mac's Serving on the LAN.
 
+## omni mcp
+
+`omni mcp` is the app's MCP server on stdin and stdout, for a client that starts its servers as
+commands. Claude Desktop is one: an entry of `claude_desktop_config.json` must have a `command`, and it
+skips one with a `url`, which is what Settings > Serving > MCP told people to put there until 0.23.2.
+
+It passes messages through and adds nothing (`Sources/OmniCLI/StdioMCP.swift`): a line in is sent over
+the socket as it is, the app's answer comes back as one line, so the tools, their schemas and their
+answers are the app's. What it does itself:
+
+- A 2026-07-28 request repeats its method, name and revision in HTTP headers, which a client on stdin
+  has no place for: they are made from the body.
+- Every request gets an answer, an error in JSON-RPC's form when the app gave none. A notification
+  never does.
+- Requests run beside each other, up to eight, so an `ocr` does not hold up a search.
+- Its calls count as MCP in History, not as the command line: they carry no `io.hanxiao.omni/cli`.
+  serving.log names it `omni-mcp`.
+
+Each release also carries it as `omni-mcp-<version>.mcpb` (`Scripts/build-mcpb.sh`): the app's own
+signed and notarized `omni` with a manifest, 0.3 MB, which Claude Desktop installs from the file.
+Taken out of the app it opens Omni by its bundle id, and says where to get it when there is none.
+
+Checked with the MCP Python SDK 1.30 and 2.4: initialized 15 ms after the process starts, 50 pings at
+once in 34 ms.
+
 ## Starting the app
 
 When there is no socket and no Omni process, `omni` launches the app it ships in, in the

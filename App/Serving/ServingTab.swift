@@ -147,8 +147,8 @@ struct ServingTab: View {
               }
             }
 
-            // One row: live status on the left, the agent hand-off buttons on the right
-            // (enabled only while serving - they configure clients for a running server).
+            // One row: live status on the left, how clients connect on the right. Never off: Claude
+            // Desktop's part of it needs no server.
             HStack(spacing: 8) {
                 Circle()
                     .fill(statusColor)
@@ -165,7 +165,6 @@ struct ServingTab: View {
                 Button("MCP") { showMCPSheet = true }
             }
             .buttonStyle(.bordered).controlSize(.small)
-            .disabled(!model.serving.enabled)
         } header: {
             Text("Server")
         }
@@ -268,11 +267,12 @@ struct ServingTab: View {
         let base = exampleBase
         let token = model.serving.bearerToken
         let isLAN = model.serving.scope == .public
-        var out = """
-        # Claude Code (one line)
+        let stopped = model.serving.isRunning ? "" : "\n# The server is stopped: turn on Serve Omni over HTTP first"
+        return """
+        # Claude Code\(stopped)
         claude mcp add --transport http omni \(base)/mcp
 
-        # .mcp.json / mcpServers config (Cursor, VS Code, claude_desktop_config.json, ...)
+        # Cursor, VS Code and others (.mcp.json)\(stopped)
         {
           "mcpServers": {
             "omni": {
@@ -281,11 +281,17 @@ struct ServingTab: View {
             }
           }
         }
-        """
-        if !model.serving.isRunning {
-            out += "\n\n# Note: the server is currently stopped - turn on \"Serve Omni over HTTP\" above."
+
+        # Claude Desktop (claude_desktop_config.json), with or without the server
+        {
+          "mcpServers": {
+            "omni": {
+              "command": "\(CommandLineTool.bundledPath)",
+              "args": ["mcp"]
+            }
+          }
         }
-        return out
+        """
     }
 
     private var skillMarkdown: String { CommandLineTool.skillMarkdown }
