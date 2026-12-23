@@ -46,7 +46,7 @@ struct SearchToolbar: ViewModifier {
                 columns = columns == .detailOnly ? .all : .detailOnly
             }
         } label: {
-            Label("Hide or show the sidebar", systemImage: "sidebar.leading")
+            Label(columns == .detailOnly ? "Show Sidebar" : "Hide Sidebar", systemImage: "sidebar.leading")
         }
         .help("Hide or show the sidebar")
         .accessibilityLabel("Hide or show the sidebar")
@@ -363,8 +363,8 @@ private struct OCRModeItem: View {
         // and animating the swap made the whole pane slide in from the window's leading edge.
         ToolbarToggle(isOn: Binding(get: { model.ocrMode }, set: { model.ocrMode = $0 }),
                       symbol: "text.viewfinder",
-                      title: model.ocrMode ? "Back to search" : "Transcribe a document")
-            .help(model.ocrMode ? "Back to search  \u{2318}\u{2325}O" : "Transcribe a document  \u{2318}\u{2325}O")
+                      title: model.ocrMode ? "Back to Search" : "Transcribe a Document")
+            .help(model.ocrMode ? "Back to search  \u{2325}\u{2318}O" : "Transcribe a document  \u{2325}\u{2318}O")
             .accessibilityLabel(model.ocrMode ? "Back to search" : "Transcribe a document")
             .accessibilityIdentifier("ocr.toggle")
     }
@@ -556,7 +556,9 @@ private struct FilterItem: View {
                 ForEach(model.indexedExts, id: \.self) { Text(".\($0)").tag($0) }
             }
             Picker("Date", selection: Binding(get: { model.dateRange }, set: { model.dateRange = $0 })) {
-                ForEach(DateRange.allCases) { Text($0.title).tag($0) }
+                ForEach(DateRange.presets) { Text($0.title).tag($0) }
+                // The range typed in the box, so the menu shows what is on.
+                if !DateRange.presets.contains(model.dateRange) { Text(model.dateRange.title).tag(model.dateRange) }
             }
             // Two options, on the SCORE; All is the default (see AppModel.defaultMinScore: 50% hid
             // 27 of 115 known answers on the eval). 50% is the floor 0.60 was measured down from,
@@ -568,7 +570,7 @@ private struct FilterItem: View {
             Divider()
             Button("Clear Filters") { model.clearFilters() }.disabled(!model.filtersActive)
         } label: {
-            Image(systemName: model.filtersActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            Label("Filter", systemImage: model.filtersActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }
         .help("Filter results")
         .accessibilityLabel("Filter results")

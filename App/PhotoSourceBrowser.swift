@@ -17,6 +17,7 @@ import SwiftUI
 /// here, in the same shape `FolderBrowser` uses, and both browsers stay off the search pipeline.
 struct PhotoSourceBrowser: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.controlActiveState) private var controlActive
     let source: PhotoLibrary.Source
 
     @State private var hits: [SearchHit] = []
@@ -92,13 +93,13 @@ struct PhotoSourceBrowser: View {
                 ForEach(sorted, id: \.path) { hit in
                     VStack(spacing: 6) {
                         Thumbnail(path: hit.path, side: 96, corner: Design.cornerSmall)
+                            .galleryTile(selected == hit.path)
                         Text((hit.path as NSString).lastPathComponent)
                             .font(.caption).lineLimit(2).multilineTextAlignment(.center)
+                            .galleryName(selected == hit.path)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(6)
-                    .background(selected == hit.path ? Color.accentColor.opacity(0.18) : .clear,
-                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(1)
                     .contentShape(.rect)
                     .fileDragSource { select(hit.path); return [hit.path] }   // see FileDrag
                     .onTapGesture(count: 2) { PhotoActions.open(hit.path) }
@@ -136,17 +137,18 @@ struct PhotoSourceBrowser: View {
             // rounded, which is the style Finder uses.
             List(sorted, id: \.path, selection: $selected) { hit in
                 let isSelected = selected == hit.path
+                let lit = isSelected && controlActive == .key
                 HStack(spacing: 0) {
                     Thumbnail(path: hit.path, side: BrowserMetrics.icon, corner: 3)
                         .padding(.trailing, BrowserMetrics.iconGap)
                     Text((hit.path as NSString).lastPathComponent)
                         .lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                     Spacer(minLength: 8)
                     ForEach(Self.columns) { col in
                         cell(col, hit)
                             .font(.callout.monospacedDigit())
-                            .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                             .lineLimit(1)
                             .modifier(ColumnSlot(col: col, alignment: col.alignment))
                     }
@@ -162,7 +164,7 @@ struct PhotoSourceBrowser: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(
                     RoundedRectangle(cornerRadius: BrowserMetrics.selectionRadius)
-                        .fill(isSelected ? Color.accentColor : Color.clear)
+                        .fill(BrowserMetrics.selectionFill(isSelected, key: controlActive == .key))
                         .padding(.horizontal, BrowserMetrics.selectionInset)
                 )
                 .listRowInsets(EdgeInsets())

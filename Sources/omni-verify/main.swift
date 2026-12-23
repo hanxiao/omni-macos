@@ -89,14 +89,15 @@ if args.count >= 3 && args[1] == "extract" {
 // Fast deterministic embedder for concurrency stress (no GPU): isolates the FS/store/pipeline/cancel
 // locking from the embed compute, so churnbench can drive a high op rate and surface a real deadlock.
 final class FastEmbedder: Embedder, @unchecked Sendable {
-    let dim = 64
+    let dim: Int
+    init(dim: Int = 64) { self.dim = dim }
     func vec(_ s: String) -> [Float] {
         var h: UInt64 = 14695981039346656037
         for b in s.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
         var x = h | 1
-        var v = [Float](repeating: 0, count: 64); var n: Float = 0
-        for k in 0 ..< 64 { x ^= x << 13; x ^= x >> 7; x ^= x << 17; let f = Float(x >> 40) / Float(1 << 24) - 0.5; v[k] = f; n += f * f }
-        n = n.squareRoot() + 1e-9; for k in 0 ..< 64 { v[k] /= n }; return v
+        var v = [Float](repeating: 0, count: dim); var n: Float = 0
+        for k in 0 ..< dim { x ^= x << 13; x ^= x >> 7; x ^= x << 17; let f = Float(x >> 40) / Float(1 << 24) - 0.5; v[k] = f; n += f * f }
+        n = n.squareRoot() + 1e-9; for k in 0 ..< dim { v[k] /= n }; return v
     }
     func embedText(_ t: String, as type: OmniInputType) -> [Float] { vec(t) }
     func embedTextBatch(_ ts: [String], as type: OmniInputType) -> [[Float]] { ts.map(vec) }
@@ -3676,6 +3677,52 @@ if args.count >= 3 && args[1] == "embbench" {
     exit(0)
 }
 
+// A client's texts to embed (/v1/embeddings), 240 of 1 to 14 sentences in no order: one forward per 48 as
+// they came against the indexer's own way (by length, 8 wide, a waiting query let in between), with a
+// query asked every 60 ms meanwhile. omni-verify servedembed <modelDir> [rounds]
+if args.count >= 3 && args[1] == "servedembed" {
+    let engine = try await OmniEngine(modelDir: URL(fileURLWithPath: args[2]))
+    let rounds = (args.count >= 4 ? Int(args[3]) : nil) ?? 4
+    let words = "garden invoice harbor lantern meeting budget orchard violin glacier tenant pipeline quarterly receipt compost".split(separator: " ")
+    let texts: [String] = (0 ..< 240).map { i in
+        (0 ..< ((i * 7) % 14 + 1) * 24).map { k in String(words[(i * 5 + k * 3) % words.count]) }.joined(separator: " ")
+    }
+    func bench() {
+        func arm(_ wide: Bool) -> [[Float]] {
+            if wide { return stride(from: 0, to: texts.count, by: 48).flatMap { engine.embedTextBatch(Array(texts[$0 ..< min($0 + 48, texts.count)]), as: .passage) } }
+            return engine.embedBulk(texts)
+        }
+        _ = arm(true); _ = arm(false)
+        var waits: [Bool: [Double]] = [:], secs: [Bool: Double] = [:]
+        for r in 0 ..< rounds * 2 {
+            let wide = r % 2 == 0
+            nonisolated(unsafe) var ms: [Double] = []
+            let stop = BenchFlag(), done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                var q = 0
+                while !stop.value {
+                    let t = Date(); _ = engine.embedQuery("query \(r) \(q) about the harbor"); q += 1
+                    ms.append(-t.timeIntervalSinceNow * 1000); Thread.sleep(forTimeInterval: 0.06)
+                }
+                done.signal()
+            }
+            let t = Date(); for _ in 0 ..< 4 { _ = arm(wide) }
+            secs[wide, default: 0] -= t.timeIntervalSinceNow
+            stop.set(true); done.wait()
+            waits[wide, default: []] += ms
+        }
+        for wide in [true, false] {
+            let w = waits[wide]!.sorted()
+            print(String(format: "%@: %.0f texts/s; a query meanwhile p50 %.0f p90 %.0f max %.0f ms (n=%d)", wide ? "48 wide, as they came" : "8 wide, by length   ",
+                         Double(texts.count * 4 * rounds) / secs[wide]!, w[w.count / 2], w[w.count * 9 / 10], w.last!, w.count))
+        }
+        let a = arm(true), b = arm(false)
+        print("worst cosine between the two: \(zip(a, b).map { zip($0, $1).reduce(Float(0)) { $0 + $1.0 * $1.1 } }.min()!)")
+    }
+    bench()
+    exit(0)
+}
+
 // Tokenizer-vs-GPU split: omni-verify tokbench <modelDir> <rootDir> [secs]
 // A text-indexing flush is tokenizeParallel (all cores) then encodeTokenBatchesPipelined (GPU),
 // run back to back, so its wall is T_tok + T_gpu. This measures each half separately on REAL
@@ -5520,6 +5567,66 @@ if args.count >= 4 && args[1] == "gonebench" {
     probed("access(2) alone") { var gone = 0; for p in paths where Darwin.access(p, F_OK) != 0 { gone += 1 }; precondition(gone == n) }
     probed("removeVanished") { _ = indexer.removeVanished(paths, roots: roots) }
     probed("update") { _ = indexer.update(paths: paths, settings: IndexSettings(enabledKinds: [.text]), roots: roots) }
+    exit(0)
+}
+
+// A watcher backlog as the app drains it: the paths of a file (one a line, or a path as the last tab
+// field), handed to the reconcile, cancelled when changes have waited past the app's limit, and queued
+// again less what the batch settled, until a batch finishes or `tries` have run. No model; text only. A
+// search runs every 50 ms throughout, beside it. Against a CLONE of an index.
+//   omni-verify eventbench <index clone> <events file> <root>[,<root>...] <policy file> [limit s=34] [tries=4]
+if args.count >= 6 && args[1] == "eventbench" {
+    // A plain function: top-level code is asynchronous, and this waits on threads.
+    func eventbench() throws {
+    let store = try VectorStore(dbURL: URL(fileURLWithPath: args[2]))
+    let events = try String(contentsOfFile: args[3], encoding: .utf8).split(separator: "\n")
+        .map { String($0.split(separator: "\t").last ?? $0) }
+    let roots = args[4].split(separator: ",").map(String.init)
+    let limit = args.count >= 7 ? Double(args[6]) ?? 34 : 34, tries = args.count >= 8 ? Int(args[7]) ?? 4 : 4
+    var settings = IndexSettings(enabledKinds: [.text])
+    settings.ignore = OmniIgnore(text: try String(contentsOfFile: args[5], encoding: .utf8), bases: roots, kept: roots)
+    let dim = store.vectorDim
+    let indexer = Indexer(store: store, embedder: FastEmbedder(dim: dim > 0 ? dim : 64))
+    var state: UInt64 = 7
+    let probe: [Float] = {
+        let v = (0 ..< max(dim, 1)).map { _ -> Float in state = state &* 6364136223846793005 &+ 1442695040888963407; return Float(state >> 40) / Float(1 << 24) - 0.5 }
+        let n = v.reduce(0) { $0 + $1 * $1 }.squareRoot(); return v.map { $0 / n }
+    }()
+    _ = store.search(probe, topK: 10)
+    Thread.sleep(forTimeInterval: ProcessInfo.processInfo.environment["GONEBENCH_SETTLE"].flatMap(Double.init) ?? 20)
+    print("eventbench: \(Set(events).count) paths, \(store.fileCount) files in the index, limit \(Int(limit)) s")
+    final class Probe: @unchecked Sendable { let l = NSLock(); var waits: [Double] = []; var stop = false }
+    var pending = Set(events), later = Set<String>()
+    for attempt in 1 ... tries {
+        let waits = Probe(), done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            while !waits.l.withLock({ waits.stop }) {
+                let t = Date(); _ = store.search(probe, topK: 10)
+                let w = -t.timeIntervalSinceNow * 1000
+                waits.l.withLock { waits.waits.append(w) }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            done.signal()
+        }
+        indexer.resetCancelled()
+        let clock = DispatchWorkItem { @Sendable in indexer.cancel(.pause) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + limit, execute: clock)
+        let t = Date(), files0 = store.fileCount
+        let outcome = autoreleasepool { indexer.updateOutcome(paths: Array(pending), later: later, settings: settings, roots: roots) }
+        let dt = -t.timeIntervalSinceNow, cancelled = indexer.isCancelled
+        clock.cancel()
+        waits.l.withLock { waits.stop = true }; done.wait()
+        let w = waits.waits.sorted()
+        let before = pending.count
+        if cancelled { pending.subtract(outcome.settled); pending.formUnion(outcome.owed); later = Set(outcome.owed) } else { pending = [] }
+        print(String(format: "batch %d: %.1f s, %@; paths %d -> %d still owed; files in the index %+d; a search p50 %.1f p99 %.1f worst %.0f ms; footprint %.0f MB",
+                     attempt, dt, cancelled ? "CANCELLED" : "finished", before, pending.count, store.fileCount - files0,
+                     w.isEmpty ? 0 : w[w.count / 2], w.isEmpty ? 0 : w[w.count * 99 / 100], w.last ?? 0, churnFootprintMB()))
+        if pending.isEmpty { break }
+    }
+    store.close()
+    }
+    try eventbench()
     exit(0)
 }
 

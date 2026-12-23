@@ -6,7 +6,7 @@ The watcher's gone paths (Sources/OmniKit/Indexer.swift: `vanishedTopmost`, `roo
 
 INVARIANT. (a) The topmost set is the gone paths no other gone path holds. (b) After a finished
 batch no stored row remains at or under a gone path, roots excepted: a gone path under a gone
-folder is not looked at again (`settledGone`), so the folder's delete has to take it.
+folder is not looked at again (`settled`), so the folder's delete has to take it.
 
 Proved here:
   `mem_vanishedTopmost`  (a): a path is topmost exactly when it is gone, not under a missing root,

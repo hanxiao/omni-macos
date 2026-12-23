@@ -15,6 +15,7 @@ import SwiftUI
 /// gain - the dots were already there.
 struct FolderBrowser: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.controlActiveState) private var controlActive
     let folder: URL
 
     struct Entry: Identifiable, Hashable {
@@ -201,6 +202,7 @@ struct FolderBrowser: View {
             // it was dropped; the single tap is a `simultaneousGesture` now and does not.
             List(sorted, selection: $selected) { entry in
                 let isSelected = selected == entry.url
+                let lit = isSelected && controlActive == .key
                 HStack(spacing: 0) {
                     // 16pt, Finder's list-view icon size. 18 was a touch larger and, with the row
                     // insets below, was what made our rows a 26pt pitch against Finder's 20.
@@ -218,12 +220,12 @@ struct FolderBrowser: View {
                     .frame(width: BrowserMetrics.icon, height: BrowserMetrics.icon)
                     .padding(.trailing, BrowserMetrics.iconGap)
                     Text(entry.name).lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                     Spacer(minLength: 8)
                     // Finder's iCloud status, at the trailing edge of the name column.
                     if !entry.isDirectory {
                         CloudBadge(path: entry.url.path,
-                                   tint: isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                                   tint: lit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                             .padding(.trailing, 4)
                     }
                     // THE TRAILING EDGE OF THE NAME COLUMN, where the sidebar puts the same pie at
@@ -233,14 +235,14 @@ struct FolderBrowser: View {
                     // and the padding below would otherwise reserve a column for a ring that is
                     // not drawn. See CloudSyncPie.
                     if entry.isDirectory, let p = rowProgress[entry.url.path], p.wedge != nil {
-                        CloudSyncPie(fraction: p.wedge, tint: isSelected ? .white : .secondary)
+                        CloudSyncPie(fraction: p.wedge, tint: lit ? .white : .secondary)
                             .help(p.help)
                             .padding(.trailing, 6)
                     }
                     ForEach(columns.visible) { col in
                         cell(col, entry)
                             .font(.callout.monospacedDigit())
-                            .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                             .lineLimit(1).truncationMode(.middle)
                             .modifier(ColumnSlot(col: col, alignment: col.alignment))
                     }
@@ -275,7 +277,7 @@ struct FolderBrowser: View {
                 // (The alternating bands behind it ARE full-bleed; only the selection is inset.)
                 .listRowBackground(
                     RoundedRectangle(cornerRadius: BrowserMetrics.selectionRadius)
-                        .fill(isSelected ? Color.accentColor : Color.clear)
+                        .fill(BrowserMetrics.selectionFill(isSelected, key: controlActive == .key))
                         .padding(.horizontal, BrowserMetrics.selectionInset)
                 )
                 // Horizontal insets ZEROED, with the padding applied inside the row instead (see
@@ -371,30 +373,13 @@ struct FolderBrowser: View {
                                         .help(p.help)
                                 }
                             }
-                            // TWO PARTS, LIKE FINDER, NOT ONE TINT OVER THE WHOLE CELL. Finder puts
-                            // a NEUTRAL rounded rect behind the icon and an ACCENT pill behind the
-                            // name, with the name in white. A single translucent accent wash over
-                            // icon and label together is the thing that made this look unlike the
-                            // Finder cell next to it.
-                            .padding(5)
-                            .background(isSelected
-                                        ? Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
-                                        : .clear,
-                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .galleryTile(isSelected)
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text(entry.name).font(.caption).lineLimit(2)
                                 .multilineTextAlignment(.center)
                             if !entry.isDirectory { CloudBadge(path: entry.url.path) }
                         }
-                            .foregroundStyle(isSelected
-                                             ? AnyShapeStyle(Color(nsColor: .alternateSelectedControlTextColor))
-                                             : AnyShapeStyle(.primary))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(isSelected
-                                        ? Color(nsColor: .selectedContentBackgroundColor)
-                                        : .clear,
-                                        in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .galleryName(isSelected)
                     }
                     // TOP, NOT CENTRE. A name wraps to one line or two, so cells in a row are
                     // different heights, and LazyVGrid centres the shorter ones - which puts their

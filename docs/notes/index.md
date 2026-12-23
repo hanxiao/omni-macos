@@ -5134,3 +5134,144 @@ the v5 folder they used to name) and `installed-model.sh name <dir>` the name th
 carries (`index-<model>-<width>-<tree>`: v5 and v5.1 Nano are both a "nano" folder of width 768, and
 the second was scored on the first one's cached index). v5 Nano is kept at
 /Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano for the tests and A/B.
+
+## The batch that began again (2026-12-22)
+
+Han's Omni, 0.22.1, up 23 hours: 2,058 minutes of CPU (a core and a half the whole time), no file indexed
+since the evening before, `docs/notes/index.md` changed at 17:45 the day before still "queued", and an agent's search
+0.7 s at the median and 2-5 s at the worst. Read off the live process (`sample`, `lsof`, `file_status`),
+never touched. It is the watcher batch of 2026-12-12 again, with files that are there:
+
+- AN EVENT IN `node_modules` WALKED `node_modules`. `updateOutcome` walked every folder an event named with a
+  crawler rooted at that folder, which knows only the rules below it; the caller is told to test the
+  folders above (`admitsEventPath`'s comment) and did, for files, after the walk. So an `npm install`'s
+  9,000 folders were each walked to their end (a file ten folders down ten times), every file looked
+  up in the store on the queue searches wait for, and then refused. Of a day's 162,000 changed paths
+  (FSEvents replayed), 8,933 of the 9,433 folders to walk lay in `node_modules`, `.build`, `.git` or a
+  browser's cache.
+- THE BATCH NEVER ENDED. Looking through it took longer than changes may wait (34 s here), so it was
+  cancelled, and only the gone paths were not queued again: 125,620 came back every time. A status file
+  another program writes every 15 s made sure of a next change.
+- AND EVERY SEARCH PAID. `storedFiles` held the store queue for 4,096 paths at a time, 57 ms at the
+  median on the efficiency cores, where macOS runs an app in the background. A served search visits
+  that queue 10-20 times. This is what "Agents' second searches" could not reproduce in October.
+
+NOW:
+- `OmniIgnore.liesInExcludedFolder` answers for a batch, folders cached. The watcher's own queue drops
+  such an event before it reaches the main thread (`restartWatcher`; the rules follow `ignore` through a
+  lock), and `updateOutcome` looks at neither the disk nor the tree of one that gets that far. A file
+  indexed before its folder was excluded still leaves on its event.
+- Each tree is walked once: a folder below another of the batch's is that one's, unless it is another
+  volume.
+- `UpdateOutcome.settled` holds everything there is nothing left to do for, present or gone, and `owed`
+  the files a settled folder still has to have read. The caller queues again `paths - settled + owed`:
+  every retry is smaller, so there is a last one. The looking-through runs to its end once cancelled.
+- WHAT AN EVENT NAMES IS IN THE INDEX BEFORE THE FIRST WALKED FILE IS READ. The files owed come back as paths, so
+  the caller says which they are (`later`) and they go last; and the texts staged by length are flushed where
+  the walked ones begin. They never were: a save longer than the notes of a folder being copied in waited for
+  all of them, whatever its place in the queue (WatcherBacklogTests.testASaveGoesAheadOfWhatAFolderStillOwes).
+- An added folder is the user's word against any rule: neither it nor a folder above it is dropped as "inside
+  an excluded folder" (a rename of one in iCloud Drive, a rescan of `~/Library`), and it is walked for itself.
+- `file_status` names the rule that leaves a file out. During a pass it said "NOT indexed yet", which never ends.
+- `lookupInHolds`: the store's lookups over many keys (`storedFiles`, `foldersWithRows`, `lastWritten`) let the
+  queue go every 4 ms, by the clock.
+- The names of files on their way are asked in the sets they are in, not joined into a new one on the
+  main thread for each callback (0.5 s of every 5 in the sample).
+
+`omni-verify eventbench <index clone> <events file> <roots> <policy file> [limit] [tries]`, the real 158,735 paths on a
+settled bench clone (2.68M files), a search every 50 ms beside it:
+
+    on the efficiency cores     0.22.1: 158,735 -> 128,586 -> 125,680 -> 125,680, nothing indexed, for ever
+                                now:    158,735 -> 2,458 -> 789 -> 423 -> 179 -> 71, 1,607 files in the first
+    at full speed (x2)          0.22.1: 32.2 / 32.2 s; now 23.7 / 23.6 s; 2,343 files both
+
+Through the app (`Tools/agenteval/install-probe.sh`, `LOWPRI=1`: 36,000 files of an install every 25 s for 150 s,
+0.22.1 against now): saves in the index 10 of 15 after 15.8 s (p50; 44 s the slowest, 5 never) against 15
+of 15 after 0.5 s; the app's CPU 296 s against 79. WatcherBacklogTests, each failing with its fix
+taken out.
+
+TWO TRAPS. An old index clone finishes its own migration at the first open (minutes), and a tool that
+leaves by `exit(0)` leaves its log unfolded: settle a base clone, close the store, clone that. And a Mac's
+event ids can start over (the saved checkpoint read 600,401,717, the system's own id 169,794,889): a stream
+from a checkpoint ahead of the counter replays nothing, and only the launch's pass covers what
+changed while the app was closed. It always runs, so nothing was changed for it.
+
+## A search between two layers (2026-12-22)
+
+WHAT A SEARCH WAITED FOR WAS NOT THE GPU. `querylat` gained two arms beside `ungated` (one tiny MLX operation, as a
+store's scan submits it): `metal`, the same size of work on a command queue of its own, and `own`, through MLX on a
+stream of its own. v5.1 Small, text indexing beside them, p50 / p90 ms: ungated 78.7 / 147.5, metal 0.4 / 1.2.
+Two causes, taken apart in a copy of mlx-swift with upstream's #474 (0.33.0: `eval` waits outside `evalLock`):
+- `eval` and `asArray` hold mlx-swift's one lock for as long as the GPU takes (0.31.3). With #474 and a stream
+  of its own, an operation beside PICTURE indexing waited 0.5 ms (16 before).
+- Beside TEXT it still waited 62. `async_eval` blocks inside the lock itself once ten command buffers are in
+  flight, and a batch is more than that. A newer mlx-swift would not have fixed it.
+
+SO A FORWARD IS SUBMITTED A FEW LAYERS AT A TIME (`LayerPace`: the text backbone, the vision tower, the audio
+tower), as the decision model's always was, and the hand-over that was asked between batches
+(`yieldToWaitingQuery`) is asked between groups. It waits out a store's scan as well (`GPUInteractive`), and takes the GPU
+back for at least 8 ms between two hand-overs, or agents searching without a pause would leave indexing
+nothing. Audio had no hand-over at all (a 16-clip batch: 0.97 s). `querylat`, p50 / p90 ms, before -> after
+(served: no warning; idle is 10.1 / 13.0):
+
+    v5.1 Small          text indexing                   picture indexing
+    typed               83.4 / 132.1 -> 15.1 / 17.2     46.4 / 83.4 -> 14.0 / 54.6
+    served, the first   100.2 / 129.4 -> 43.6 / 52.6    55.5 / 204.1 -> 42.5 / 58.6
+    a store's scan      78.7 / 147.5 -> 7.1 / 9.4       9.9 / 40.0 -> 3.0 / 14.1
+
+  A served search within two seconds of another takes the typed row's time: groups are 2 ms then, 20 ms when
+  nobody has searched (`GPUInteractive.recent`).
+- HOW MANY LAYERS IS TIME, NOT A NUMBER. One layer at a time cost Nano 9% of its throughput and Small 5%; groups
+  of 20 ms with two waiting 0-1.3% (`embbench`, interleaved: Nano 84.7k tok/s against 84.0-85.0k, Small 20.36k
+  against 20.3-20.7k), short texts nothing. The rate is learned from the forwards themselves, by whose layers
+  they are, so a small GPU gets one layer at a time by itself. (First version: groups of four and three in
+  flight, on a 12-layer model: two groups never finished within one forward, and nothing was learned.)
+- THE SAME BITS. The eval bed indexed by both builds: every picture, scan, video and recording identical, 3,256
+  of 3,281 text rows; two runs of the OLD build differ in 30 (what batches together). Eval equal to three
+  decimals (Nano 0.913, Small 0.952). QueryHandOverTests, with a query inside one text batch and one batch of
+  recordings.
+
+THE TOKEN TABLE STAYS IN ITS FILE (`TokenTable`; the idea is mlx-swift-lm #708's): 197 MB of Nano and 311 of
+Small sat in GPU memory for a few hundred rows a batch. Mapped, MLX's peak on Small is 3,821 -> 3,524 MB, speed and
+vectors the same. Only from an internal volume: a mapped page of a drive that was pulled out ends the
+process. THREE PLACES READ IT, and a grep that skipped lines with a comment showed two: the third was the
+compiled query graph, and `firstforward` crashed on it.
+
+NOT TAKEN from the same survey: moving the pin (0.33.1 decodes 219 tok/s against 293 without `NDEBUG`, core 0.33
+drops macOS 14); E8Q codes; StreamEmbed (vectors move, on a model not tuned for it); centring the one-bit
+codes (turbovec): recall@120 on 1M bench rows 0.971 as shipped against 0.888 and 0.885, better in one arm
+of three.
+
+## Every surface at once (2026-12-22)
+
+`Tools/agenteval/allpipes.py`: an isolated app on the eval bed with 300 notes and 12 pictures landing every 5 s, and
+23 callers beside them for 60 s (8 MCP text searches, 4 with sheets, 2 REST, 2 `omni`, 4 embedding 256 texts a call,
+`read_file`, `search_inline`, `tag_image`, `initialize`; `--heavy`: an OCR page and a `decide` too). 0.22.1 -> now, ms:
+
+    v5.1 Nano, --heavy   p50 / p90 / max            now                    calls
+    MCP search           839 / 1,398 / 3,848        134 / 221 / 1,472      526 -> 3,172
+    with a sheet         882 / 1,465 / 4,764        191 / 281 / 1,444      245 -> 1,138
+    REST search          824 / 1,328 / 4,768        76 / 127 / 1,361       134 -> 1,418
+    read_file            777 / 1,345 / 3,322        64 / 114 / 1,150       62 -> 463
+    decide               1,379 / 2,157 / 7,936      811 / 1,104 / 4,581    16 -> 20
+    embeddings x256      1,826 / 2,593 / 4,912      5,366 / 6,725 / 8,115  123 -> 45
+
+  Indexing kept its pace (269 and 238 files in the minute), the footprint 24.0 GB both, no swap. What bulk
+  embedding loses is what the searches gained. The one long wait left is the first second of a new copy of
+  the app (Metal's compiler, once per install).
+- BULK EMBEDDINGS HAVE THEIR OWN QUEUE, two wide (`ServedWork.bulk`): four calls of up to 2,048 texts held all four
+  places a search needed before its priority on the GPU could count. And they go the indexer's way
+  (`embedBulk`: by length, 8 wide): 582 texts/s against 439 for 48 as they came on Nano, 149 against 112 on
+  Small, where a query beside them waits 20 ms and not 363 (`servedembed`).
+- A CALLER THAT LEFT: `decide` ran every abandoned request to its end ahead of the live ones. Three states of
+  24,000 words asked and hung up on after a second, then a short one: 29.2 s -> 0.1. Embeddings stop between
+  windows too. Only long calls are watched, since a watched one gives up its kept-alive connection.
+- PICTURES ARE DRAWN ON `ServedWork` ("The link that led out of the folder" left it): sheets and thumbnails
+  ran on the concurrency pool.
+- CONTENT ONLY IN ICLOUD IS NOT DOWNLOADED FOR AN ANSWER: a sheet opened up to fifty such pictures. A result
+  keeps its line without its picture; `read_file`, `ocr` and `tag_image` say where the content is, as `read_file`
+  did for text. A linked Mac's fetch starts the download and says to try again, where it held one of the
+  four places until iCloud was done. By the code: no such file could be made here to run it on.
+- THE DECISION MODEL'S 14.6 GB COUNT when an OCR batch is sized (`OCRBatchPlan.decisionBytes`), both add-ons'
+  weights go at once on a memory warning if nobody is using them, and what the embedding model holds is not
+  measured while another's weights are up.

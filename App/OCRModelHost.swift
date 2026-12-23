@@ -100,7 +100,8 @@ actor OCRModelHost {
         }
     }
 
-    private func dropIfIdle() async {
+    /// Also when the Mac is short of memory (AppModel.memoryPressureChanged).
+    func dropIfIdle() async {
         guard leases == 0 else { return }
         await dropNow()
     }

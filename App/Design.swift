@@ -138,6 +138,20 @@ struct DropRing: View {
     }
 }
 
+/// A floating chip's coming and going: a slide from the edge it hangs at, a fade alone with Reduce
+/// Motion on.
+private struct EdgeSlide: ViewModifier {
+    let edge: Edge
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.transition(reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity))
+    }
+}
+
+extension View {
+    func slides(from edge: Edge) -> some View { modifier(EdgeSlide(edge: edge)) }
+}
+
 /// Groups sibling Liquid Glass surfaces into one `GlassEffectContainer` on macOS 26 - Apple's
 /// requirement when several glass elements coexist: the container renders them in a single
 /// effect pass (cheaper than N independent passes) and lets effects that approach each other

@@ -10,6 +10,7 @@ import SwiftUI
 /// browser uses, since the query is a pass over the whole `files` table.
 struct RecentsBrowser: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.controlActiveState) private var controlActive
 
     @State private var items: [VectorStore.IndexedChild] = []
     @State private var sorted: [VectorStore.IndexedChild] = []
@@ -104,13 +105,16 @@ struct RecentsBrowser: View {
                 ForEach(sorted, id: \.path) { item in
                     VStack(spacing: 6) {
                         Thumbnail(path: item.path, side: 96, corner: Design.cornerSmall)
-                        Text((item.path as NSString).lastPathComponent)
-                            .font(.caption).lineLimit(2).multilineTextAlignment(.center)
+                            .galleryTile(selected == item.path)
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text((item.path as NSString).lastPathComponent)
+                                .font(.caption).lineLimit(2).multilineTextAlignment(.center)
+                            CloudBadge(path: item.path)
+                        }
+                        .galleryName(selected == item.path)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(6)
-                    .background(selected == item.path ? Color.accentColor.opacity(0.18) : .clear,
-                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(1)
                     .contentShape(.rect)
                     .help(item.path)
                     .fileDragSource { select(item.path); return [item.path] }   // see FileDrag
@@ -143,17 +147,20 @@ struct RecentsBrowser: View {
         ScrollViewReader { proxy in
         List(sorted, id: \.path, selection: $selected) { item in
             let isSelected = selected == item.path
+            let lit = isSelected && controlActive == .key
             HStack(spacing: 0) {
                 Thumbnail(path: item.path, side: BrowserMetrics.icon, corner: 3)
                     .padding(.trailing, BrowserMetrics.iconGap)
                 Text((item.path as NSString).lastPathComponent)
                     .lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 Spacer(minLength: 8)
+                CloudBadge(path: item.path, tint: lit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                    .padding(.trailing, 4)
                 ForEach(Self.columns) { col in
                     cell(col, item)
                         .font(.callout.monospacedDigit())
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .modifier(ColumnSlot(col: col, alignment: col.alignment))
                 }
@@ -170,7 +177,7 @@ struct RecentsBrowser: View {
             .listRowSeparator(.hidden)
             .listRowBackground(
                 RoundedRectangle(cornerRadius: BrowserMetrics.selectionRadius)
-                    .fill(isSelected ? Color.accentColor : Color.clear)
+                    .fill(BrowserMetrics.selectionFill(isSelected, key: controlActive == .key))
                     .padding(.horizontal, BrowserMetrics.selectionInset)
             )
             .listRowInsets(EdgeInsets())

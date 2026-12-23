@@ -543,7 +543,7 @@ struct ResultsList<Footer: View>: View {
             let stack = model.groups.first(where: { $0.id == path && $0.isStack })
             if let group = stack {
                 Button { toggleStack(group.id) } label: {
-                    Label(model.expandedStacks.contains(group.id) ? "Hide \(group.count - 1) Copies" : "Show \(group.count - 1) Copies",
+                    Label("\(model.expandedStacks.contains(group.id) ? "Hide" : "Show") \(group.reason.counted(group.count - 1))",
                           systemImage: "square.stack.3d.down.right")
                 }
                 Button { model.selectPaths(group.paths) } label: {
@@ -555,7 +555,7 @@ struct ResultsList<Footer: View>: View {
             // exactly these items, in this order. Only what is specific to a ranked result list
             // stays here - the stack block above, and the passages slot below.
             FileMenuItems(path: path, kind: hit.fileKind, showsSelectAll: true,
-                          trashAll: stack.map { g in ("Move All \(g.count) Copies to Trash", { model.moveToTrash(g.paths) }) }) {
+                          trashAll: stack.map { g in ("Move All \(g.reason.counted(g.count)) to Trash", { model.moveToTrash(g.paths) }) }) {
                 // Per-chunk breakdown (pages of a PDF, passages of a long doc) - only for files
                 // that actually have several chunks. The list expands inline; the grid opens a
                 // popover.
@@ -731,7 +731,7 @@ struct ResultRow: View {
                 CloudBadge(path: hit.path)
                 if let peer = RemotePath.peer(of: hit.path) {
                     // A linked Mac's file: that Mac's computer, as its sidebar row draws it.
-                    Image(systemName: LinkedMacIcon.symbol(model.link.peer(peer)?.model ?? ""))
+                    Image(systemName: LinkedMacIcon.symbol(model.link.model(of: peer)))
                         .foregroundStyle(.secondary)
                         .help("On \(model.link.name(of: peer))")
                 }
@@ -947,7 +947,7 @@ struct ResultGridItem: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                             // A linked Mac's file: a computer badge (the list row names the Mac).
                             if let peer = RemotePath.peer(of: hit.path) {
-                                Image(systemName: "desktopcomputer")
+                                Image(systemName: LinkedMacIcon.symbol(LinkController.shared.model(of: peer)))
                                     .font(.caption2).foregroundStyle(.primary)
                                     .help(LinkController.shared.name(of: peer))
                                     .padding(.horizontal, 5).padding(.vertical, 2)
@@ -966,7 +966,7 @@ struct ResultGridItem: View {
                             if let stack {
                                 Button { onToggleStack?() } label: {
                                     HStack(spacing: 3) {
-                                        Image(systemName: stackOpen ? "chevron.up" : "square.stack.3d.down.right.fill")
+                                        Image(systemName: stackOpen ? "chevron.down" : "square.stack.3d.down.right.fill")
                                         Text("\(stack.count)").monospacedDigit()
                                     }
                                     .font(.caption2)
@@ -979,7 +979,7 @@ struct ResultGridItem: View {
                                 .padding(5)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                                 .help(stack.reason == .exact
-                                      ? "\(stack.count) byte-identical copies"
+                                      ? "\(stack.count) identical copies"
                                       : "\(stack.count) near-identical files")
                             }
                         }
@@ -1043,6 +1043,12 @@ struct ResultGridItem: View {
         .accessibilityIdentifier("result.item")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
+}
+
+extension ResultGroup.Reason {
+    /// "3 Copies", or "3 Similar Files": what is not byte for byte the same is not a copy, least of all
+    /// on the way to the Trash.
+    func counted(_ n: Int) -> String { self == .exact ? "\(n) \(n == 1 ? "Copy" : "Copies")" : "\(n) Similar File\(n == 1 ? "" : "s")" }
 }
 
 /// The count control on a stacked row: "3 copies" / "3 similar", clickable to open the stack.
@@ -1345,8 +1351,10 @@ private struct MarqueeSelect: ViewModifier {
 }
 
 
-/// The top scroll-edge effect on Tahoe, nothing anywhere else. `.soft` lets content blur under the
-/// toolbar's Liquid Glass rather than clip at its boundary. A list under a pinned column header
+/// The top scroll-edge effect on Tahoe, nothing before it. `.soft` lets content blur under the
+/// toolbar's Liquid Glass rather than clip at its boundary; on macOS 27 the system decides (its
+/// automatic style is the harder edge a window title over the content needs: HIG, Scroll views,
+/// 2026-06), as it does for the other galleries. A list under a pinned column header
 /// takes `.automatic` instead, the HIG's style for pinned table headers ("a more opaque visual
 /// separation"): under `.soft` the row scrolled beneath the header stayed legible through its
 /// titles, "note-02683.txt" behind "Name" in light and dark (full test 2026-11-03, three arms side
@@ -1355,7 +1363,7 @@ struct SoftTopScrollEdge: ViewModifier {
     var underHeader = false
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            content.scrollEdgeEffectStyle(underHeader ? .automatic : .soft, for: .top)
+            content.scrollEdgeEffectStyle(underHeader || ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 ? .automatic : .soft, for: .top)
         } else {
             content
         }

@@ -54,7 +54,10 @@ struct SourcesSnapshot: Sendable {
     var waitingChanges = 0
     var waitingSince: Date? = nil
     /// The queued paths and the running reconcile's batch: what file_status checks a path against.
-    var waiting: Set<String> = []
+    /// The sets themselves, not one made of them on the main actor for every snapshot.
+    var waiting: [Set<String>] = []
+    /// The rules a crawl goes by, so a file they leave out is not said to be on its way.
+    var ignore = OmniIgnore(text: "")
     /// What a caller gets before the model is ready - not an error, just nothing indexed yet.
     static let empty = SourcesSnapshot(sources: [], albums: [], photosAuthorized: false, indexing: false)
 

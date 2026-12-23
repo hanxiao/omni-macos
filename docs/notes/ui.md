@@ -2313,3 +2313,43 @@ measured.
   Settings had symbols of different widths and so names starting at different places (`KindLabel`, an
   18 pt column); "Video" in one pane was "Videos" in the other; "Could not" and "Couldn't", straight
   and curly apostrophes were mixed. No sentence was cut: there were none left to cut since 2026-11-11.
+
+## The review of 2026-12-22 (macOS 27.2)
+
+A reading of every surface against the 27.2 SDK and the June 2026 HIG, checked in pictures: the window at the
+back and in front, light and dark, 0.22.1 against this build.
+
+- THE SIDEBAR ON macOS 27. The system's own changed: every row's icon in the accent colour, a black title that is
+  semi-bold when selected, a darker neutral pill, all of it quieter in a window at the back. Ours drew Tahoe
+  Finder's (grey icons, a blue title). Read off a plain `List` on 27.2: 222 on 240 and 84 on 50, at the back 235 on
+  244 and 66 on 49. The pill is still ours: SwiftUI's turns into a solid accent bar when the list has the
+  keyboard, on 27 as on Tahoe. Before 27 nothing changed (`SidebarPill`, `sidebarIcon`, `sidebarTint`).
+- ONE SELECTION. The folder, Recents, Photos and linked-Mac lists kept the accent and white text in a window at the
+  back, where the results went grey (`BrowserMetrics.selectionFill`). Recents and Photos selected a gallery cell with
+  one wash over picture and name; they and folders share Finder's two parts now (`galleryTile`, `galleryName`).
+  The results' gallery keeps its own tile: its cells carry tags and a size below the name.
+- "MOVE ALL 5 COPIES TO TRASH" OVER FILES THAT ARE NOT COPIES. A stack of near-identical pictures used the words of an
+  exact one, in the menu and in the most dangerous place (`ResultGroup.Reason.counted`: "Move All 5 Similar Files
+  to Trash"). An open stack's mark is `chevron.down` in the gallery as in the list.
+- NO ALBUM COULD BE ADDED IN THE PHOTOS PICKER while the whole library was offered: the list was disabled, and the
+  library's own toggle with it, which starts on. The rows are disabled one by one. From the code and a
+  probe of a disabled `List`; not opened here, since the picker asks for Photos access.
+- DIALOGS: clearing the clipboard, the screenshots and deleting a shot are sheets on the window they were asked in
+  (`ModalPrompt.sheet`; app-modal only with no window or a sheet already up), and the button says what is
+  cleared, as history's did.
+- The rest: overflow titles in the menu bar's words (Hide Sidebar, Transcribe a Document, Filter), the shortcut in
+  Apple's order, one scale for empty states, the folder's own symbol in Settings, a laptop for a linked laptop,
+  the iCloud badge in Recents, "Save clipboard history" in Settings as in the sidebar's menu, column headers and Go
+  to Folder's rows as buttons to VoiceOver, slides that are fades with Reduce Motion, "couldn't" throughout.
+- The results' gallery takes the system's scroll edge on 27 (`.soft` stays on Tahoe): a title floats over the content
+  there.
+
+DATES AS TYPED (`DateRange`). The window had four presets: `after:60d` became the past year, and a date was
+ignored without a word, where an agent's `modified_after` was exact. Now `after:` and `before:` take `60d`, `2w`,
+`2026-09`, `2026-09-15` or a date-time, `date:` a day, month or year too, and the filter menu shows the range. One parser
+with the served surfaces (`DateRange.time`). Read back from history as the qualifiers themselves; an older
+Omni reads such a row as Any Time.
+
+LOOKED AT AND LEFT: macOS 27 hides menu icons by default, so the rule that every context-menu item has one holds for
+26. `reorderable()`, `.pickerStyle(.tabs)` and `visibilityPriority` fit three places (the order of file types, Serving's
+examples, a narrow toolbar) and fix nothing that is broken.

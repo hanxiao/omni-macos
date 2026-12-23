@@ -11,6 +11,7 @@ import SwiftUI
 /// visible and accepts a request. The Mac that starts shows six digits; the other asks for them.
 struct LinkSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
     @State private var picked: String?
@@ -147,7 +148,7 @@ struct LinkSheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
-        .onAppear { withAnimation(.spring(duration: 0.45, bounce: 0.35)) { hugIn = true } }
+        .onAppear { withAnimation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.35)) { hugIn = true } }
         .onDisappear { hugIn = false }
         HStack(spacing: 10) {
             if let again {
@@ -205,6 +206,7 @@ struct LinkSheet: View {
 /// and files, read from that Mac's index over the link. The counterpart of FolderBrowser.
 struct RemoteBrowser: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.controlActiveState) private var controlActive
     let scope: AppModel.LinkedScope
 
     @State private var children: [LinkWire.Child] = []
@@ -322,11 +324,12 @@ struct RemoteBrowser: View {
     private var list: some View {
         List(sorted, id: \.path, selection: $selected) { c in
             let isSelected = selected == c.path
+            let lit = isSelected && controlActive == .key
             HStack(spacing: 0) {
                 Group {
                     if c.folder {
                         Image(systemName: c.kind == "photos" ? "photo.on.rectangle.angled" : "folder.fill")
-                            .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(Color.accentColor))
+                            .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(Color.accentColor))
                             .frame(width: BrowserMetrics.icon, height: BrowserMetrics.icon)
                     } else {
                         Thumbnail(path: remote(c), side: BrowserMetrics.icon, corner: 3)
@@ -335,12 +338,12 @@ struct RemoteBrowser: View {
                 .padding(.trailing, BrowserMetrics.iconGap)
                 Text(name(c))
                     .lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 Spacer(minLength: 8)
                 ForEach(Self.columns) { col in
                     cell(col, c)
                         .font(.callout.monospacedDigit())
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .modifier(ColumnSlot(col: col, alignment: col.alignment))
                 }
@@ -355,7 +358,7 @@ struct RemoteBrowser: View {
             .listRowSeparator(.hidden)
             .listRowBackground(
                 RoundedRectangle(cornerRadius: BrowserMetrics.selectionRadius)
-                    .fill(isSelected ? Color.accentColor : Color.clear)
+                    .fill(BrowserMetrics.selectionFill(isSelected, key: controlActive == .key))
                     .padding(.horizontal, BrowserMetrics.selectionInset)
             )
             .listRowInsets(EdgeInsets())
@@ -427,7 +430,7 @@ struct LinkedScopeChip: View {
     var body: some View {
         let online = model.link.isOnline(scope.peer)
         HStack(spacing: 6) {
-            Image(systemName: "desktopcomputer").foregroundStyle(.secondary).frame(width: 18)
+            Image(systemName: LinkedMacIcon.symbol(model.link.model(of: scope.peer))).foregroundStyle(.secondary).frame(width: 18)
             ForEach(Array(crumbs.enumerated()), id: \.offset) { i, c in
                 if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
                 Button(c.0) { model.enterLinkedMac(scope.peer, folder: c.1) }

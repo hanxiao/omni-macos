@@ -224,9 +224,9 @@ enum ClipboardClear {
         let alert = NSAlert()
         alert.messageText = "Clear clipboard history?"
         alert.informativeText = n == 1 ? "1 clip will be deleted." : "\(n.formatted()) clips will be deleted."
-        alert.addButton(withTitle: "Clear")
+        alert.addButton(withTitle: "Clear Clipboard History")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
-        if alert.runModal() == .alertFirstButtonReturn { model.clearClipboardHistory() }
+        ModalPrompt.sheet(alert) { if $0 == .alertFirstButtonReturn { model.clearClipboardHistory() } }
     }
 }

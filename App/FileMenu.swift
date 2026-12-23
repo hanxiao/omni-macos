@@ -295,7 +295,7 @@ enum Transcribe {
             }
             guard !urls.isEmpty else {
                 let name = wanted.count == 1 ? (wanted[0] as NSString).lastPathComponent : "Those files"
-                ocr.reject("\(name) could not be fetched.")
+                ocr.reject("\(name) couldn\u{2019}t be fetched.")
                 return
             }
             ocr.open(urls: urls)

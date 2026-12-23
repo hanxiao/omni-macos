@@ -24,16 +24,23 @@ actor DecisionModelHost {
 
     /// The answers, and the tokens of all the prompts.
     func answer(_ request: DecisionRequest) async throws -> (answers: [DecisionAnswer], tokens: Int) {
+        // A CALLER THAT LEFT IS NOT ANSWERED, waiting its turn or part-way. A long state outlasts an
+        // agent's timeout, the agent asks again, and each abandoned request ran to its end ahead of
+        // the one somebody waited for.
+        // Watched when it will take a while: a watched caller gives up its kept-alive connection.
+        let client = busy || request.state.dump().utf8.count > 16_384 ? ServedClient.current : nil
+        client?.watch()
         if busy { await withCheckedContinuation { waiting.append($0) } }
         busy = true
         dropTask?.cancel(); dropTask = nil
         defer {
             if waiting.isEmpty { busy = false; scheduleDrop() } else { waiting.removeFirst().resume() }
         }
+        guard client?.hasLeft != true else { throw CancellationError() }
         let model = try await loaded()
         return try await ServedWork.run {
             // Between steps the GPU is the search box's, as between an OCR run's.
-            try model.answer(request, shouldContinue: { GPUInteractive.yieldWhileBusy(); return true })
+            try model.answer(request, shouldContinue: { GPUInteractive.yieldWhileBusy(); return client?.hasLeft != true })
         }
     }
 
@@ -44,6 +51,8 @@ actor DecisionModelHost {
         do {
             let m = try await DecisionModel(modelDir: dir)
             model = m
+            // Room an OCR batch does not have while these weights are up (OCRBatchPlan).
+            OCRBatchPlan.decisionBytes = m.weightBytes
             return m
         } catch {
             await resident(false)
@@ -60,9 +69,13 @@ actor DecisionModelHost {
         }
     }
 
-    private func dropIfIdle() async {
+    /// The weights go if nobody is asking: `linger` after the last answer, or at once when the Mac
+    /// is short of memory (AppModel.memoryPressureChanged).
+    func dropIfIdle() async {
         guard !busy, model != nil else { return }
+        dropTask?.cancel(); dropTask = nil
         model = nil
+        OCRBatchPlan.decisionBytes = 0
         await resident(false)
     }
 }

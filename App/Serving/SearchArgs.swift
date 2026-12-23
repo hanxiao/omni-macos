@@ -132,21 +132,7 @@ enum SearchArgs {
         return n.doubleValue
     }
 
-    /// An ISO 8601 date (local midnight) or date-time (with or without fractional seconds), as
-    /// epoch seconds; nil when it is neither.
-    static func parseTime(_ s: String) -> Double? {
-        let text = s.trimmingCharacters(in: .whitespaces)
-        let full = ISO8601DateFormatter()
-        if let d = full.date(from: text) { return d.timeIntervalSince1970 }
-        full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = full.date(from: text) { return d.timeIntervalSince1970 }
-        let day = DateFormatter()
-        day.calendar = Calendar(identifier: .gregorian)
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.timeZone = .current
-        day.dateFormat = "yyyy-MM-dd"
-        return day.date(from: text)?.timeIntervalSince1970
-    }
+    static func parseTime(_ s: String) -> Double? { DateRange.time(s) }
 
     // MARK: - Filter input validation
     //

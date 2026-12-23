@@ -50,6 +50,9 @@ struct GoToFolderSheet: View {
                             .foregroundStyle(i == highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                             .contentShape(.rect)
                             .onTapGesture { go(url) }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(i == highlighted ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { go(url) }
                         }
                     }
                 }

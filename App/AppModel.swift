@@ -66,7 +66,7 @@ struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
     var kinds: [String] = []          // FileKind rawValues
     var folder: String? = nil         // restrict-to-folder path
     var ext: String = ""              // extension filter
-    var dateRange: String = "any"     // DateRange rawValue
+    var dateRange: String = "any"     // DateRange.rawValue
     var sortOrder: String = "relevance" // SortOrder rawValue
     // The literal search-box text the user typed, including any `key:value` qualifiers. Optional so
     // history saved before the query language decodes unchanged (it falls back to `query`).
@@ -229,31 +229,6 @@ enum SortOrder: String, CaseIterable, Identifiable {
     /// The direction a first click on its column header gives: names A to Z, the rest best,
     /// newest or largest first - Finder's rule.
     var ascendingFirst: Bool { self == .name || self == .kind || self == .folder }
-}
-
-enum DateRange: String, CaseIterable, Identifiable {
-    case any, week, month, year
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .any: return "Any Time"
-        case .week: return "Past Week"
-        case .month: return "Past Month"
-        case .year: return "Past Year"
-        }
-    }
-    /// "Now" rounded down to the minute. The store caches the date mask per cutoff second, and a
-    /// cutoff that moved with every keystroke rebuilt the mask on every search.
-    var since: Double? {
-        let day: TimeInterval = 86_400
-        let now = (Date().timeIntervalSince1970 / 60).rounded(.down) * 60
-        switch self {
-        case .any: return nil
-        case .week: return now - 7 * day
-        case .month: return now - 30 * day
-        case .year: return now - 365 * day
-        }
-    }
 }
 
 @MainActor
@@ -944,7 +919,7 @@ final class AppModel {
         }
         Task { @MainActor in
             guard let url = await PhotoActions.materialized(path) else {
-                queryError = "That photo could not be read from your Photos library."
+                queryError = "That photo couldn\u{2019}t be read from your Photos library."
                 return
             }
             // The temp export is what gets embedded; `path` is the photos:// row in the index, and
@@ -2450,7 +2425,9 @@ final class AppModel {
     /// the well-known noise dirs (see `OmniIgnore.synthesize`). Handed to the indexer via effectiveSettings.
     private(set) var ignoreText: String = ""
     /// Compiled form of `ignoreText`.
-    private(set) var ignore = OmniIgnore.hiddenOnly
+    private(set) var ignore = OmniIgnore.hiddenOnly { didSet { let rules = ignore; watchRules.withLock { $0 = rules } } }
+    /// `ignore` for the watcher's queue, which drops what happens inside an excluded folder there.
+    @ObservationIgnored private let watchRules = OSAllocatedUnfairLock(initialState: OmniIgnore.hiddenOnly)
     /// Whether a `.bak` from the last Apply exists (drives the Revert button). Cached so the Settings
     /// preview - re-rendered every keystroke - doesn't do FileManager IO (a mkdir + stat) per character.
     private(set) var ignoreHasBackup = false
@@ -2790,6 +2767,10 @@ final class AppModel {
     // drained when it completes, so they are never lost (and omni.fsEventId is not advanced
     // past unprocessed work).
     private var pendingFSPaths = Set<String>()
+    /// Of those, the files a cancelled batch's folders still owe (Indexer.UpdateOutcome.owed): they go
+    /// after what events name, as they did when the walk found them. In one set with it, a save waited
+    /// for half of the folder being moved in.
+    @ObservationIgnored private var owedFSPaths = Set<String>()
     private var pendingFSEventId: UInt64 = 0
     /// A background FSEvents reconcile is running. New file events buffer into pendingFSPaths instead of
     /// spawning a second overlapping update() - during a write storm (git checkout, npm install, sync)
@@ -5291,6 +5272,7 @@ final class AppModel {
         // scoped to fewer folders than the user asked for.
         var folders: [URL] = []
         var recents = false
+        var on: String?, after: String?, before: String?
         for qual in parsed.qualifiers {
             switch qual.key {
             case "type":
@@ -5330,13 +5312,15 @@ final class AppModel {
                     if let name, resolveFolders(qual.value).isEmpty, !names.contains(name) { names.append(name) }
                 }
             case "filename": filename = qual.negated ? "" : qual.value
-            case "date": if let d = DateRange(rawValue: qual.value.lowercased()) { date = d }
-            case "after": if let d = Self.mapAfter(qual.value) { date = d }
+            case "date": if !qual.negated { on = qual.value }
+            case "after": if !qual.negated { after = qual.value }
+            case "before": if !qual.negated { before = qual.value }
             case "score": if let s = Self.mapScore(qual.value) { score = s }
             case "sort": if let so = Self.mapSort(qual.value) { sort = so }
             default: break
             }
         }
+        if let d = DateRange.typed(on: on, after: after, before: before) { date = d }
         if sawType {
             // Scanned PDFs are a sub-kind of text documents: type:text keeps matching them
             // (pre-scan-kind indexes stored them as text, and history/saved queries must not
@@ -5403,7 +5387,7 @@ final class AppModel {
         for f in filterFoldersExclude { parts.append("-in:" + Self.quoteIfNeeded(f.path)) }
         for n in filterFolderNames { parts.append("in:" + Self.quoteIfNeeded(n)) }
         for n in filterFolderNamesExclude { parts.append("-in:" + Self.quoteIfNeeded(n)) }
-        if dateRange != .any { parts.append("date:" + dateRange.rawValue) }
+        if dateRange != .any { parts.append(dateRange.qualifiers) }
         if minScore != Self.defaultMinScore { parts.append("score:\(Int((minScore * 100).rounded()))%") }
         if sortOrder != .relevance { parts.append("sort:" + (sortOrder == .name ? "name" : "date")) }
         return parts.joined(separator: " ")
@@ -5479,17 +5463,6 @@ final class AppModel {
         }
     }
 
-    /// `after:` accepts the named buckets or a relative duration (`7d`, `2w`, `3m`, `1y`), snapped to
-    /// the nearest DateRange bucket since `SearchFilter.since` only exposes week/month/year.
-    private static func mapAfter(_ s: String) -> DateRange? {
-        let v = s.trimmingCharacters(in: .whitespaces).lowercased()
-        if let d = DateRange(rawValue: v) { return d }
-        guard let unit = v.last, "dwmy".contains(unit), let num = Int(v.dropLast()), num > 0 else { return nil }
-        let days: Int
-        switch unit { case "d": days = num; case "w": days = num * 7; case "m": days = num * 30; default: days = num * 365 }
-        if days <= 7 { return .week } else if days <= 31 { return .month } else if days <= 366 { return .year } else { return .any }
-    }
-
     private static func mapScore(_ s: String) -> Double? { ScoreQualifier.parse(s) }
 
     private static func mapSort(_ s: String) -> SortOrder? {
@@ -5543,6 +5516,7 @@ final class AppModel {
         f.excludeFolderNames = filterFolderNamesExclude
         f.filenameQuery = filterFilename.isEmpty ? nil : filterFilename
         f.since = dateRange.since
+        f.until = dateRange.until
         // Terms only; the store resolves them to path sets on its own queue (cached), so no
         // snippet scan ever runs on the main thread.
         f.tagTerms = filterTags.split(separator: ",").map(String.init).filter { !$0.isEmpty }
@@ -5627,6 +5601,7 @@ final class AppModel {
     private var ocrHoldsMemory = false
     enum OCRHolder: Hashable { case session, served, decision }
     private var ocrResidentHolders: Set<OCRHolder> = []
+    @ObservationIgnored private var residentMeasureOwed = false   // see measureResidentMemory
     /// Runs in flight: the workspace's, plus one per served decode. `ocrRunActive` is their OR.
     private var ocrRuns = 0
 
@@ -5646,6 +5621,13 @@ final class AppModel {
             omniSetOCRMemory()
         } else {
             applyMemoryLimit()
+            // At rest, or a batch's buffers count as what must stay.
+            if residentMeasureOwed {
+                Task {
+                    while isIndexWorkInFlight { try? await Task.sleep(for: .seconds(5)) }
+                    if residentMeasureOwed { await measureResidentMemory() }
+                }
+            }
             // Off the main thread for the same reason the weights are: reclaiming the buffer cache
             // is measurable work and the click that asked for it is not waiting on the result.
             DispatchQueue.global(qos: .utility).async { MLX.Memory.clearCache() }
@@ -5746,6 +5728,8 @@ final class AppModel {
             omniPerfLog("memory pressure \(event.contains(.critical) ? "critical" : "warning"): headroom 0, cache cleared")
             if !memoryPressureActive { memoryPressureActive = true; applyMemoryLimit() }
             omniClearGPUCache()
+            // The two models kept for the next request, 4.5 and 14.6 GB, if nobody is using them.
+            Task { await DecisionModelHost.shared.dropIfIdle(); await OCRModelHost.shared.dropIfIdle() }
         } else if memoryPressureActive, pressureRelief == nil {
             pressureRelief = Task { [weak self] in
                 try? await Task.sleep(for: Self.pressureSettle)
@@ -5765,6 +5749,12 @@ final class AppModel {
     /// engine reload. MLX's active bytes then are the weights and the index's GPU base; the
     /// footprint beyond MLX and the index is the app itself.
     private func measureResidentMemory() async {
+        // NOT WITH ANOTHER MODEL'S WEIGHTS UP: MLX's active bytes would take the OCR or decision
+        // model for part of this one, and Settings and the headroom would go by that until the next
+        // relaunch. Measured when they go (setOCRResident); before anything was measured, a number
+        // too high is still better than none.
+        residentMeasureOwed = ocrHoldsMemory
+        if ocrHoldsMemory, residentMLXBytes != nil { return }
         let store = self.store
         let (search, _) = await Self.searchMemory(store, fallback: lastSearchMemory)
         let active = omniGPUActiveMemory()
@@ -6652,7 +6642,7 @@ final class AppModel {
             // The setting was never changed, so reopening puts things back exactly as they were.
             phase = .loadingModel
             await bootstrap()
-            return "The index could not be moved: \(error.localizedDescription)"
+            return "The index couldn\u{2019}t be moved: \(error.localizedDescription)"
         case .success:
             OmniPrefs.set(url.path, forKey: "omni.dbDir")
             link.reopenAfterIndexMove()   // its folder moved too; see IndexRelocation.companionFolders
@@ -6941,7 +6931,8 @@ final class AppModel {
         snap.heldBy = fsChangesHeldBy
         snap.waitingChanges = pendingFSPaths.count
         snap.waitingSince = pendingFSPaths.isEmpty ? nil : fsEventsWaitingSince
-        snap.waiting = pendingFSPaths.union(reconcilingPaths)
+        snap.waiting = [pendingFSPaths, reconcilingPaths]
+        snap.ignore = ignore
         return snap
     }
 
@@ -8768,12 +8759,19 @@ final class AppModel {
         }
         let own = Self.ownDataPaths().map(real)
         let ownExceptions = [real(Self.clipboardDirectory.path)]
+        let rules = watchRules, rootPaths = watcherRootPaths
         let w = FSWatcher(paths: watched.map { $0.path }, since: since) { [weak self] paths, flags in
-            let renamed = flags.renamed, rescan = flags.rescan
+            // NOTHING INSIDE AN EXCLUDED FOLDER GOES ANY FURTHER. An `npm install` or a build is a
+            // hundred thousand paths the index has no use for, and each went through the main
+            // thread's sets, the queue and the reconcile to be refused at its end. Not a policy
+            // file: one in a folder that has become excluded is taken off the list by it.
+            let excluded = rules.withLock { $0 }.liesInExcludedFolder(roots: rootPaths)
+            let renamed = flags.renamed, rescan = flags.rescan.filter { !excluded($0, true) }
             // Sorted into present and gone HERE, on the watcher's queue: a drag-in reports
             // thousands of paths and the main thread should not stat them.
             var here: [String] = [], gone: [String] = []
             for p in paths {
+                if excluded(p, false), !p.hasSuffix("/" + OmniIgnore.fileName) { continue }
                 if own.contains(where: { p == $0 || p.hasPrefix($0 + "/") }),
                    !ownExceptions.contains(where: { p == $0 || p.hasPrefix($0 + "/") }) { continue }
                 if Darwin.access(p, F_OK) == 0 {
@@ -8791,7 +8789,7 @@ final class AppModel {
             // that needs it.
             let renamedIn = here.contains { renamed.contains($0) }
             let removable = renamedIn ? gone.filter { !renamed.contains($0) } : gone
-            let names = Set(here.lazy.map { ($0 as NSString).lastPathComponent })   // see arrivingNames
+            let names = Set(here.lazy.map { Indexer.lastComponent($0) })   // see arrivingNames
             let present = here, vanished = gone
             Task { @MainActor in self?.handleFSChange(present, vanished: vanished, removable: removable, arriving: names) }
         }
@@ -8808,7 +8806,7 @@ final class AppModel {
         guard !indexObsolete else { return }
         // A folder's own `.omniignore` changed: not a file to index, a change of rules.
         let policyDirs = Set((rawPaths + rawVanished)
-            .filter { ($0 as NSString).lastPathComponent == OmniIgnore.fileName }
+            .filter { $0.hasSuffix("/" + OmniIgnore.fileName) }
             .map { ($0 as NSString).deletingLastPathComponent })
         if !policyDirs.isEmpty { reloadFolderPolicies(policyDirs) }
         // A folder the user added, or one above it, is gone: it may have been renamed or moved.
@@ -8834,6 +8832,7 @@ final class AppModel {
         // when it finishes (startIndexing); an in-flight reconcile re-drains when it finishes. This
         // coalesces a storm into back-to-back single batches instead of overlapping update() tasks.
         pendingFSPaths.formUnion(paths)
+        if !owedFSPaths.isEmpty { owedFSPaths.subtract(paths) }   // changed since: its own event now
         if fsEventsWaitingSince == nil { fsEventsWaitingSince = Date() }
         if let eid = watcher?.latestEventId() { pendingFSEventId = max(pendingFSEventId, eid) }
         armDrainWatchdog()
@@ -9037,7 +9036,7 @@ final class AppModel {
         let paths = Array(queuedRemovals.filter { !movedFolderOwns($0) }); queuedRemovals.removeAll()
         guard !paths.isEmpty else { return }
         let rootPaths = watcherRootPaths
-        let arriving = arrivingNames.union(reconcilingNames)
+        let arriving = [arrivingNames, reconcilingNames]
         removalRunning = true
         Self.removalQueue.async {
             let removed = indexer.removeVanished(paths, roots: rootPaths, arriving: arriving)
@@ -9679,18 +9678,20 @@ final class AppModel {
         // looks outside its own roots, so they stayed searchable and counted for good.
         // String checks first: the stat is only for the few that fail them, never per queued path
         // on the main thread.
-        // A move's new path even if its folder is paused: the batch only reuses what was embedded,
-        // and with the old path going through alone a paused folder lost its rows.
+        // A move's new path even if its folder is paused, and the files in it a cancelled batch still
+        // owes: the batch only reuses what was embedded, and with the old path going through alone a
+        // paused folder lost its rows.
         let keyOf = rootKeyLookup()
         var touched = Set<String>()   // the folders this batch is in, for their rings
         let drained = Array(pendingFSPaths.filter { p in
             let key = keyOf(p)
             guard (key != nil && !isUnderPausedFolder(p))
-                || Darwin.access(p, F_OK) != 0 || folderMoves.contains(where: { $0.new == p }) else { return false }
+                || Darwin.access(p, F_OK) != 0 || folderMoves.contains(where: { RootScope.covers($0.new, p) }) else { return false }
             if let key { touched.insert(key) }
             return true
         })
         pendingFSPaths.removeAll()
+        let later = owedFSPaths.intersection(drained); owedFSPaths.removeAll()
         reconcilingNames = arrivingNames; arrivingNames.removeAll()
         guard !drained.isEmpty else { fsEventsWaitingSince = nil; reconcilingNames.removeAll(); return }
         let waitedSince = fsEventsWaitingSince ?? Date()
@@ -9718,15 +9719,16 @@ final class AppModel {
         updateRunID &+= 1
         let runID = updateRunID
         Task.detached(priority: .utility) {
-            let outcome = indexer.updateOutcome(paths: drained, settings: settings, roots: rootPaths)
-            let changed = outcome.changed, settled = outcome.settledGone
+            let outcome = indexer.updateOutcome(paths: drained, later: later, settings: settings, roots: rootPaths)
+            let changed = outcome.changed, settled = outcome.settled, owed = outcome.owed
             let cancelled = indexer.isCancelled
             await MainActor.run {
                 guard runID == self.updateRunID else {   // let go by a switch: abandonStuckUpdateRun
                     let keyOf = self.rootKeyLookup()
-                    self.pendingFSPaths.formUnion(drained.filter {
+                    self.pendingFSPaths.formUnion((drained + owed).filter {
                         !settled.contains($0) && (keyOf($0) != nil || Darwin.access($0, F_OK) != 0)
                     })
+                    self.owedFSPaths.formUnion(owed)
                     self.fsEventsWaitingSince = self.fsEventsWaitingSince ?? waitedSince
                     if let store = self.store { self.drainDeferredAfterPass(store) }
                     return
@@ -9737,13 +9739,13 @@ final class AppModel {
                 if cancelled {
                     // A path that is gone is kept even outside every root: its only work is deleting
                     // rows, which is what a moved folder's old path is waiting for. Not one the batch
-                    // settled (Indexer.UpdateOutcome): put back, every gone path was classified again
-                    // by every retry, and a batch with millions of them was cancelled before it
-                    // reached a file, for nine days (index.md, "The watcher batch that never finished").
+                    // settled, and with the files it still owes (Indexer.UpdateOutcome): each retry
+                    // is smaller than the last, or a batch longer than the wait limit never ends.
                     let keyOf = self.rootKeyLookup()
-                    self.pendingFSPaths.formUnion(drained.filter {
+                    self.pendingFSPaths.formUnion((drained + owed).filter {
                         !settled.contains($0) && (keyOf($0) != nil || Darwin.access($0, F_OK) != 0)
                     })
+                    self.owedFSPaths.formUnion(owed)
                     // Still waiting since they first arrived. Re-queued with no date, they were
                     // invisible to the events wait limit and sat behind the whole next pass.
                     self.fsEventsWaitingSince = min(self.fsEventsWaitingSince ?? waitedSince, waitedSince)

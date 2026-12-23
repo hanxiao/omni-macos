@@ -79,6 +79,7 @@ public struct OmniIgnore: Sendable, Equatable {
     /// used to fall under that root's rules - `.openclaw` under a home folder lost all 180,911 of
     /// its files to the default hidden-name rule, though the user had added it by name.
     private let kept: Set<String>
+    public var addedFolders: Set<String> { kept }
     /// Stable hash of the source text.
     public let textHash: String
 
@@ -323,18 +324,46 @@ public struct OmniIgnore: Sendable, Equatable {
     /// Whether a FOLDER is excluded - itself or any ancestor below a root - which is what decides
     /// whether the crawl ever enters it. Roots are never excluded. Cached across calls.
     public func excludesFolder(roots: [String] = []) -> (Substring) -> Bool {
-        var dirCache: [Substring: Bool] = [:]
+        let excluding = excludingFolder(roots: roots)
+        return { excluding($0) != nil }
+    }
+
+    /// The topmost excluded folder at or above `folder`, below a root: where the crawl stops on its
+    /// way down to it. nil when the crawl reaches the folder. Cached across calls.
+    public func excludingFolder(roots: [String] = []) -> (Substring) -> Substring? {
+        var cache: [Substring: Substring?] = [:]
         let rootSet = Set(roots.map { $0.hasSuffix("/") && $0.count > 1 ? String($0.dropLast()) : $0 }).union(kept)
-        func dirExcluded(_ dir: Substring) -> Bool {
-            if dir.isEmpty || dir == "/" || rules.isEmpty { return false }
-            if rootSet.contains(String(dir)) { return false }
-            if let hit = dirCache[dir] { return hit }
+        func excluding(_ dir: Substring) -> Substring? {
+            if dir.isEmpty || dir == "/" || rules.isEmpty { return nil }
+            if let hit = cache[dir] { return hit }
+            if rootSet.contains(String(dir)) { cache[dir] = .some(nil); return nil }
             let parent = dir[..<(dir.lastIndex(of: "/") ?? dir.startIndex)]
-            let v = dirExcluded(parent) || isIgnored(String(dir), isDir: true)
-            dirCache[dir] = v
+            let v = excluding(parent) ?? (isIgnored(String(dir), isDir: true) ? dir : nil)
+            cache[dir] = .some(v)
             return v
         }
-        return dirExcluded
+        return excluding
+    }
+
+    /// Whether a path lies INSIDE an excluded folder, for a batch of file events: the crawl never
+    /// enters one, so nothing that happens there is the index's business. `folder`: the path names a
+    /// folder, which counts when it is itself excluded. A path under no root never does: nothing
+    /// says where its rules start, and it may hold a root. Nor does an added folder or one above it: an
+    /// added folder is indexed wherever it lies (iCloud Drive, in the excluded `Library`), and what
+    /// happens to it or its parent is the index's business. Cached across calls.
+    public func liesInExcludedFolder(roots: [String]) -> (_ path: String, _ folder: Bool) -> Bool {
+        let excluding = excludingFolder(roots: roots)
+        let prefixes = roots.map { $0.hasSuffix("/") ? $0 : $0 + "/" }
+        var holding = kept.union(roots.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
+        for added in holding {
+            var up = Substring(added)
+            while let slash = up.lastIndex(of: "/"), slash > up.startIndex { up = up[..<slash]; holding.insert(String(up)) }
+        }
+        return { path, folder in
+            guard !self.rules.isEmpty, let slash = path.lastIndex(of: "/"),
+                  prefixes.contains(where: { path.hasPrefix($0) }), !holding.contains(path) else { return false }
+            return excluding(folder ? path[...] : path[..<slash]) != nil
+        }
     }
 
     /// Whether `path` (absolute) is excluded. `isDir` gates directory-only rules. Last match wins.

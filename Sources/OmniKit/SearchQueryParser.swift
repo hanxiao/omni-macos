@@ -36,6 +36,7 @@ public enum SearchQueryParser {
         case "filename", "name", "file": return "filename"
         case "date": return "date"
         case "after", "since": return "after"
+        case "before", "until": return "before"
         case "score", "relevance", "min": return "score"
         case "sort": return "sort"
         default: return nil

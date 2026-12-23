@@ -114,7 +114,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,266 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,281 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -190,9 +190,10 @@ codebase were already measured there, and many were rejected.
 - Kernel probes (index.md, "The kernel review"): `omni-verify towerops [windows] [win] [heads] [dim]`
   (one vision attention block piece by piece), `projab [M] [hidden] [inter]` (backbone projections
   separate vs fused), `audiomem <model> <audioDir>` (MLX peak of a batched audio embed).
-- Query wait under indexing (index.md, "The query that waited out the hold"): `omni-verify querylat
-  <nano> <imageDir> [samples]` - typed and served queries during text and image holds. Current: served
-  p50/p90 36/52 ms (text), 31/98 ms (images).
+- Query wait under indexing (index.md, "A search between two layers"): `omni-verify querylat <model>
+  <imageDir> [samples]` - typed and served queries during text and image holds, and one MLX operation against the same
+  through Metal (`ungated`, `metal`: the difference is MLX's lock). Current, v5.1 Small: typed 15/17 ms (text),
+  14/55 (images); a first served one 44/53 and 43/59.
 - The Neural Engine (index.md, "The Neural Engine in the app", "... all or nothing"): `Tools/ane/
   build_nano_text.py` / `build_small_text.py` + `extract_recipe.py` (text, baked: regenerate for any new
   checkpoint, ANEProgramTests fails otherwise); `build_vision.py` / `build_audio.py --config <config>`
@@ -222,6 +223,12 @@ codebase were already measured there, and many were rejected.
   as `ResultGrouping` compares them, indexed as the app indexes.
 - A pass with nothing to do (every launch, every restart of a pass): `omni-verify passbench <model>
   [files] [images|text] [passes]`. Current: 2.2 us a file (text), 2.5 (pictures; 14.5 before 2026-12-02).
+- A watcher backlog drained as the app drains it (index.md, "The batch that began again"): `omni-verify
+  eventbench <index clone> <events> <roots> <policy file>`, under `taskpolicy -c background` for the cores macOS gives an
+  app in the back; through the app, `[LOWPRI=1] Tools/agenteval/install-probe.sh <renamed app> <new scratch>`.
+  Current, LOWPRI: 15 of 15 saves in the index after 0.5 s beside an install every 25 s.
+- Every served surface at once beside indexing (index.md, "Every surface at once"): `Tools/agenteval/allpipes.py
+  <renamed app> <new scratch> <model> <corpus> [s] [--heavy]`, model and corpus on the internal disk.
 - Gone paths through the watcher (index.md, "The memory a collection kept, and the watcher batch
   that never finished"): `omni-verify gonebench <index clone> <root>[,<root>...] [n] [bridged]`,
   removeVanished and update over n gone paths with a store read every 10 ms beside them. Current,
@@ -379,6 +386,14 @@ codebase were already measured there, and many were rejected.
   parameter is an ObjC block or DispatchSource handler not marked Sendable, on its first nested
   stdlib closure otherwise. Callback types called off-main are `@Sendable`, or the closure is built
   in a `nonisolated` helper (makeFolderWatch). Unit tests do not run watchers or drops; the app does.
+- A CANCELLED BATCH COMES BACK SMALLER, OR IT NEVER ENDS. The watcher's batch was cancelled when changes had waited
+  34 s and queued again whole: looking through it took longer than that, so for 23 hours nothing was
+  indexed at a core and a half (index.md, "The batch that began again"). Work that can be cut short says what it
+  settled and what it still owes (`UpdateOutcome`), and an excluded folder is refused before it is looked at.
+- MLX's LOCK IS HELD WHILE THE GPU WORKS, by `eval` and by an `asyncEval` of more than ten command buffers. A long
+  forward goes a few layers at a time (`LayerPace`), or every search waits for all of it.
+- A LOOKUP OVER MANY KEYS HOLDS THE STORE'S QUEUE BY THE CLOCK (`lookupInHolds`, 4 ms), not by a count: a count is
+  as long as the Mac is slow.
 - A QUERY WITH NO WARNING WAITS OUT THE WHOLE HOLD unless the holder hands over. The gate yields
   between holds; a served or linked search has no keystroke debounce to make the indexer carve ahead,
   and waited 83 / 175 ms p50 behind a text flush / an image call. A long low-priority hold passes
@@ -480,7 +495,9 @@ codebase were already measured there, and many were rejected.
   review fixed and left, and the invariants proved or refuted in Lean (`Proofs/`), and v5.1 and
   the upgrade from v5 (the release, media parity against a torch oracle that was bf16, the eval, the
   lift by kind, the media campaign through the existing passes, the Neural Engine recipes by generation,
-  the upgrade killed part-way, the other size, the one download transport).
+  the upgrade killed part-way, the other size, the one download transport), and the batch that began
+  again (excluded trees walked, a cancelled batch queued whole, the store's queue held by a count), a search
+  between two layers (MLX's lock, `LayerPace`, the token table in its file), and every surface at once.
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,
@@ -504,7 +521,9 @@ codebase were already measured there, and many were rejected.
   the find bar and Back/Forward before Tahoe, the Shortcuts window in three columns, the Link
   sheet's list on Tahoe; what was left for Han), and the History an agent filled in a day (one view
   type per List element, the served keys taken out of the property while they change), and the models on
-  the first-run screen and in Settings (short names, one download view, the size as two cards).
+  the first-run screen and in Settings (short names, one download view, the size as two cards), and the
+  review of 2026-12-22 (macOS 27's sidebar, one selection for every list, similar files that were called copies,
+  dates as typed).
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's

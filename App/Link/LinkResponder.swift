@@ -122,14 +122,16 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         engine.vectorSpaceProbe(AppModel.vectorSpaceProbeText)
     }
 
-    /// One search per linked Mac at a time, and the newest wins: a Mac typing "b", "be", "bea" must
-    /// not queue three searches on this one's GPU, only the last.
+    /// One search per linked Mac at a time. A Mac typing "b", "be", "bea" cancels the ones it no longer
+    /// wants (AppModel.resetRemote), so they end here before they reach this Mac's GPU. The newest used
+    /// to win whoever asked: an agent's three searches sent together came back with one Mac's
+    /// results and two "superseded", and took the window's own from under it.
     private func search(_ req: LinkWire.SearchRequest, picture: Data, peer: String) async throws -> LinkMessage {
         if AppModel.servedIndexObsolete.isOn { throw LinkError.refused("Omni on that Mac is rebuilding its index for its current model.") }
         let (engine, store, _) = try backend()
-        let ticket = await lanes.enter(peer)
+        await lanes.enter(peer)
         defer { Task { await lanes.leave(peer) } }
-        guard await lanes.isLatest(peer, ticket), !Task.isCancelled else { throw LinkError.refused("superseded") }
+        guard !Task.isCancelled else { throw LinkError.refused("superseded") }
         var f = req.filter.searchFilter
         f.excludeFolders += AppModel.unsharedFolders
         let filter = f
@@ -243,7 +245,16 @@ final class LinkResponder: LinkService, @unchecked Sendable {
             ? req.path.dropFirst(ScreenHistory.linkScheme.count + 1).replacingOccurrences(of: "/", with: "-") + ".heic" : nil
         return try await offPool {
             try self.servable(path, store)
-            guard let url = PhotoActions.materialize(path) else { throw LinkError.refused("The file is gone.") }
+            // CONTENT THAT IS ONLY IN ICLOUD IS NOT WAITED FOR HERE. The Mac asking gives up after 30 s,
+            // and a download held one of the four places served requests run in for as long as it took.
+            // It goes on by itself, and the next try finds the file.
+            // (Another provider's file that is not here is read as before: only iCloud takes the request.)
+            if FileExtractor.isDataless(path), (try? FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))) != nil {
+                throw LinkError.refused("The file is in iCloud and is being downloaded on that Mac. Try again in a moment.")
+            }
+            guard let url = PhotoActions.materialize(path, limit: 20) else {
+                throw LinkError.refused(PhotoLibrary.isPhotoPath(path) ? "The photo is not on that Mac yet. Try again in a moment." : "The file is gone.")
+            }
             let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
             let modified = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
@@ -323,24 +334,17 @@ final class LinkResponder: LinkService, @unchecked Sendable {
     }
 }
 
-/// Per-peer search lanes: one search at a time per linked Mac, and a search that was overtaken by a
-/// newer one from the same Mac while it waited does not run.
+/// Per-peer search lanes: one search at a time per linked Mac.
 actor SearchLanes {
-    private var latest: [String: Int] = [:]
     private var busy: Set<String> = []
     private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
 
-    func enter(_ peer: String) async -> Int {
-        let ticket = (latest[peer] ?? 0) + 1
-        latest[peer] = ticket
+    func enter(_ peer: String) async {
         if busy.contains(peer) {
             await withCheckedContinuation { waiting[peer, default: []].append($0) }
         }
         busy.insert(peer)
-        return ticket
     }
-
-    func isLatest(_ peer: String, _ ticket: Int) -> Bool { latest[peer] == ticket }
 
     func leave(_ peer: String) {
         if var w = waiting[peer], !w.isEmpty {

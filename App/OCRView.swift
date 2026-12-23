@@ -271,7 +271,7 @@ private struct OCRToolbar: ViewModifier {
             // from what people reach for often.
             ToolbarItem(id: "ocr.open", placement: .primaryAction) {
                 Button { session.chooseAndOpen() } label: {
-                    Label("Open Document", systemImage: "folder")
+                    Label("Open Document\u{2026}", systemImage: "folder")
                 }
                 .help("Open another document  \u{2318}O")
             }
@@ -487,7 +487,7 @@ private struct PageThumb: View, Equatable {
         case .done where page.truncatedByStop: return "stopped part way"
         case .done: return page.restored ? "cached" : "\(page.tokens) tokens"
         case .running: return "transcribing"
-        case .failed: return "could not be transcribed"
+        case .failed: return "couldn\u{2019}t be transcribed"
         case .pending: return "not transcribed yet"
         case .stopped: return "not transcribed"
         case .closed: return "closed"
@@ -1374,7 +1374,7 @@ private struct PageBreak: View {
 /// silently would make the pages either side read as continuous when they are not.
 private struct PageFailed: View {
     var body: some View {
-        Label("This page could not be transcribed.", systemImage: "exclamationmark.triangle")
+        Label("This page couldn\u{2019}t be transcribed.", systemImage: "exclamationmark.triangle")
             .font(.callout)
             .foregroundStyle(.secondary)
     }
@@ -1457,7 +1457,7 @@ private struct ProgressReadout: View {
         .chipShadow(opacity: 0.16, radius: 10, y: 3)
         .accessibilityIdentifier("ocr.readout")
         .padding(.bottom, 18)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .slides(from: .bottom)
         .accessibilityElement(children: .contain)
         // The file name is the one thing here a reader already knows - it is in the tab bar and in
         // the window title - so it costs width in the chip and earns it back only when a document
@@ -1602,10 +1602,10 @@ private struct FindBar: View {
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(session.matchCount == 0 ? .secondary : .primary)
 
-                Button { session.stepMatch(by: -1) } label: { Image(systemName: "chevron.left") }
+                Button { session.stepMatch(by: -1) } label: { Image(systemName: "chevron.backward") }
                     .help("Previous match  \u{21e7}\u{2318}G")
                     .accessibilityLabel("Previous match")
-                Button { session.stepMatch(by: 1) } label: { Image(systemName: "chevron.right") }
+                Button { session.stepMatch(by: 1) } label: { Image(systemName: "chevron.forward") }
                     .help("Next match  \u{2318}G")
                     .accessibilityLabel("Next match")
             }
@@ -1618,7 +1618,7 @@ private struct FindBar: View {
         .chipShadow()
         .padding(.top, 12)
         .modifier(BarWidthBeforeTahoe())
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .slides(from: .top)
         .accessibilityIdentifier("ocr.findbar")
     }
 }
@@ -1650,7 +1650,7 @@ private struct NoticeChip: View {
             .glassChip()
             .chipShadow()
             .padding(.top, 14)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .slides(from: .top)
     }
 }
 
@@ -1734,11 +1734,11 @@ private struct CenteredHint: View {
     var progress: Double? = nil
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {   // every empty state's scale (ModelMissing)
             Image(systemName: symbol)
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(.secondary)
-            Text(title).font(.title3.weight(.medium))
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(title).font(.title)
             if !detail.isEmpty {
                 Text(detail)
                     .font(.callout)

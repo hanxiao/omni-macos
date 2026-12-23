@@ -910,6 +910,7 @@ enum TagAdapter {
             guard pathIsInIndexedRoot(np) else {
                 return badRequest("'\(ScreenShots.served(np))' is outside the indexed folders; pass the image inline as 'image' instead")
             }
+            guard !FileExtractor.isDataless(np) else { return badRequest("'\(np)': \(FileExtractor.inICloudOnly)") }
             guard let cg = decodeRequestImage(path: np, base64: nil) else {
                 return badRequest("could not decode an image at '\(ScreenShots.served(np))'")
             }
@@ -954,6 +955,10 @@ enum TagAdapter {
             let p = normalizeStorePath(raw)
             guard pathIsInIndexedRoot(p) else {
                 rows[p] = ["path": ScreenShots.served(p), "tags": [], "error": "outside the indexed folders"]
+                continue
+            }
+            guard !FileExtractor.isDataless(p) else {
+                rows[p] = ["path": p, "tags": [], "error": FileExtractor.inICloudOnly]
                 continue
             }
             guard let cg = decodeRequestImage(path: p, base64: nil) else {

@@ -57,11 +57,11 @@ struct Router: Sendable {
 
         switch (req.method, route) {
         case ("POST", "/v1/embeddings"):
-            return await ServedWork.run { OpenAIJinaAdapter.handle(req, backend) }
+            return await ServedWork.runEmbeddings(req.body.count) { OpenAIJinaAdapter.handle(req, backend) }
         case ("POST", "/v1/embed"):
-            return await ServedWork.run { CohereAdapter.handle(req, backend, v2: false) }
+            return await ServedWork.runEmbeddings(req.body.count) { CohereAdapter.handle(req, backend, v2: false) }
         case ("POST", "/v2/embed"):
-            return await ServedWork.run { CohereAdapter.handle(req, backend, v2: true) }
+            return await ServedWork.runEmbeddings(req.body.count) { CohereAdapter.handle(req, backend, v2: true) }
         case ("POST", "/v1/search"):
             if AppModel.servedIndexObsolete.isOn {
                 var r = HTTPResponse.json(["error": ["message": AppModel.servedRebuildingMessage, "type": "service_unavailable"]], status: 503)
@@ -92,9 +92,9 @@ struct Router: Sendable {
                 let action = String(route[route.index(after: colon)...])
                 switch action {
                 case "embedContent":
-                    return await ServedWork.run { GeminiAdapter.handle(req, model: modelPart, backend, batch: false) }
+                    return await ServedWork.runEmbeddings(req.body.count) { GeminiAdapter.handle(req, model: modelPart, backend, batch: false) }
                 case "batchEmbedContents":
-                    return await ServedWork.run { GeminiAdapter.handle(req, model: modelPart, backend, batch: true) }
+                    return await ServedWork.runEmbeddings(req.body.count) { GeminiAdapter.handle(req, model: modelPart, backend, batch: true) }
                 default:
                     break
                 }

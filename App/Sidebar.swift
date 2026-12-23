@@ -72,17 +72,35 @@ extension EnvironmentValues {
 private struct SidebarRow: ViewModifier {
     let tag: SidebarSelection
     @Environment(\.sidebarSelection) private var selection
-    @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let on = selection?.flag(tag).on ?? false
         content
             .environment(\.sidebarRowSelected, on)
             .tag(tag)
-            .listRowBackground(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(on ? Color.primary.opacity(scheme == .dark ? 0.10 : 0.045) : .clear)
-                    .padding(.horizontal, 10)
-            )
+            .listRowBackground(SidebarPill(on: on).padding(.horizontal, 10))
+    }
+}
+
+/// The selected row's fill. ON macOS 27 THE SYSTEM'S OWN SIDEBAR CHANGED: a darker neutral pill, a black
+/// semi-bold title, and every row's icon in the accent colour, all of it quieter in a window at the
+/// back. Its values, read off a plain `List` on 27.2: 222 on 240 and 84 on 50, 235 on 244 and 66 on
+/// 49 at the back. Still drawn here, because SwiftUI's pill turns into a solid accent bar the moment
+/// the list has the keyboard, on 27 as on Tahoe, and Finder's never does.
+private struct SidebarPill: View {
+    let on: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.controlActiveState) private var active
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8).fill(on ? Color.primary.opacity(strength) : .clear)
+    }
+    private var strength: Double {
+        guard #available(macOS 27.0, *) else { return scheme == .dark ? 0.10 : 0.045 }
+        return switch (scheme == .dark, active == .inactive) {
+        case (false, false): 0.075
+        case (false, true): 0.037
+        case (true, false): 0.166
+        case (true, true): 0.083
+        }
     }
 }
 
@@ -91,8 +109,32 @@ extension View {
     /// The selected row's icon and title: the accent colour, laid on the pill with a plus-darker
     /// blend in light mode. That is Finder's sidebar vibrancy, and what makes its blue (0,104,236)
     /// rather than the flat accent (0,122,255) - 122+239-255 and 255+239-255 over its 239 pill.
-    fileprivate func sidebarTint(_ on: Bool, else other: some ShapeStyle) -> some View {
-        modifier(SidebarTint(on: on, other: AnyShapeStyle(other)))
+    /// On macOS 27 a title stays black and is semi-bold instead (SidebarPill).
+    @ViewBuilder fileprivate func sidebarTint(_ on: Bool, else other: some ShapeStyle) -> some View {
+        if #available(macOS 27.0, *) { modifier(SidebarTitle27(on: on, other: AnyShapeStyle(other))) }
+        else { modifier(SidebarTint(on: on, other: AnyShapeStyle(other))) }
+    }
+    /// A row's icon: with the title before macOS 27, in the accent colour on every row there.
+    @ViewBuilder fileprivate func sidebarIcon(_ on: Bool, else other: some ShapeStyle) -> some View {
+        if #available(macOS 27.0, *) { modifier(SidebarIcon27()) }
+        else { modifier(SidebarTint(on: on, other: AnyShapeStyle(other))) }
+    }
+}
+
+private struct SidebarTitle27: ViewModifier {
+    let on: Bool
+    let other: AnyShapeStyle
+    @Environment(\.controlActiveState) private var active
+    func body(content: Content) -> some View {
+        content.fontWeight(on ? .semibold : nil)
+            .foregroundStyle(active == .inactive ? AnyShapeStyle(.secondary) : other)
+    }
+}
+
+private struct SidebarIcon27: ViewModifier {
+    @Environment(\.controlActiveState) private var active
+    func body(content: Content) -> some View {
+        content.foregroundStyle(active == .inactive ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
     }
 }
 
@@ -365,7 +407,7 @@ struct Sidebar: View {
         // and where they go moves with each release (on 27.2: the title centred, the buttons stacked
         // at full width; the hand-laid sheet had a centred title over trailing buttons).
         .alert("No access to Photos", isPresented: Binding(get: { model.showPhotoDenied }, set: { model.showPhotoDenied = $0 })) {
-            Button("Open System Settings") {
+            Button("Open Privacy Settings") {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos") {
                     NSWorkspace.shared.open(url)
                 }
@@ -631,15 +673,15 @@ private struct HistoryRowLabel: View {
                 // An agent's tool call, marked with the protocol's own mark rather than
                 // a globe: the globe says the query crossed a socket, which is true of
                 // every served row and therefore tells the reader nothing.
-                MCPMark().sidebarTint(on, else: Color.secondary).frame(width: 16, height: 16)
+                MCPMark().sidebarIcon(on, else: Color.secondary).frame(width: 16, height: 16)
             } else if item.isCLI {
                 // The `omni` command line: an agent or a person in a shell.
-                Image(systemName: "terminal").sidebarTint(on, else: Color.secondary).frame(width: 16)
+                Image(systemName: "terminal").sidebarIcon(on, else: Color.secondary).frame(width: 16)
             } else if item.isServed {
                 // The REST surface: a script or a curl, not an agent.
-                Image(systemName: "network").sidebarTint(on, else: Color.secondary).frame(width: 16)
+                Image(systemName: "network").sidebarIcon(on, else: Color.secondary).frame(width: 16)
             } else {
-                Image(systemName: "magnifyingglass").sidebarTint(on, else: Color.secondary).frame(width: 16)
+                Image(systemName: "magnifyingglass").sidebarIcon(on, else: Color.secondary).frame(width: 16)
             }
             // THE WORDS ALONE: no scope after them ("Clipboard", a folder, "type:image"). Han,
             // 2026-11-05: a label repeating the filter is noise; the glyph below says a row is
@@ -896,7 +938,7 @@ private struct PhotoSourceRow: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: source.isAll ? "photo.on.rectangle.angled" : "rectangle.stack")
-                .sidebarTint(selected, else: .secondary).frame(width: 16)
+                .sidebarIcon(selected, else: .secondary).frame(width: 16)
             Text(source.title).lineLimit(1).truncationMode(.middle)
                 .sidebarTint(selected, else: .primary)
             Spacer()
@@ -976,7 +1018,7 @@ private struct ClipboardRow: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "list.clipboard").sidebarTint(selected, else: .secondary).frame(width: 16)
+            Image(systemName: "list.clipboard").sidebarIcon(selected, else: .secondary).frame(width: 16)
             Text("Clipboard").sidebarTint(selected, else: .primary)
             Spacer()
             if model.clipboardEnabled, RootIndexState.isActive(model, key: key), !RootIndexState.isFinished(model, key: key),
@@ -1032,7 +1074,7 @@ private struct ScreenshotsRow: View {
     var body: some View {
         let _ = UIProbe.count("body.ScreenshotsRow")
         HStack(spacing: 7) {
-            Image(systemName: "camera.viewfinder").sidebarTint(selected, else: .secondary).frame(width: 16)
+            Image(systemName: "camera.viewfinder").sidebarIcon(selected, else: .secondary).frame(width: 16)
             Text("Screenshots").sidebarTint(selected, else: .primary)
             Spacer()
             let denied = model.screenshotsEnabled && model.screenshotsAccess == false
@@ -1085,7 +1127,7 @@ private struct RecentsRow: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "clock").sidebarTint(selected, else: .secondary).frame(width: 16)
+            Image(systemName: "clock").sidebarIcon(selected, else: .secondary).frame(width: 16)
             Text("Recents").sidebarTint(selected, else: .primary)
             Spacer()
         }
@@ -1101,7 +1143,7 @@ private struct CoveredFolderRow: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "folder").sidebarTint(selected, else: .tertiary).frame(width: 16)
+            Image(systemName: "folder").sidebarIcon(selected, else: .tertiary).frame(width: 16)
             Text(SpecialFolder.name(for: url)).lineLimit(1).truncationMode(.middle)
                 .sidebarTint(selected, else: .secondary)
             Spacer()
@@ -1135,7 +1177,7 @@ private struct FolderRow: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: SpecialFolder.symbol(for: url))
-                .sidebarTint(selected, else: .secondary).frame(width: 16)
+                .sidebarIcon(selected, else: .secondary).frame(width: 16)
             Text(SpecialFolder.name(for: url)).lineLimit(1).truncationMode(.middle)
                 .sidebarTint(selected, else: .primary)
             Spacer()
@@ -1371,7 +1413,7 @@ private struct LinkedMacRow: View {
         let online = link.isOnline(peer.id)
         HStack(spacing: 7) {
             Image(systemName: LinkedMacIcon.symbol(peer.model))
-                .sidebarTint(selected, else: .secondary).frame(width: 16)
+                .sidebarIcon(selected, else: .secondary).frame(width: 16)
             // Unreachable (offline, or not sharing): dimmed, the way Finder dims what it cannot reach.
             Text(peer.name).lineLimit(1).truncationMode(.middle)
                 .sidebarTint(selected, else: online && peer.theyAllowSearch ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
@@ -1424,7 +1466,7 @@ private struct LinkedFolderRow: View {
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: source.kind == "photos" ? "photo.on.rectangle.angled" : "folder")
-                .sidebarTint(selected, else: .secondary).frame(width: 16)
+                .sidebarIcon(selected, else: .secondary).frame(width: 16)
             Text(source.name).lineLimit(1).truncationMode(.middle)
                 .sidebarTint(selected, else: .primary)
             Spacer()

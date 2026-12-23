@@ -193,3 +193,10 @@ v5 and on v5.1, this build on v5 with 0.22.0 on v5.1, Nano with Small (both this
 0.21.0. Nothing between two 0.22.0s on different versions, or Nano and Small with an older Omni on one
 side: one Mac updated fixes the first, both the second. An answer 70 ms after the search on the same model,
 80-100 with the picture sent; an 81-megapixel photo 0.9 s the first time and 0.2 after.
+
+NOBODY'S SEARCH IS DROPPED FOR A LATER ONE (2026-12-22). The answering Mac ran one search per linked Mac at a time and
+refused one that was not the newest: right for typing, and wrong for an agent that asks three things at once
+(two came back "superseded"; `servedSearch` does not ask again). A Mac that types cancels what it no longer wants
+itself (`resetRemote`, the link's "c" frame), so the lane only keeps the order now. Two real apps, thirty
+rounds of three searches at once: 0.22.1 with 0.22.1 60 of 90 with the other Mac's results, now 90 of 90, and
+90 of 90 with 0.22.1 asking.

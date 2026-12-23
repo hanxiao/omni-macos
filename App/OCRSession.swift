@@ -2057,7 +2057,7 @@ final class OCRSession {
         case .image(let img):
             guard let tiff = img.tiffRepresentation,
                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
-            else { return reject("That image could not be read.") }
+            else { return reject("That image couldn\u{2019}t be read.") }
             openImage(data: png, ext: "png")
         case .text:
             break   // not requested: wantsText is false on every call above
@@ -2217,7 +2217,7 @@ final class OCRSession {
     }
 
     static func isSupported(_ url: URL) -> Bool {
-        ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "heic", "heif", "bmp", "gif", "webp"]
+        ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "heic", "heif", "bmp", "gif", "webp", "avif"]
             .contains(url.pathExtension.lowercased())
     }
 

@@ -245,6 +245,8 @@ final class LinkController {
     func isOnline(_ id: String) -> Bool { states[id] == .online }
     func peer(_ id: String) -> LinkPeer? { peers.first { $0.id == id } }
     func name(of id: String) -> String { peer(id)?.name ?? "Linked Mac" }
+    /// Its model identifier, for its icon (LinkedMacIcon).
+    func model(of id: String) -> String { peer(id)?.model ?? "" }
 
     /// Files on the Macs this one may search right now, as their sources last reported them.
     var searchableFiles: Int {

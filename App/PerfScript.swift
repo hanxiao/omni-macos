@@ -680,7 +680,7 @@ enum PerfScript {
         let t = Timer(timeInterval: 0.1, repeats: true) { _ in
             MainActor.assumeIsolated {
                 prompt.ticks += 1
-                guard let window = NSApp.modalWindow else {
+                guard let window = NSApp.modalWindow ?? NSApp.windows.lazy.compactMap(\.attachedSheet).first else {
                     if prompt.ticks > 300 { promptTimer?.invalidate(); omniPerfLog("promptanswer: no prompt") }
                     return
                 }

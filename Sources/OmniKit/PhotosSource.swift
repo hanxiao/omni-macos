@@ -449,7 +449,11 @@ public enum PhotoLibrary {
     /// Write an asset out to a temp file so anything that needs a real FILE - Quick Look, Share,
     /// dragging into another app - can have one. Cached under one directory per launch, so the
     /// second Quick Look of the same photo is free. Nil if the asset is gone or iCloud-only.
-    public static func exportedFile(_ ref: Ref, allowNetwork: Bool = true) -> URL? {
+    ///
+    /// `limit`: how long a caller that cannot wait for iCloud gives it. The download goes on, and the
+    /// next call finds the file. A linked Mac asking for such a photo gave up after 30 s and this
+    /// side did not: each try kept one of the four places served requests run in.
+    public static func exportedFile(_ ref: Ref, allowNetwork: Bool = true, limit: TimeInterval? = nil) -> URL? {
         let dir = exportDir
         let dest = dir.appendingPathComponent(esc(ref.localIdentifier) + "-" + ref.filename)
         if FileManager.default.fileExists(atPath: dest.path) { return dest }
@@ -460,14 +464,16 @@ public enum PhotoLibrary {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let opts = PHAssetResourceRequestOptions()
         opts.isNetworkAccessAllowed = allowNetwork
+        // Under a name of its own until it is whole: the name above is what says it is there.
+        let part = dir.appendingPathComponent("part-" + UUID().uuidString)
         let sem = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var ok = false
-        PHAssetResourceManager.default().writeData(for: res, toFile: dest, options: opts) { err in
-            ok = err == nil
+        PHAssetResourceManager.default().writeData(for: res, toFile: part, options: opts) { err in
+            if err == nil { try? FileManager.default.moveItem(at: part, to: dest) }
+            try? FileManager.default.removeItem(at: part)   // failed, or another export of it was first
             sem.signal()
         }
-        sem.wait()
-        guard ok else { try? FileManager.default.removeItem(at: dest); return nil }
+        guard sem.wait(timeout: limit.map { .now() + $0 } ?? .distantFuture) == .success,
+              FileManager.default.fileExists(atPath: dest.path) else { return nil }
         return dest
     }
 

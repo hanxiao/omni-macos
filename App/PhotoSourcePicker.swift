@@ -76,10 +76,6 @@ struct PhotoSourcePicker: View {
                 }
             }
             .listStyle(.inset)
-            // Redundant while the whole library covers them: dimmed rather than hidden, so the
-            // albums that ARE there stay visible. The footer says why.
-            .disabled(albumsInert)
-            .opacity(albumsInert ? 0.45 : 1)
         }
     }
 
@@ -92,7 +88,11 @@ struct PhotoSourcePicker: View {
             row(title: album.title, count: album.count,
                 symbol: album.isSmart ? "sparkles.rectangle.stack" : "rectangle.stack")
         }
-        .disabled(added)
+        // Redundant while the whole library covers them: dimmed rather than hidden, so the albums
+        // that ARE there stay visible. The footer says why. Row by row: on the List it took the
+        // library's own toggle with it, which starts on, so no album could ever be chosen.
+        .disabled(added || albumsInert)
+        .opacity(albumsInert ? 0.45 : 1)
     }
 
     private func row(title: String, count: Int, symbol: String) -> some View {

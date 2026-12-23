@@ -542,6 +542,13 @@ enum MCPAdapter {
             // columns hold, as several), each tile numbered as its row is; one alone comes as itself.
             let (wantsPictures, media) = ContactSheet.plan(reps, wanted: includeImages)
             let onSheet = !media.isEmpty
+            // DRAWN ON THE SERVED WORK QUEUE, LIKE THE SEARCH. This runs on the Swift concurrency pool,
+            // which is as wide as the Mac has cores: that many agents searching for pictures at once
+            // held every thread of it for as long as their sheets took, and nothing else was answered.
+            let (made, alone) = await ServedWork.run {
+                (onSheet ? sheets(of: media.map { (offset + $0 + 1, reps[$0], passages[$0]?.locator ?? reps[$0].locator) }, screen: screen) : [],
+                 reps.map { h in wantsPictures && !onSheet && ContactSheet.isPicture(h) ? thumbnailBase64(for: h) : nil })
+            }
             for (i, h) in reps.enumerated() {
                 let score = Int((max(0, min(1, h.score)) * 100).rounded())
                 let locator = passages[i]?.locator ?? h.locator
@@ -575,11 +582,10 @@ enum MCPAdapter {
                 content.append(["type": "text", "text": text])
                 // The one picture of an answer that has one. A file that cannot be decoded leaves
                 // its row as it is: the text carries the path.
-                if wantsPictures, !onSheet, ContactSheet.isPicture(h), let b64 = thumbnailBase64(for: h) {
+                if let b64 = alone[i] {
                     content.append(["type": "image", "data": b64, "mimeType": "image/jpeg", pictureMark: screen[h.path]?.link ?? h.path])
                 }
             }
-            let made = onSheet ? sheets(of: media.map { (offset + $0 + 1, reps[$0], passages[$0]?.locator ?? reps[$0].locator) }, screen: screen) : []
             if !made.isEmpty {
                 // read_file shows an image; a scanned PDF it refuses, and names ocr.
                 let scans = media.contains { reps[$0].fileKind == FileKind.scan.rawValue }
@@ -672,8 +678,11 @@ enum MCPAdapter {
             }
         }
 
+        let rows = !cli ? ReadOnlyRequest(id: 0, args: [:]) : await ServedWork.run {   // it asks the store
+            ReadOnlyRequest(id: 0, args: ["results": SearchAdapter.rows(groups, backend: backend, passages: passages, scored: !listing, screen: screen, weaker: weaker)])
+        }
         return answer(id: id, content, cli: cli) {
-            var body: [String: Any] = ["results": SearchAdapter.rows(groups, backend: backend, passages: passages, scored: !listing, screen: screen, weaker: weaker),
+            var body: [String: Any] = ["results": rows.args["results"] ?? [],
                                        "grouped": group && !listing, "offset": offset, "ranked": pool.count,
                                        "more": Self.more(offset: offset, shown: groups.count, ranked: pool.count, deeper: deeper, maxOffset: maxOffset)]
             if !listing { body["query"] = query }
@@ -968,7 +977,7 @@ enum MCPAdapter {
         }
         let sourceEdge = raw == nil ? edge : size.map { max($0.width, $0.height) } ?? pictureEdgeLimit
         guard var image = image ?? Self.image(path: path, maxEdge: sourceEdge) else {
-            return toolError(id: id, "read_file failed: the image could not be opened (\(shown)).")
+            return toolError(id: id, "read_file failed: \(FileExtractor.isDataless(path) ? FileExtractor.inICloudOnly : "the image could not be opened") (\(shown)).")
         }
         var cut: CGRect?
         if let raw {
@@ -1015,6 +1024,9 @@ enum MCPAdapter {
     /// A PDF's page, or the part of it asked for, as a picture: what its text does not give (a
     /// chart, a form, a scan), seen by the model that asked. No model of Omni's runs.
     private static func readPage(id: Any, path: String, page n: Int, maxEdge: Int?, region raw: [Double], cli: Bool) -> HTTPResponse {
+        guard !FileExtractor.isDataless(path) else {
+            return toolError(id: id, "read_file failed: \(FileExtractor.inICloudOnly) (\(path)).")
+        }
         guard let doc = PDFDocument(url: URL(fileURLWithPath: path)), !doc.isLocked, doc.pageCount > 0 else {
             return toolError(id: id, "read_file failed: the PDF could not be opened (\(path)).")
         }
@@ -1199,12 +1211,16 @@ enum MCPAdapter {
             return "NOT indexed under this path: it is a symbolic link, or is reached through one, and Omni indexes a folder's own files"
                 + (there ? " (the file is \(real): ask about that path)" : "")
         }
+        // Ahead of "queued" and "indexing now": what a rule leaves out never comes, however long the wait.
+        if snap.ignore.isIgnoredIncludingAncestors(RootScope.covers(source.key, real) ? real : path, isDir: false, root: source.key) {
+            return "NOT indexed: an ignore rule leaves it out (the user's .omniignore, in Omni's Settings > Content)"
+        }
         // Queued by a file event: the file itself, or a folder it arrived in.
         var queued = false
         for p in Set([path, real]) where !queued {
             var at = p
             while !queued, at.count > source.key.count {
-                queued = snap.waiting.contains(at)
+                queued = snap.waiting.contains { $0.contains(at) }
                 at = (at as NSString).deletingLastPathComponent
             }
         }
@@ -1242,7 +1258,7 @@ enum MCPAdapter {
         if let m = attrs?[.modificationDate] as? Date, m.timeIntervalSinceNow > -10 {
             return "NOT indexed yet: changed in the last few seconds"
         }
-        return "NOT indexed: skipped by an ignore rule or a kind turned off in Settings, or Omni could not read its contents"
+        return "NOT indexed: its kind is turned off in Settings, or Omni could not read its contents"
     }
 
     // MARK: - The tag_image tool
@@ -1653,6 +1669,9 @@ enum MCPAdapter {
             let side = history.size(of: shot).map { min(maxEdge, max($0.width, $0.height)) } ?? maxEdge
             if let got = history.picture(of: shot, maxDimension: side, fit: tile ? .display : .exact) { return got.image }
         }
+        // Nor a file whose content is only in iCloud: opening it downloads it, and a sheet asked for
+        // fifty at once.
+        guard !FileExtractor.isDataless(path) else { return nil }
         let url = URL(fileURLWithPath: path)
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let opts: [CFString: Any] = [
@@ -1672,7 +1691,8 @@ enum MCPAdapter {
 
     /// A PDF's page as a picture, its longest edge `maxEdge`.
     private static func pdfPage(path: String, pageIndex: Int, maxEdge: Int) -> CGImage? {
-        guard let doc = CGPDFDocument(URL(fileURLWithPath: path) as CFURL), doc.numberOfPages > 0,
+        guard !FileExtractor.isDataless(path),   // as `image` does
+              let doc = CGPDFDocument(URL(fileURLWithPath: path) as CFURL), doc.numberOfPages > 0,
               let page = doc.page(at: max(1, min(pageIndex + 1, doc.numberOfPages))) else { return nil }  // CGPDF pages are 1-based
         let box = page.getBoxRect(.mediaBox)
         guard box.width > 0, box.height > 0 else { return nil }

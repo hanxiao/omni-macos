@@ -4409,36 +4409,48 @@ public final class VectorStore: @unchecked Sendable {
     /// folder-shaped removal, including the ones that will turn out to have nothing to remove.
     public func hasRowsUnder(_ folder: String) -> Bool { !foldersWithRows([folder]).isEmpty }
 
+    /// A LOOKUP OVER MANY KEYS HOLDS THE QUEUE BY THE CLOCK, NOT BY A COUNT. A search visits this
+    /// queue ten times or more, and waits out one hold each time. Counted in keys, a hold was as long
+    /// as the Mac was slow: 4,096 paths took 57 ms (median) at the priority a background app runs at, and
+    /// a served search a second. `body` answers one key; `begin` prepares the statements of a hold.
+    static let lookupHold: UInt64 = 4_000_000   // ns
+    private func lookupInHolds<Key>(_ keys: [Key], begin: () -> ((Key) -> Void)?, end: () -> Void) {
+        var i = 0
+        while i < keys.count {
+            queue.sync {
+                defer { end() }
+                guard dbOpen(), let body = begin() else { i = keys.count; return }
+                let until = DispatchTime.now().uptimeNanoseconds + Self.lookupHold
+                repeat { body(keys[i]); i += 1 }
+                    while i < keys.count && (i & 15 != 0 || DispatchTime.now().uptimeNanoseconds < until)
+            }
+        }
+    }
+
     /// The folders among `folders` with rows beneath them, in their order. One statement for the
     /// lot, and the queue taken a slice at a time: a watcher batch can name millions of gone paths
     /// (index.md, "The watcher batch that never finished"), and one hold over all of them would
     /// freeze every search for its length.
     public func foldersWithRows(_ folders: [String]) -> [String] {
         var out: [String] = []
-        var i = 0
-        while i < folders.count {
-            let slice = folders[i ..< Swift.min(i + 512, folders.count)]
-            i += slice.count
-            queue.sync {
-                guard dbOpen() else { return }
-                // A directory first: most gone paths were files, and a path with no directory at or
-                // under it has no rows there. One index probe, where the rows query builds its
-                // subqueries' lists for every path.
-                var dir: OpaquePointer?, rows: OpaquePointer?
-                defer { sqlite3_finalize(dir); sqlite3_finalize(rows) }
-                guard sqlite3_prepare_v2(db, "SELECT 1 FROM (\(StoreSchema.dirIDsUnderFolder)) LIMIT 1;", -1, &dir, nil) == SQLITE_OK,
-                      sqlite3_prepare_v2(db, "SELECT 1 FROM \(rowTableLocked) WHERE file_id IN (\(StoreSchema.fileIDsUnderFolder)) LIMIT 1;", -1, &rows, nil) == SQLITE_OK
-                else { return }
-                for folder in slice where !folder.isEmpty && folder != "/" {
-                    sqlite3_reset(dir)
-                    sqlite3_bind_text(dir, 1, folder, -1, SQLITE_TRANSIENT)
-                    guard sqlite3_step(dir) == SQLITE_ROW else { continue }
-                    sqlite3_reset(rows)
-                    sqlite3_bind_text(rows, 1, folder, -1, SQLITE_TRANSIENT)
-                    if sqlite3_step(rows) == SQLITE_ROW { out.append(folder) }
-                }
+        // A directory first: most gone paths were files, and a path with no directory at or under it
+        // has no rows there. One index probe, where the rows query builds its subqueries' lists for
+        // every path.
+        var dir: OpaquePointer?, rows: OpaquePointer?
+        lookupInHolds(folders, begin: {
+            guard sqlite3_prepare_v2(db, "SELECT 1 FROM (\(StoreSchema.dirIDsUnderFolder)) LIMIT 1;", -1, &dir, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "SELECT 1 FROM \(rowTableLocked) WHERE file_id IN (\(StoreSchema.fileIDsUnderFolder)) LIMIT 1;", -1, &rows, nil) == SQLITE_OK
+            else { return nil }
+            return { [self] folder in
+                guard !folder.isEmpty, folder != "/" else { return }
+                sqlite3_reset(dir)
+                sqlite3_bind_text(dir, 1, folder, -1, SQLITE_TRANSIENT)
+                guard sqlite3_step(dir) == SQLITE_ROW else { return }
+                sqlite3_reset(rows)
+                sqlite3_bind_text(rows, 1, folder, -1, SQLITE_TRANSIENT)
+                if sqlite3_step(rows) == SQLITE_ROW { out.append(folder) }
             }
-        }
+        }, end: { sqlite3_finalize(dir); sqlite3_finalize(rows); dir = nil; rows = nil })
         return out
     }
 
@@ -4812,35 +4824,29 @@ public final class VectorStore: @unchecked Sendable {
     /// Prior stored state for ONLY the given paths - the FSEvents reconcile touches a handful of files,
     /// so this avoids the full `GROUP BY path` scan over the whole index that `indexedFiles()` does.
     /// The live-rows check short-circuits brand-new files (no SQL); the rest are O(log N) via `idx_path`.
-    /// The queue is taken a slice at a time, as foldersWithRows does: a watcher batch can name
-    /// millions of paths (2.5M gone ones on one Mac), and one hold for all of them grows with it.
+    /// The queue is taken a few milliseconds at a time (`lookupInHolds`): a watcher batch can name
+    /// millions of paths (2.5M gone ones on one Mac).
     public func storedFiles(paths: Set<String>) -> [String: StoredFile] {
         guard !paths.isEmpty else { return [:] }
         var out: [String: StoredFile] = [:]
-        var rest = paths[...]
-        while !rest.isEmpty {
-            let slice = rest.prefix(4_096)
-            rest = rest.dropFirst(slice.count)
-            queue.sync {
-                guard dbOpen() else { return }
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, """
-                    SELECT f.modified, f.size, f.kind
-                      FROM files f JOIN dirs d ON d.id = f.dir_id
-                     WHERE d.path = ? AND f.name = ?;
-                    """, -1, &stmt, nil) == SQLITE_OK else { return }
-                defer { sqlite3_finalize(stmt) }
-                for p in slice where pathIsPresentLocked(p) {   // not present -> definitely not stored, skip the query
-                    sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
-                    bindPath(stmt, 1, p)
-                    if sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) != SQLITE_NULL {
-                        out[p] = StoredFile(modified: sqlite3_column_double(stmt, 0),
-                                            size: Int(sqlite3_column_int64(stmt, 1)),
-                                            kind: kindNameLocked(Int(sqlite3_column_int(stmt, 2))))
-                    }
+        var stmt: OpaquePointer?
+        lookupInHolds(Array(paths), begin: {
+            guard sqlite3_prepare_v2(self.db, """
+                SELECT f.modified, f.size, f.kind
+                  FROM files f JOIN dirs d ON d.id = f.dir_id
+                 WHERE d.path = ? AND f.name = ?;
+                """, -1, &stmt, nil) == SQLITE_OK else { return nil }
+            return { [self] p in
+                guard pathIsPresentLocked(p) else { return }   // not present -> definitely not stored, skip the query
+                sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
+                bindPath(stmt, 1, p)
+                if sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) != SQLITE_NULL {
+                    out[p] = StoredFile(modified: sqlite3_column_double(stmt, 0),
+                                        size: Int(sqlite3_column_int64(stmt, 1)),
+                                        kind: kindNameLocked(Int(sqlite3_column_int(stmt, 2))))
                 }
             }
-        }
+        }, end: { sqlite3_finalize(stmt); stmt = nil })
         return out
     }
 
@@ -4849,24 +4855,18 @@ public final class VectorStore: @unchecked Sendable {
     /// would read again (Indexer.Rereads.since), and fileStatus also counts the file's chunks.
     public func lastWritten(paths: [String]) -> [String: Double] {
         var out: [String: Double] = [:]
-        var i = 0
-        while i < paths.count {
-            let slice = paths[i ..< Swift.min(i + 512, paths.count)]
-            i += slice.count
-            queue.sync {
-                guard dbOpen() else { return }
-                var stmt: OpaquePointer?
-                defer { sqlite3_finalize(stmt) }
-                guard sqlite3_prepare_v2(db, """
-                    SELECT f.indexed_at FROM files f JOIN dirs d ON d.id = f.dir_id WHERE d.path = ? AND f.name = ?;
-                    """, -1, &stmt, nil) == SQLITE_OK else { return }
-                for p in slice where pathIsPresentLocked(p) {
-                    sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
-                    bindPath(stmt, 1, p)
-                    if sqlite3_step(stmt) == SQLITE_ROW { out[p] = sqlite3_column_double(stmt, 0) }
-                }
+        var stmt: OpaquePointer?
+        lookupInHolds(paths, begin: {
+            guard sqlite3_prepare_v2(self.db, """
+                SELECT f.indexed_at FROM files f JOIN dirs d ON d.id = f.dir_id WHERE d.path = ? AND f.name = ?;
+                """, -1, &stmt, nil) == SQLITE_OK else { return nil }
+            return { [self] p in
+                guard pathIsPresentLocked(p) else { return }
+                sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
+                bindPath(stmt, 1, p)
+                if sqlite3_step(stmt) == SQLITE_ROW { out[p] = sqlite3_column_double(stmt, 0) }
             }
-        }
+        }, end: { sqlite3_finalize(stmt); stmt = nil })
         return out
     }
 

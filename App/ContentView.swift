@@ -507,7 +507,7 @@ struct ContentView: View {
                 let neg = tok.hasPrefix("-") ? "-" : ""
                 let low = (neg.isEmpty ? tok : String(tok.dropFirst())).lowercased()
                 if !low.isEmpty {
-                    for k in ["type:", "tag:", "ext:", "in:", "filename:", "date:", "after:", "score:", "sort:"] where k.hasPrefix(low) {
+                    for k in ["type:", "tag:", "ext:", "in:", "filename:", "date:", "after:", "before:", "score:", "sort:"] where k.hasPrefix(low) {
                         out.append(Suggestion(label: neg + k, completion: "\(prefix)\(neg)\(k)", icon: "line.3.horizontal.decrease.circle"))
                     }
                 }
@@ -535,11 +535,20 @@ struct ContentView: View {
         return Array(out.filter { seen.insert($0.completion).inserted }.prefix(10))
     }
 
+    /// This month and the two before it, as `after:` takes them: "2026-12".
+    private static var lastMonths: [String] {
+        let calendar = Calendar(identifier: .gregorian)
+        return (0 ..< 3).compactMap { calendar.date(byAdding: .month, value: -$0, to: Date()) }.map {
+            let c = calendar.dateComponents([.year, .month], from: $0)
+            return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
+        }
+    }
+
     private func valueSuggestions(_ key: String) -> [String] {
         switch key {
         case "type": return ["image", "video", "audio", "text", "scanned"]
         case "date": return ["any", "week", "month", "year"]
-        case "after": return ["week", "month", "year", "7d", "30d", "1y"]
+        case "after", "before": return ["7d", "30d", "1y"] + Self.lastMonths
         case "score": return ["25%", "50%", "70%"]
         case "sort": return ["relevance", "name", "date"]
         case "ext": return model.indexedExts
@@ -985,7 +994,7 @@ struct IndexWaitingView: View {
     var body: some View {
         VStack(spacing: 12) {
             ProgressView().controlSize(.large)
-            Text("Waiting for the index").font(.title2)
+            Text("Waiting for the index").font(.title)
             Text(message).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 460)
         }
@@ -1000,10 +1009,10 @@ struct IndexNewerView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: "arrow.down.circle").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
-            Text("This index needs a newer Omni").font(.title2)
+            Text("This index needs a newer Omni").font(.title)
             Text("It was written by a newer version. Update Omni to open it.").foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 460)
-            Button("Check for Updates") { Updater.check(userInitiated: true) }
+            Button("Check for Updates\u{2026}") { Updater.check(userInitiated: true) }
                 .buttonStyle(.borderedProminent).controlSize(.large)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

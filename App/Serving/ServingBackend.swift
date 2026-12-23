@@ -23,16 +23,33 @@ enum ServedSurface: String, Sendable { case rest, mcp, cli, intent }
 /// serialise the expensive parts anyway, and four keeps the CPU-only parts (grouping, encoding the
 /// answer, reading files) overlapped without letting a burst of agents occupy every core.
 enum ServedWork {
-    static let queue: OperationQueue = {
+    static let queue = make("omni.served-work", 4)
+    /// EMBEDDINGS ASKED FOR IN BULK HAVE A QUEUE OF THEIR OWN. A call can bring 2,048 texts, and an
+    /// ingest script with four in flight held every place on the other: a search, a `read_file` or a
+    /// linked Mac waited there for as long as those took, before its turn on the GPU, where it does
+    /// go first, came into it. Two, so one call is prepared while the other has the GPU.
+    static let bulk = make("omni.served-bulk", 2)
+
+    private static func make(_ name: String, _ width: Int) -> OperationQueue {
         let q = OperationQueue()
-        q.name = "omni.served-work"
-        q.maxConcurrentOperationCount = 4
+        q.name = name
+        q.maxConcurrentOperationCount = width
         q.qualityOfService = .userInitiated
         return q
-    }()
+    }
 
     static func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { c in queue.addOperation { c.resume(returning: work()) } }
+    }
+
+    /// `bytes`: the request's body. A question or a few texts go with the searches, or one line to embed
+    /// would wait for two calls of 2,048. `ServedClient.current` is the caller there too, whom long
+    /// work asks after (embedBatch).
+    static func runEmbeddings<T: Sendable>(_ bytes: Int, _ work: @escaping @Sendable () -> T) async -> T {
+        let client = ServedClient.current
+        return await withCheckedContinuation { c in
+            (bytes > 32_768 ? bulk : queue).addOperation { c.resume(returning: ServedClient.$current.withValue(client) { work() }) }
+        }
     }
 
     static func run<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
@@ -137,22 +154,28 @@ struct EngineServingBackend: ServingBackend, @unchecked Sendable {
     /// have to be added again for each new provider, and forgotten once.
     var onSearch: (@Sendable (String, ServedSurface) -> Void)? = nil
 
-    /// Large client batches are split into groups of this size, one forward pass each. Not the
-    /// indexer's forward-pass width (textBatchSize, 8 by default): a served group is 48.
+    /// Queries embedded for a client go in groups of this size, one forward pass each, ahead of
+    /// indexing. Passages go the indexer's way (OmniEngine.embedBulk): by length and 8 wide they are
+    /// a third faster than 48 as they came, and a search beside them waits 20 ms and not 363
+    /// (v5.1 Small, `omni-verify servedembed`).
     private let groupCap = 48
 
     var dim: Int { engine.dim }
 
     func embedBatch(_ texts: [String], query: Bool) -> [[Float]] {
         guard !texts.isEmpty else { return [] }
-        let type: OmniInputType = query ? .query : .passage
+        // For a caller that left, the rest stays empty: nobody reads the answer. Only a long call is
+        // watched, because a watched one gives up its kept-alive connection (HTTPServer).
+        let client = texts.count > 96 ? ServedClient.current : nil
+        client?.watch()
+        guard query else { return engine.embedBulk(texts, isCancelled: { client?.hasLeft == true }) }
         var out: [[Float]] = []
         out.reserveCapacity(texts.count)
         var i = 0
         while i < texts.count {
             let end = min(i + groupCap, texts.count)
-            let group = Array(texts[i..<end])
-            out.append(contentsOf: engine.embedTextBatch(group, as: type))
+            if client?.hasLeft == true { out += Array(repeating: [], count: texts.count - i); break }
+            out.append(contentsOf: engine.embedTextBatch(Array(texts[i..<end]), as: .query))
             i = end
         }
         return out

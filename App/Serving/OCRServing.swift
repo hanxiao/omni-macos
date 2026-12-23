@@ -86,6 +86,7 @@ enum OCRServing {
         // a drag would carry (ShotActions.file), named in the answer by its link.
         let shot = ScreenShots.isShotPath(path)
         let label = shot ? ScreenShots.served(path) : path
+        guard shot || !FileExtractor.isDataless(path) else { return .failure(.badInput("cannot read '\(label)': \(FileExtractor.inICloudOnly)")) }
         guard let url = shot ? ShotActions.file(path) : URL(fileURLWithPath: path),
               let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             return .failure(.badInput("cannot read '\(label)'"))

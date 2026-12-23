@@ -1055,6 +1055,13 @@ enum ModalPrompt {
         CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
+    /// On the window the question is about, as macOS asks it; alone only when there is none, or it
+    /// has a sheet up already.
+    static func sheet(_ alert: NSAlert, then done: @escaping @MainActor (NSApplication.ModalResponse) -> Void) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow, window.attachedSheet == nil, !window.isSheet else { return run(alert, then: done) }
+        alert.beginSheetModal(for: window) { r in MainActor.assumeIsolated { done(r) } }
+    }
+
     static func response(_ alert: NSAlert) async -> NSApplication.ModalResponse {
         await withCheckedContinuation { answered in run(alert) { answered.resume(returning: $0) } }
     }
@@ -1066,10 +1073,10 @@ enum ScreenshotsClear {
     static func confirm(_ model: AppModel) {
         let alert = NSAlert()
         alert.messageText = "Clear all screenshots?"
-        alert.addButton(withTitle: "Clear")
+        alert.addButton(withTitle: "Clear Screenshots")
         alert.addButton(withTitle: "Cancel")
         alert.buttons.first?.hasDestructiveAction = true
-        if alert.runModal() == .alertFirstButtonReturn { model.clearScreenshots() }
+        ModalPrompt.sheet(alert) { if $0 == .alertFirstButtonReturn { model.clearScreenshots() } }
     }
 }
 
@@ -1100,7 +1107,7 @@ enum ScreenshotsDelete {
             alert.buttons.first?.hasDestructiveAction = true
             // A session's or a day's span is worked out off the main thread and comes back in a job
             // of the main queue: the prompt is not run inside it (ModalPrompt).
-            ModalPrompt.run(alert) { answer in
+            ModalPrompt.sheet(alert) { answer in
                 if answer == .alertFirstButtonReturn { model.deleteScreenshots(from: d.from, to: d.to, display: d.display) }
             }
         }

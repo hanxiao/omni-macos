@@ -63,11 +63,14 @@ public enum OCRBatchPlan {
     /// that memory were free. Invisible on a machine that caps at 32 anyway; on a 16 GB laptop it
     /// is the difference between a width that fits and one that does not.
     nonisolated(unsafe) public static var coresidentBytes = 0
+    /// The decision model's weights while it is loaded: 14.6 GB for two minutes past its last answer,
+    /// which on a 32 GB Mac is the room a batch would take.
+    nonisolated(unsafe) public static var decisionBytes = 0
 
     public static func recommendedWidth(modelBytes: Int, pageCount: Int,
                                         reserveBytes: Int? = nil,
                                         availableBytes: Int? = nil) -> Int {
-        let reserveBytes = reserveBytes ?? (2_000_000_000 + visualCacheBytes + coresidentBytes)
+        let reserveBytes = reserveBytes ?? (2_000_000_000 + visualCacheBytes + coresidentBytes + decisionBytes)
         guard pageCount >= worthwhile else { return 1 }
         let ceiling = availableBytes
             ?? min(omniMetalWorkingSetBytes() ?? Int(ProcessInfo.processInfo.physicalMemory),

@@ -88,10 +88,11 @@ public enum FileExtractor {
     public static let textExtensions: Set<String> = [
         "txt", "text", "md", "markdown", "rst", "org", "tex",
         "csv", "tsv", "json", "jsonl", "ndjson", "yaml", "yml", "toml", "ini", "cfg", "conf",
-        "xml", "html", "htm", "css", "log",
-        "swift", "py", "js", "mjs", "ts", "tsx", "jsx", "c", "h", "cpp", "cc", "hpp",
-        "m", "mm", "java", "kt", "go", "rs", "rb", "php", "pl", "lua", "r", "scala",
-        "sh", "bash", "zsh", "fish", "sql", "graphql", "proto", "make", "cmake", "gradle",
+        "jsonc", "adoc", "xml", "html", "htm", "css", "scss", "sass", "less", "log",
+        "swift", "py", "js", "mjs", "ts", "tsx", "jsx", "vue", "svelte", "c", "h", "cpp", "cc", "cxx", "hpp", "hh", "hxx",
+        "m", "mm", "metal", "cs", "java", "kt", "kts", "groovy", "go", "rs", "zig", "rb", "php", "pl", "lua", "r", "jl", "scala",
+        "dart", "ex", "exs", "erl", "hs", "clj",
+        "sh", "bash", "zsh", "fish", "ps1", "sql", "graphql", "proto", "make", "cmake", "gradle", "tf", "hcl",
         "dockerfile", "gitignore", "env",
     ]
     public static let pdfExtensions: Set<String> = ["pdf"]
@@ -105,7 +106,7 @@ public enum FileExtractor {
     /// sheet's picture is a picture of its cells, which outranked the cells' own piece and lost the
     /// row it was found at (docs/notes/index.md, "Decks and workbooks").
     public static let slideExtensions: Set<String> = ["pptx"]
-    public static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "heic", "heif", "webp"]
+    public static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "bmp", "tiff", "tif", "heic", "heif", "webp", "avif"]
     public static let videoExtensions: Set<String> = ["mp4", "mov", "m4v", "avi", "mkv", "webm", "mpg", "mpeg", "wmv", "flv", "3gp"]
     public static let audioExtensions: Set<String> = ["mp3", "wav", "m4a", "aac", "flac", "ogg", "oga", "aiff", "aif", "caf", "wma"]
 
@@ -123,6 +124,9 @@ public enum FileExtractor {
         guard lstat(path, &st) == 0 else { return false }
         return st.st_flags & UInt32(SF_DATALESS) != 0
     }
+
+    /// What a caller is told of such a file instead of its content, which only a download would give.
+    public static let inICloudOnly = "the file's content is in iCloud, not on this Mac; open it once in Finder to download it"
 
     /// File category from extension, or nil if unknown.
     public static func kind(for url: URL) -> FileKind? { kind(forExtension: url.pathExtension) }

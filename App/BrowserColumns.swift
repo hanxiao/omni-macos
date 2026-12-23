@@ -200,6 +200,36 @@ enum BrowserMetrics {
     /// radius. Circular 6 gave 3,1,1,0 and 8 lands on Finder's. Every list in this app uses this,
     /// including the search results, whose rows are taller but should not round differently.
     static let selectionRadius: CGFloat = 8
+    /// The selection's fill, one for every list: the system's accent fill while the window has the
+    /// keyboard and its grey when it does not, which is how a list says where a key press will land. The
+    /// browsers kept the accent (and white text) in a window at the back; the results never did.
+    static func selectionFill(_ selected: Bool, key: Bool) -> Color {
+        !selected ? .clear : Color(nsColor: key ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor)
+    }
+}
+
+/// A gallery cell's selection, Finder's: TWO PARTS, NOT ONE TINT OVER THE CELL. A neutral rounded tile
+/// behind the picture and a pill behind the name, accent with white text while the window has the
+/// keyboard and grey when it does not. For the folder, Recents and Photos galleries.
+extension View {
+    func galleryTile(_ selected: Bool) -> some View {
+        padding(5).background(selected ? Color(nsColor: .unemphasizedSelectedContentBackgroundColor) : .clear,
+                              in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+    func galleryName(_ selected: Bool) -> some View { modifier(GalleryName(selected: selected)) }
+}
+
+private struct GalleryName: ViewModifier {
+    let selected: Bool
+    @Environment(\.controlActiveState) private var active
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(selected && active == .key ? AnyShapeStyle(Color(nsColor: .alternateSelectedControlTextColor)) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(BrowserMetrics.selectionFill(selected, key: active == .key),
+                        in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
 }
 
 /// One column's slot, identical in the header strip and in a row. `BrowserColumn.width` is the
@@ -312,6 +342,11 @@ struct BrowserHeader<Menu: View>: View {
             }
             .contentShape(.rect)
             .onTapGesture { click(target) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(active ? (ascending ? "Sorted ascending" : "Sorted descending") : "")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { click(target) }
     }
 }
 

@@ -453,7 +453,7 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
             continuation?.resume(returning: savedURL)
         } else {
             let code = (task.response as? HTTPURLResponse)?.statusCode
-            continuation?.resume(throwing: Updater.UpdateError(code.map { "Download failed (HTTP \($0))." } ?? "The download could not be saved."))
+            continuation?.resume(throwing: Updater.UpdateError(code.map { "Download failed (HTTP \($0))." } ?? "The download couldn\u{2019}t be saved."))
         }
         continuation = nil
     }

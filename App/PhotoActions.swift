@@ -62,10 +62,11 @@ enum PhotoActions {
     }
 
     /// A real file for a result, exporting a Photos asset if it has to. NEVER call this on the main
-    /// thread for an asset: the export writes the full-size original, and may pull it from iCloud.
-    nonisolated static func materialize(_ path: String) -> URL? {
+    /// thread for an asset: the export writes the full-size original, and may pull it from iCloud
+    /// (`limit`: PhotoLibrary.exportedFile).
+    nonisolated static func materialize(_ path: String, limit: TimeInterval? = nil) -> URL? {
         if RemotePath.isRemote(path) { return RemoteFiles.shared.fetchBlocking(path) }
-        if let ref = PhotoLibrary.Ref(path) { return PhotoLibrary.exportedFile(ref) }
+        if let ref = PhotoLibrary.Ref(path) { return PhotoLibrary.exportedFile(ref, limit: limit) }
         if ResultPath.isShot(path) { return ShotActions.file(path) }
         let url = URL(fileURLWithPath: path)
         return FileManager.default.fileExists(atPath: path) ? url : nil

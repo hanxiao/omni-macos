@@ -984,7 +984,7 @@ public enum TextSlice {
         guard kind == .text else { return .media(kind.rawValue) }
         guard FileManager.default.fileExists(atPath: path) else { return .unreadable("the file is no longer there") }
         guard !FileExtractor.isDataless(path) else {
-            return .unreadable("the file's content is in iCloud, not on this Mac; open it once in Finder to download it")
+            return .unreadable(FileExtractor.inICloudOnly)
         }
         return nil
     }

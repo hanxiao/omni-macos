@@ -4172,7 +4172,7 @@ public final class Indexer: @unchecked Sendable {
 
     /// NSString's lastPathComponent for a String, with no NSString: per watcher path, on a thread
     /// with no autorelease pool, each call left an object behind until the batch returned.
-    static func lastComponent(_ p: String) -> String {
+    public static func lastComponent(_ p: String) -> String {
         var u = Substring(p).utf8
         while u.count > 1, u.last == 0x2F { u = u.dropLast() }
         guard u.count > 1 || u.first != 0x2F else { return u.isEmpty ? "" : "/" }
@@ -4205,12 +4205,15 @@ public final class Indexer: @unchecked Sendable {
     @inline(__always) static func saysGone(_ error: Int32) -> Bool { error == ENOENT || error == ENOTDIR }
 
     @discardableResult
-    public func removeVanished(_ paths: [String], roots: [String], arriving: Set<String> = []) -> Int {
-        let names = arrivalLock.withLock { arrivalNames }.union(arriving)
+    public func removeVanished(_ paths: [String], roots: [String], arriving: [Set<String>] = []) -> Int {
+        // Asked one after the other, never joined: a batch's names are as many as its files, and
+        // their union was built for every callback of the watcher.
+        let names = [arrivalLock.withLock { arrivalNames }] + arriving
         let gone = Set(paths.filter {
             if ScreenShots.isShotPath($0) { return ScreenShots.isGone($0) }
             // May be back already; and only "no such file" is gone (`saysGone`).
-            return !names.contains(Self.lastComponent($0)) && Darwin.access($0, F_OK) != 0 && Self.saysGone(errno)
+            let name = Self.lastComponent($0)
+            return !names.contains { $0.contains(name) } && Darwin.access($0, F_OK) != 0 && Self.saysGone(errno)
         })
         guard !gone.isEmpty else { return 0 }
         let (files, folders) = classifyVanished(gone, known: { self.store.storedFiles(paths: $0) }, roots: roots)
@@ -4226,20 +4229,28 @@ public final class Indexer: @unchecked Sendable {
         updateOutcome(paths: paths, settings: settings, force: force, roots: roots).changed
     }
 
-    /// What one watcher batch did. `settledGone`: the paths it found gone and left nothing to do
-    /// for, whether it finished or was cancelled - no rows of their own and none beneath them,
-    /// beneath a gone folder (which takes them), or under a root that is not there. A cancelled
-    /// batch is queued again without them (AppModel.drainPendingFSChanges): queued again, every
-    /// one of them was classified again by every retry, and the 2.5M a browser cache left behind
-    /// kept each retry from reaching a single file (index.md, "The watcher batch that never
-    /// finished"). A gone path whose rows a cancel kept - the other half of a rename may still
-    /// need them - is not settled.
+    /// What one watcher batch did. A CANCELLED BATCH IS QUEUED AGAIN, AND MUST COME BACK SMALLER.
+    /// Queued again whole, a batch that takes longer to look through than changes may wait
+    /// (AppModel.fsWaitLimit) never reaches its first file: 2.5M paths a browser cache left did
+    /// that for nine days, and the 125,620 present ones an `npm install` left for as long as
+    /// anybody looked, at a core and a half, no changed file indexed, every search waiting for the
+    /// store (index.md, "The watcher batch that never finished", "... and then the present paths").
+    /// So the caller queues again its paths less `settled`, plus `owed`.
     public struct UpdateOutcome: Sendable {
         public var changed: Bool
-        public var settledGone: Set<String>
+        /// Paths there is nothing left to do for, whether the batch finished or was cancelled:
+        /// - gone, with no rows of their own and none beneath them, beneath a gone folder (which
+        ///   takes them), or under a root that is not there. Not one whose rows a cancel kept: the
+        ///   other half of a rename may still need them;
+        /// - inside an excluded folder; a file whose rows are current, or that is not indexed;
+        /// - a folder walked to its end, its files settled the same way or in `owed`.
+        public var settled: Set<String>
+        /// Files the walk of a settled folder found that still have to be read.
+        public var owed: [String]
     }
 
-    public func updateOutcome(paths: [String], settings: IndexSettings, force: Bool = false, roots: [String] = []) -> UpdateOutcome {
+    /// `later`: of `paths`, what an earlier batch's walks still owed, taken after what events name.
+    public func updateOutcome(paths: [String], later: Set<String> = [], settings: IndexSettings, force: Bool = false, roots: [String] = []) -> UpdateOutcome {
         arrivalLock.withLock { updateResolvingPaths = true }
         if let hang = crawlHangForTest { Thread.sleep(forTimeInterval: hang) }   // a volume that does not answer (PerfScript)
         beginChunkReuse(settings)
@@ -4284,8 +4295,18 @@ public final class Indexer: @unchecked Sendable {
             roots.filter { p == $0 || p.hasPrefix($0 + "/") }.max { $0.count < $1.count }
         }
         var shots = Set<String>()
+        // INSIDE AN EXCLUDED FOLDER NOTHING IS LOOKED AT: not the disk, and no folder is walked. The
+        // walk of `node_modules/x` had only the rules below `x` to go by, so it went through all of
+        // it, for every folder an install made, and each file was looked up in the store on the
+        // queue searches wait for before its path was tested. An index that still holds a file
+        // there (its rule is newer, the prune owed) lets that file go, as it always did.
+        let excluded = settings.ignore.liesInExcludedFolder(roots: roots)
+        var inExcluded = Set<String>()
+        var walks: [(path: String, device: dev_t)] = []
+        var settled = Set<String>()
         for path in Set(paths) {
             if isCancelled { break }
+            if excluded(path, false) { inExcluded.insert(path); continue }
             // A shot of the screen history has no file to stat: the history answers (ScreenShots).
             if ScreenShots.isShotPath(path) {
                 switch ScreenShots.presence(path) {
@@ -4324,7 +4345,34 @@ public final class Indexer: @unchecked Sendable {
             if let root, FileCrawler.isBehindLink(path, root: root, resolved: real) { deletedTop.insert(path); continue }
             if st.st_mode & S_IFMT == S_IFDIR {
                 nowFolders.insert(path)
-                if let r = rootOf(path), !gate.admitsEventPath(path, isDir: true, size: 0, root: r) { continue }
+                settled.insert(path)
+                if let root, root != path, settings.ignore.isIgnored(path, isDir: true) { continue }
+                if let root, !gate.admitsEventPath(path, isDir: true, size: 0, root: root) { continue }
+                walks.append((path, st.st_dev))
+            } else {
+                let file = CrawledFile(path: path,
+                                       modified: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9,
+                                       size: Int(st.st_size))
+                if later.contains(path) { crawled.append(file) } else { files.append(file) }
+            }
+        }
+        // EACH TREE ONCE. Every folder of a copied-in tree is its own event, and each was walked to
+        // its end: a file ten folders down was read ten times. A folder below another of these is
+        // reached by that one's walk (nothing between them is excluded or a package, or it would not
+        // be here), unless it is another volume, which a walk does not cross.
+        // Climbing stops at a folder the user added: it is indexed whatever holds it, so it may lie in an
+        // excluded one that the walk from above does not enter.
+        let walked = Dictionary(walks.map { ($0.path, $0.device) }, uniquingKeysWith: { a, _ in a })
+        let floors = settings.ignore.addedFolders.union(roots)
+        for (path, device) in walks {
+            var up = Substring(path), covered = false
+            while !floors.contains(String(up)), let slash = up.lastIndex(of: "/"), slash > up.startIndex {
+                up = up[..<slash]
+                if walked[String(up)] == device { covered = true; break }
+            }
+            if covered { continue }
+            if isCancelled { settled.remove(path); continue }
+            do {
                 var crawler = FileCrawler(roots: [URL(fileURLWithPath: path)], ignore: settings.ignore,
                                           enabledKinds: settings.enabledKinds,
                                           ownDataPaths: settings.ownDataPaths + sidecarPaths,
@@ -4336,18 +4384,17 @@ public final class Indexer: @unchecked Sendable {
                     crawled.append(f)
                     arrivalLock.withLock { _ = arrivalNames.insert(f.name) }
                 }
-            } else {
-                files.append(CrawledFile(path: path,
-                                         modified: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9,
-                                         size: Int(st.st_size)))
             }
+            if isCancelled { settled.remove(path) }   // cut short: walked again
         }
+        let walkedFrom = files.count   // past here, what the walks found
         files += crawled
         arrivalLock.withLock { updateResolvingPaths = false }
         // One entry per file. A batch naming a folder and something inside it (every folder and
         // file of a copied-in tree is its own event) reaches the same file more than once, and each
         // copy was embedded: media carries no chunk key, so nothing downstream merged them.
         var seenPaths = Set<String>()
+        let named = Set(files.prefix(walkedFrom).map(\.path))
         files = files.filter { seenPaths.insert($0.path).inserted }
         // The gone paths' topmost only: one under a gone folder leaves with the folder (classifyVanished).
         let goneTop = Self.vanishedTopmost(deletedTop, roots: roots)
@@ -4357,7 +4404,7 @@ public final class Indexer: @unchecked Sendable {
         // rows beneath all stayed (`classifyTopmost`). A folder the crawl hands back as one file
         // (a package read whole) is in `seenPaths` and keeps its row.
         nowFolders.subtract(seenPaths)
-        var lookup = seenPaths; lookup.formUnion(goneTop); lookup.formUnion(nowFolders)
+        var lookup = seenPaths; lookup.formUnion(goneTop); lookup.formUnion(nowFolders); lookup.formUnion(inExcluded)
         let known = store.storedFiles(paths: lookup)
         // A shot the index holds is the version it holds (ScreenShots.file).
         if !shots.isEmpty {
@@ -4369,7 +4416,7 @@ public final class Indexer: @unchecked Sendable {
         // (The crawl above has been adding to it; `update`s do not overlap, so nothing else has.)
         arrivalLock.withLock {
             for f in files { arrivalNames.insert(Self.lastComponent(f.path)) }
-            for p in paths where !deletedTop.contains(p) { arrivalNames.insert(Self.lastComponent(p)) }
+            for p in paths where !deletedTop.contains(p) && !inExcluded.contains(p) { arrivalNames.insert(Self.lastComponent(p)) }
         }
         defer { arrivalLock.withLock { arrivalNames.removeAll() } }
 
@@ -4378,6 +4425,8 @@ public final class Indexer: @unchecked Sendable {
         // would be O(N*batch); deletePaths + replaceMany do one transaction + one rebuild for the batch.
         var toDelete = Set<String>()
         for folder in nowFolders where known[folder] != nil { toDelete.insert(folder) }
+        for path in inExcluded where known[path] != nil { toDelete.insert(path) }
+        settled.formUnion(inExcluded)
         var toReplace: [(path: String, chunks: [IndexedChunk])] = []
         // A directory event (folder rename / big drag-in) can crawl thousands of files; flush
         // periodically so the accumulated embeddings do not peak unbounded in memory, and so
@@ -4386,12 +4435,13 @@ public final class Indexer: @unchecked Sendable {
         // "succeed" while storing nothing.
         let landing = KeyLanding(store: store)
         defer { landing.finish() }
+        var discarded = false
         func flushReplace() {
             guard !toReplace.isEmpty else { return }
             // A DISCARD STOPS THE STORES, as the full pass's image flush does: what this cancel shrank
             // the index by (tags turned off, a root removed) a late store would write back. The app
             // puts a cancelled batch back, so nothing is lost by it.
-            if isCancelled, !keepsCompletedWork { toReplace.removeAll(keepingCapacity: true); return }
+            if isCancelled, !keepsCompletedWork { discarded = true; toReplace.removeAll(keepingCapacity: true); return }
             do { try Self.writeWaitingOutLocks { try store.replaceMany(toReplace) }; landing.land(toReplace.map(\.path)) }
             catch { Self.log.error("update: replaceMany(\(toReplace.count, privacy: .public)) failed: \(String(describing: error), privacy: .public)") }
             toReplace.removeAll(keepingCapacity: true)
@@ -4416,8 +4466,8 @@ public final class Indexer: @unchecked Sendable {
         let (vanishedFiles, vanishedPrefixes) = classifyTopmost(goneTop, known: known, roots: roots)
         // Resolve which files actually need (re)embedding - stat-level checks only, no decode.
         var work: [CrawledFile] = []
+        // To the end, cancelled or not: what is looked at here is not looked at again (UpdateOutcome).
         for crawled in files {
-            if isCancelled { break }
             let path = crawled.path
             let kind = FileExtractor.kind(forExtension: crawled.ext)
             // Ancestor-aware: an explicit file event for `.../.build/x/y.json` must honor the
@@ -4425,26 +4475,27 @@ public final class Indexer: @unchecked Sendable {
             if kind == nil || settings.ignore.isIgnoredIncludingAncestors(path, isDir: false, root: rootOf(path))
                 || !shots.contains(path) && rootOf(path).map({ !gate.admitsEventPath(path, isDir: false, size: crawled.size, root: $0) }) == true {
                 if known[path] != nil { toDelete.insert(path) }   // now unsupported/excluded -> remove
+                settled.insert(path)
                 continue
             }
             // Modality turned off: don't index new files of this kind, but DON'T delete ones already
             // indexed (the user picks purge/keep explicitly when toggling it off). A deferred kind
             // likewise: the pass its phase starts takes the file.
-            if let kind, !settings.enabledKinds.contains(kind) || deferred.contains(kind) { continue }
+            if let kind, !settings.enabledKinds.contains(kind) || deferred.contains(kind) { settled.insert(path); continue }
             // Already in hand: from the stat above for an explicit event, or from the crawl's own
             // syscall for a directory event.
             let mtime = crawled.modified
             let size = crawled.size
             // Part-way through its turns its rows read as current, and only the cursor says otherwise.
-            if !force, let prev = known[path], prev.modified == mtime, prev.size == size, !streams.inProgress(path) { continue }  // unchanged
+            if !force, let prev = known[path], prev.modified == mtime, prev.size == size, !streams.inProgress(path) { settled.insert(path); continue }  // unchanged
             // A read that never finished (ExtractionQuarantine) would hold this batch another
             // `stallLimit` per event, 300 s each; a full reindex tries it again.
-            if quarantine.contains(path: path, modified: mtime, size: size) { continue }
+            if quarantine.contains(path: path, modified: mtime, size: size) { settled.insert(path); continue }
             // Dataless under the skip policy: do NOT queue it for embedding (the read would download
             // it) and do NOT delete any existing entry (a remotely-modified evicted file keeps its
             // old vectors - stale beats invisible; relying on the embed stage's empty result instead
             // would hit the chunks.isEmpty branch below and DROP the file from the index).
-            if settings.skipDataless, !shots.contains(path), FileExtractor.isDataless(path) { continue }
+            if settings.skipDataless, !shots.contains(path), FileExtractor.isDataless(path) { settled.insert(path); continue }
             work.append(crawled)
         }
         // Decode through the same bounded concurrent pipeline as a full pass (PDF raster, mel STFT,
@@ -4569,8 +4620,16 @@ public final class Indexer: @unchecked Sendable {
                 off += b.raws.count
             }
         }
+        // WHAT EVENTS NAME IS IN THE INDEX BEFORE THE FIRST WALKED FILE IS READ. First in order was not
+        // enough: texts wait in `tBuf` by length, the longest to the end, so a save longer than the
+        // notes of a folder being copied in was embedded after all of them, and stored after that.
+        var namedAreIn = false
         pipeline(work, force: true, known: .empty, indexed: { known[$0] != nil }, landing: landing, settings: settings) { item in
             let path = item.file.path
+            if !namedAreIn, !named.contains(path) {
+                namedAreIn = true
+                flushTextU(drainAll: true); flushImagesU(); flushReplace()
+            }
             // A scan's pages wait for the image phase: returned before embedding, never an empty
             // result (acceptCompleted would delete the file).
             if case .pdfScan = item.payload, deferred.contains(.image) { item.waitsForPhase = true; return }
@@ -4662,8 +4721,8 @@ public final class Indexer: @unchecked Sendable {
         if dedupHits > 0 { Self.log.info("content dedup (update): \(dedupHits, privacy: .public) file(s) reused stored vectors") }
         // What one watcher batch cost: files examined, files decoded, how many of those reused
         // stored vectors, what was removed, and the tokens that actually reached the model.
-        omniPerfLog(String(format: "update events=%d files=%d work=%d dedup=%d deleted=%d prefixes=%d tokens=%d %.0fms",
-                           paths.count, files.count, work.count, dedupHits, toDelete.count, vanishedPrefixes.count,
+        omniPerfLog(String(format: "update events=%d excluded=%d walks=%d files=%d work=%d dedup=%d deleted=%d prefixes=%d tokens=%d %.0fms",
+                           paths.count, inExcluded.count, walks.count, files.count, work.count, dedupHits, toDelete.count, vanishedPrefixes.count,
                            ((embedder as? OmniEngine)?.tokensProcessed ?? 0) - tok0, -tUpdate.timeIntervalSinceNow * 1000))
         // Asked for before the screen text is waited for as well as after: the wait is Vision's,
         // seconds a shot with the engine idle, and the buffers the pictures left were held
@@ -4674,10 +4733,14 @@ public final class Indexer: @unchecked Sendable {
         embedder.indexingIdle()   // arm the debounced GPU buffer-cache trim
         // Settled: every gone path seen, less what a cancel kept. What lies under a kept folder
         // leaves with it, as it would have here.
-        var settled = deletedTop
+        settled.formUnion(deletedTop)
         if !finished { settled.subtract(vanishedFiles); settled.subtract(vanishedPrefixes) }
+        // A file of `work` that landed before the cancel is owed too: unchanged by the next look. And one
+        // named by an event is in the caller's hands already; `owed` is what the walks found. A discard
+        // as late as the last write drops files of a batch that had read as finished.
+        let ended = finished && !discarded
         return UpdateOutcome(changed: !work.isEmpty || !toDelete.isEmpty || (finished && !vanishedPrefixes.isEmpty),
-                             settledGone: settled)
+                             settled: settled, owed: ended ? [] : work.lazy.map(\.path).filter { !named.contains($0) })
     }
 
     // MARK: - Pipeline

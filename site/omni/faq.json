@@ -60,7 +60,7 @@
       "items": [
         {
           "q": "Which key:value qualifiers can I type?",
-          "a": "type: (image, video, audio, text, scanned), tag:, ext:, in: (a folder), filename:, date: (week, month, year), after: (7d, 2w, 3m, 1y), score: (for example 70%), and sort: (relevance, name, date). The rest of the text is the semantic query.",
+          "a": "type: (image, video, audio, text, scanned), tag:, ext:, in: (a folder), filename:, date: (week, month, year, or 2026-09), after: and before: (60d, 2w, 3m, 1y, 2026-09, 2026-09-15), score: (for example 70%), and sort: (relevance, name, date). The rest of the text is the semantic query.",
           "shortcut": ""
         },
         {

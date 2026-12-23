@@ -89,7 +89,7 @@ negates a qualifier, as in `-type:audio`.
 | `ext:` | `ext:pdf` | File extension |
 | `in:` | `in:Documents/Taxes` | Folder, by sidebar name or by path |
 | `filename:` | `filename:invoice` | Words in the file name |
-| `date:` `after:` | `date:month` `after:7d` | Modification date |
+| `date:` `after:` `before:` | `date:month` `after:60d` `after:2026-09 before:2026-11-15` | Modification date |
 | `tag:` | `tag:beach` | Image tags generated at index time |
 | `score:` | `score:50%` | Relevance floor |
 | `sort:` | `sort:date` | Order by relevance, name or date |

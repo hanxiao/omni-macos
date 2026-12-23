@@ -285,17 +285,17 @@ struct FolderEmbeddingVisualization: View {
     @ViewBuilder private var zoomControls: some View {
         HStack(spacing: 2) {
             Button { zoomBy(1 / Self.zoomStep) } label: { Image(systemName: "minus") }
-                .help("Zoom out (\u{2318}\u{2212})")
+                .help("Zoom out  \u{2318}\u{2212}")
                 .accessibilityLabel("Zoom out")
                 .keyboardShortcut("-", modifiers: .command)
                 .disabled(zoom <= Self.zoomRange.lowerBound)
             Button { resetView() } label: { Image(systemName: "arrow.counterclockwise") }
-                .help("Reset zoom (\u{2318}0)")
+                .help("Reset zoom  \u{2318}0")
                 .accessibilityLabel("Reset zoom")
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(zoom == 1 && pan == .zero)
             Button { zoomBy(Self.zoomStep) } label: { Image(systemName: "plus") }
-                .help("Zoom in (\u{2318}+)")
+                .help("Zoom in  \u{2318}+")
                 .accessibilityLabel("Zoom in")
                 .keyboardShortcut("=", modifiers: .command)
                 .disabled(zoom >= Self.zoomRange.upperBound)

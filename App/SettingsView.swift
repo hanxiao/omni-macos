@@ -341,7 +341,7 @@ private struct ActivityTab: View {
             // indexed, not with search history. No clip count or Clear here: Clear is on the sidebar
             // row's context menu, next to the clips it deletes.
             Section("Clipboard") {
-                Toggle("Index clipboard content", isOn: Binding(get: { model.clipboardEnabled },
+                Toggle("Save clipboard history", isOn: Binding(get: { model.clipboardEnabled },
                                                               set: { model.setClipboardEnabled($0) }))
                 if model.clipboardEnabled, ClipboardMonitor.accessDenied {
                     LabeledContent("Pasting from other apps is denied") {
@@ -403,7 +403,7 @@ private struct ActivityTab: View {
             Section("Folders") {
                 ForEach(model.roots, id: \.self) { url in
                     HStack {
-                        Image(systemName: "folder").foregroundStyle(.secondary)
+                        Image(systemName: SpecialFolder.symbol(for: url)).foregroundStyle(.secondary).frame(width: 18)
                         Text(SpecialFolder.name(for: url)).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         FolderStatus(url: url)
