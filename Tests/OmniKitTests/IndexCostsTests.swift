@@ -80,6 +80,7 @@ final class IndexCostsTests: XCTestCase {
     final class SlowImages: Embedder, @unchecked Sendable {
         let dim = 8
         var perImage: TimeInterval
+        var generation = ModelGeneration.v5
         init(perImage: TimeInterval) { self.perImage = perImage }
         private func unit() -> [Float] { var v = [Float](repeating: 0, count: 8); v[0] = 1; return v }
         func embedText(_ text: String, as type: OmniInputType) -> [Float] { unit() }
@@ -185,5 +186,91 @@ final class IndexCostsTests: XCTestCase {
         let mid = estimates[estimates.count / 2]
         XCTAssertGreaterThan(mid, first * 0.3, "middle estimate \(mid) of \(first)")
         XCTAssertLessThan(mid, first * 0.7, "middle estimate \(mid) of \(first)")
+    }
+
+    /// One pass, its time and the time left it said, from its start. `stop`: paused once so many files
+    /// are done.
+    private func timed(_ indexer: Indexer, _ root: URL, settings: IndexSettings = IndexSettings(enabledKinds: [.image]),
+                       stop: (after: Int, reason: Indexer.CancelReason)? = nil) -> (seconds: Double, said: [Double?]) {
+        let done = expectation(description: "pass"), t0 = Date()
+        nonisolated(unsafe) var said: [Double?] = [], shares: [Double?] = [], stopped = false
+        indexer.index(roots: [root], settings: settings) { p in
+            if p.done { XCTAssertEqual(p.secondsLeft != nil, stop?.reason == .pause, "only a paused pass ends with time left (\(p.cancelled))"); done.fulfill(); return }
+            said.append(p.secondsLeft); shares.append(p.timeDone)
+            if let stop, p.embedded >= stop.after, !stopped { stopped = true; indexer.cancel(stop.reason) }
+        }
+        wait(for: [done], timeout: 300)
+        bars = shares
+        return (-t0.timeIntervalSinceNow, said)
+    }
+    /// The share done that the last timed pass said, in order.
+    private var bars: [Double?] = []
+
+    /// A NEW MODEL READS EVERY PICTURE AGAIN, AND THE TIME LEFT SAYS SO. No file has changed, so the
+    /// estimate counted none of them: "less than a minute left" with 167,000 pictures to go.
+    func testTheTimeLeftOfAnUpgradeCountsThePicturesReadAgain() throws {
+        let root = try tempDir("eta-up"), db = try tempDir("eta-up-db")
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: db) }
+        try writeImages(160, in: root, seed: 11)
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let slow = SlowImages(perImage: 0.04), indexer = Indexer(store: store, embedder: slow)
+        _ = timed(indexer, root)
+        XCTAssertEqual(slow.embedded, 160)
+        // Nothing to do, nothing said to be left.
+        XCTAssertEqual(timed(indexer, root).said.compactMap { $0 }.max() ?? 0, 0, accuracy: 0.01)
+
+        slow.generation = .v5_1
+        let upgrade = timed(indexer, root)
+        XCTAssertEqual(slow.embedded, 320, "each picture read again, once")
+        let first = try XCTUnwrap(upgrade.said.compactMap { $0 }.first, "an upgrade said nothing of its time left")
+        XCTAssertGreaterThan(first, upgrade.seconds * 0.6, "said \(first) s, took \(upgrade.seconds) s")
+        XCTAssertLessThan(first, upgrade.seconds * 1.4, "said \(first) s, took \(upgrade.seconds) s")
+    }
+
+    /// A PAUSED PASS IS GONE ON WITH, TIME LEFT INCLUDED. File events pause a pass every half minute
+    /// on a Mac at work, and each new pass counted the work from nothing: here nothing can count it (a
+    /// queue shorter than the folder, no count walk), so what is said is what was carried over.
+    func testAPausedPassGoesOnWithTheWorkItHadCounted() throws {
+        let root = try tempDir("eta-pause"), db = try tempDir("eta-pause-db")
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: db) }
+        try writeImages(240, in: root, seed: 12)
+        setenv("OMNI_CRAWL_QUEUE_CAP", "20", 1)
+        defer { unsetenv("OMNI_CRAWL_QUEUE_CAP") }
+        func run(_ name: String, _ reason: Indexer.CancelReason, between: (Indexer) -> Void = { _ in },
+                 then settings: IndexSettings = IndexSettings(enabledKinds: [.image])) throws -> (seconds: Double, said: [Double?]) {
+            let store = try VectorStore(dbURL: db.appendingPathComponent("\(name).sqlite"))
+            defer { store.close() }
+            let indexer = Indexer(store: store, embedder: SlowImages(perImage: 0.04))
+            indexer.countWalkAfter = 0
+            _ = timed(indexer, root, stop: (112, reason))
+            indexer.countWalkAfter = .infinity
+            between(indexer)
+            return timed(indexer, root, settings: settings)
+        }
+        let resumed = try run("pause", .pause)
+        let atOnce = try XCTUnwrap(try XCTUnwrap(resumed.said.first), "the first word of a resumed pass had no time left")
+        XCTAssertGreaterThan(atOnce, resumed.seconds * 0.6, "said \(atOnce) s, took \(resumed.seconds) s")
+        XCTAssertLessThan(atOnce, resumed.seconds * 1.5, "said \(atOnce) s, took \(resumed.seconds) s")
+        let half = resumed.said.compactMap { $0 }
+        XCTAssertLessThan(half[half.count * 3 / 4], atOnce * 0.7, "it did not count down")
+        // The bar goes on from where the pause left it, and never back.
+        let bar = bars.compactMap { $0 }
+        XCTAssertGreaterThan(try XCTUnwrap(bars.first ?? nil), 0.25, "the bar started over")
+        XCTAssertEqual(bar, bar.sorted(), "the bar went back")
+        XCTAssertGreaterThan(try XCTUnwrap(bar.last), 0.85)
+
+        // File events that took as long as the pass did: what is left takes twice its own time.
+        let busy = try run("busy", .pause, between: { $0.pausedWork.waited(5) })
+        let later = try XCTUnwrap(busy.said.compactMap { $0 }.dropFirst(3).first)
+        XCTAssertGreaterThan(later, atOnce * 1.4, "the time file events take was not in it (\(later) s against \(atOnce) s)")
+
+        // Not after a stop that drops work, and not under other settings: nothing is said until the
+        // walk has ended, which this queue holds back to the pass's last files.
+        func early(_ said: [Double?]) -> [Double] { said.prefix(said.count / 2).compactMap { $0 } }
+        XCTAssertFalse(early(resumed.said).isEmpty)
+        XCTAssertEqual(early(try run("discard", .discard).said), [], "carried over a stop that dropped work")
+        var other = IndexSettings(enabledKinds: [.image]); other.maxImageDimension = 512
+        XCTAssertEqual(early(try run("settings", .pause, then: other).said), [], "carried into a pass under other settings")
     }
 }

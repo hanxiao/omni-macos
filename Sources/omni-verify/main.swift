@@ -5505,10 +5505,12 @@ if args.count >= 4 && args[1] == "sharebench" {
 }
 
 // What a full pass costs when NOTHING changed - the price of restarting a pass to let watcher
-// events in. omni-verify passbench <modelDir> [files] [images|text] [passes]: N small distinct text files in a
+// events in. omni-verify passbench <modelDir> [files] [images|text] [passes] [upgrade]: N small distinct text files in a
 // temp tree, indexed once, then a second pass over the same tree timed. `images`: N pictures
 // instead, copies of 64 small ones (the copies take their vectors by content, so the first pass is
-// short): the image kind has work of its own per file that the text kind does not.
+// short): the image kind has work of its own per file that the text kind does not. `upgrade`: the
+// passes run with a model upgrade's media re-read open and every file of it done, which is what each
+// resume meets until the last picture is (index.md, "The upgrade on a Mac that never rests").
 // What a watcher batch of GONE paths costs before any file is embedded: the store-only delete lane
 // (removeVanished) and the reconcile (update) over N paths that name nothing indexed - files that
 // came and went in indexed folders, as a browser cache or a build does all day - against a CLONE of
@@ -5677,6 +5679,10 @@ if args.count >= 3 && args[1] == "passbench" {
     }
     let first = await pass()
     print(String(format: "passbench files=%d  first pass %.1f s (embedded %d)", n, first.sec, first.embedded))
+    if args.count >= 7, args[6] == "upgrade" {
+        store.metaSet(Indexer.mediaGenerationMetaKey, ModelGeneration.v5.rawValue)
+        store.metaSet(Indexer.mediaCampaignMetaKey, "\(engine.generation.rawValue) 1")   // begun long ago: all of it written since
+    }
     for r in 1 ... ((args.count >= 6 ? Int(args[5]) : nil) ?? (images ? 5 : 2)) {
         let again = await pass()
         print(String(format: "  no-change pass %d: %.2f s (embedded %d)  = %.1f us/file", r, again.sec,
@@ -8477,9 +8483,11 @@ if args.count >= 4 && args[1] == "querylat" {
                                     samples: args.count >= 5 ? (Int(args[4]) ?? 60) : 60)
     exit(0)
 }
-// Image indexing end to end: see KernelAB.imageIndex.
+// Image or video indexing end to end: see KernelAB.imageIndex.
 if args.count >= 4 && args[1] == "imgindex" {
-    try await KernelAB.imageIndex(modelDir: URL(fileURLWithPath: args[2]), dir: URL(fileURLWithPath: args[3]))
+    try await KernelAB.imageIndex(modelDir: URL(fileURLWithPath: args[2]), dir: URL(fileURLWithPath: args[3]),
+                                  kind: args.count >= 5 ? FileKind(rawValue: args[4]) ?? .image : .image,
+                                  headroomGB: args.count >= 6 ? Double(args[5]) ?? 3 : 3)
     exit(0)
 }
 // One vision attention block piece by piece: see KernelAB.towerOps.

@@ -129,6 +129,9 @@ public struct IndexProgress: Sendable {
     public var perRoot: [String: RootProgress] = [:]
     /// About how long the whole pass has left; nil while any part of it cannot be priced.
     public var secondsLeft: Double?
+    /// The share of its time that is behind it, the parts before a pause included: what a bar beside
+    /// the time left shows. Files done of files found starts over with every part of a paused pass.
+    public var timeDone: Double?
     /// Folders a complete pass could not read, whose files it never saw: set when it ends, for what
     /// the pass's end is taken to prove (`Indexer.stampRereads`).
     public var notRead: [String] = []
@@ -1153,6 +1156,32 @@ public final class Indexer: @unchecked Sendable {
     /// the pass the next phase starts takes them. A scanned PDF counts as an image.
     public var deferredKinds: (@Sendable () -> Set<FileKind>)?
 
+    /// WHAT A PAUSED PASS KNEW OF THE WORK AHEAD. A pass is paused whenever file events have waited
+    /// (AppModel.fsWaitLimit), on a Mac at work every half minute, and a new one takes its place. Each
+    /// counted the work from nothing: a second walk over every folder, and no time left to show until
+    /// it ended, if it did before the next pause. Only over the same settings, never for a forced pass.
+    final class PausedWork: @unchecked Sendable {
+        struct Left {
+            var settings: IndexSettings
+            /// Per root counted so far. A root missing here is counted by the next pass.
+            var left: [String: WorkLeft]
+            /// Its progress as it stopped: the time left it said.
+            var said: IndexProgress
+            /// Clock time since the first of these passes began to index, the file events between them
+            /// included, and how much of it the costs priced.
+            var clock: Double, priced: Double
+        }
+        private let lock = NSLock()
+        private var held: Left?
+        func keep(_ l: Left) { lock.withLock { held = l } }
+        func take(settings: IndexSettings, force: Bool) -> Left? {
+            lock.withLock { defer { held = nil }; return !force && held?.settings == settings ? held : nil }
+        }
+        /// File events took this long while a pass waited to go on.
+        func waited(_ seconds: Double) { lock.withLock { held?.clock += seconds } }
+    }
+    let pausedWork = PausedWork()
+
     /// Why a pass was stopped, which decides whether work ALREADY DONE is kept.
     ///
     /// `cancel()` is one verb doing two jobs. Most call sites are ordinary pauses - an OCR run
@@ -1374,6 +1403,12 @@ public final class Indexer: @unchecked Sendable {
         // ends - so seeding it here is what makes a folder look worked-on from the first second.
         // Without it the rings vanished for the whole crawl, which is the opposite of the point.
         for r in rootPaths { p.perRoot[r] = RootProgress() }
+        // Resumed: the time left as the pause found it, until this pass has its own to say.
+        let paused = pausedWork.take(settings: settings, force: force)
+        if let was = paused?.said {
+            (p.secondsLeft, p.timeDone, p.currentPath) = (was.secondsLeft, was.timeDone, was.currentPath)
+            for (r, rp) in was.perRoot { p.perRoot[r]?.secondsLeft = rp.secondsLeft }
+        }
         PhotoLibrary.resetNotLocal()
         onProgress(p)
 
@@ -1594,12 +1629,20 @@ public final class Indexer: @unchecked Sendable {
         let streamingAtStart = streams.paths
         sweepTurnTexts()
         let quarantineRef = quarantine
-        let isWorkSendable: @Sendable (CrawledFile) -> Bool = { f in
+        let isWork: @Sendable (CrawledFile) -> Bool = { f in
+            if force { return true }
             if let k = known[f.path], k.modified == f.modified, k.size == f.size,
-               streamingAtStart.isEmpty || !streamingAtStart.contains(f.path) { return false }
+               streamingAtStart.isEmpty || !streamingAtStart.contains(f.path) { return self.rereadsNow(f) }
             return !quarantineRef.contains(path: f.path, modified: f.modified, size: f.size)
         }
-        var workTotal: [String: WorkLeft] = [:]      // per root: all of its work, once counted
+        /// Many at once. A FILE READ AGAIN THOUGH IT HAS NOT CHANGED IS WORK: left out, an upgrade with
+        /// 167,000 pictures to go said "less than a minute left".
+        let workAmong: @Sendable ([CrawledFile]) -> [CrawledFile] = { files in
+            if !force { self.askRereadsAhead(files) }
+            return files.filter(isWork)
+        }
+        // Per root: all of its work, once counted - or what the pass paused before this one left of it.
+        var workTotal: [String: WorkLeft] = (paused?.left ?? [:]).filter { rootPaths.contains($0.key) }
         var workDone: [String: WorkLeft] = [:]       // per root: work finished this pass
         var inflight: [String: (root: String, unit: WorkUnit)] = [:]   // this wave's work, by path
         var textWork: [String: WorkUnit] = [:]        // this wave's text work, for chunks per MB
@@ -1620,6 +1663,10 @@ public final class Indexer: @unchecked Sendable {
         // last phase, at +43% on a pace set by video, images and text).
         var passTime: [FileKind: (seconds: Double, units: Double)] = [:]
         let ownEvidence = 3.0
+        // AND WHAT THE COSTS DO NOT SEE: file events taken in between the parts of a paused pass, and
+        // each part finding its place. Measured over the parts so far, as clock time per second priced.
+        var priced = 0.0
+        let stretch = paused.map { $0.priced >= ownEvidence ? Swift.max(1, $0.clock / $0.priced) : 1 } ?? 1
         func phaseCommit(force: Bool) {
             let now = CFAbsoluteTimeGetCurrent()
             if phaseKind == .text {
@@ -1629,6 +1676,7 @@ public final class Indexer: @unchecked Sendable {
             // Time with nothing finished in it stays on the clock (a long video in progress).
             guard let k = phaseKind, phaseUnits > 0, force || now - phaseClock >= 5 else { return }
             costs.addTime(k, seconds: now - phaseClock, units: phaseUnits, files: phaseFiles)
+            priced += now - phaseClock
             if let r0 = startRate[k] { paceActual += now - phaseClock; pacePredicted += r0 * phaseUnits }
             let t = passTime[k] ?? (0, 0)
             passTime[k] = (t.seconds + now - phaseClock, t.units + phaseUnits)
@@ -1668,7 +1716,7 @@ public final class Indexer: @unchecked Sendable {
         /// pay it. Same crawler, same rules, the same work test.
         final class CountBox: @unchecked Sendable {
             let lock = NSLock()
-            var counted: [String: WorkLeft]?
+            var counted: [String: WorkLeft] = [:]
             var started = false
             /// Roots whose queue is being counted off the consumer, and their answers.
             var queuedCounting = Set<String>()
@@ -1682,20 +1730,30 @@ public final class Indexer: @unchecked Sendable {
             guard sawWork, !countBox.started, !filePaths.isEmpty, -passStart.timeIntervalSinceNow >= self.countWalkAfter,
                   filePaths.contains(where: { workTotal[$0] == nil }) else { return }
             countBox.started = true
+            // A root at a time: a pass paused part-way keeps the counts it has (PausedWork), and the
+            // next one goes on with the others.
+            let uncounted = zip(roots, filePaths).filter { workTotal[$0.1] == nil }
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 guard let self else { return }
-                let crawler = FileCrawler(roots: roots, ignore: settings.ignore, enabledKinds: settings.enabledKinds,
-                                          ownDataPaths: settings.ownDataPaths + sidecarPaths, ownDataExceptions: settings.ownDataExceptions)
-                var out: [String: WorkLeft] = [:]
-                let t0 = Date()
-                crawler.walk(shouldContinue: { !self.isCancelled && !feed.isAbandoned }) { f in
-                    guard let r = rootOf(f.path) else { return }
-                    guard isWorkSendable(f), let u = WorkUnit(f, settings: settings) else { return }
-                    out[r, default: WorkLeft()].add(u)
+                for (url, root) in uncounted {
+                    let crawler = FileCrawler(roots: [url], ignore: settings.ignore, enabledKinds: settings.enabledKinds,
+                                              ownDataPaths: settings.ownDataPaths + sidecarPaths, ownDataExceptions: settings.ownDataExceptions)
+                    var left = WorkLeft(), batch: [CrawledFile] = []
+                    func count() {
+                        for case let u? in WorkUnit.of(workAmong(batch), settings: settings) { left.add(u) }
+                        batch.removeAll(keepingCapacity: true)
+                    }
+                    let t0 = Date()
+                    crawler.walk(shouldContinue: { !self.isCancelled && !feed.isAbandoned }) { f in
+                        guard rootOf(f.path) == root else { return }
+                        batch.append(f)
+                        if batch.count >= 4_096 { count() }
+                    }
+                    count()
+                    guard !self.isCancelled, !feed.isAbandoned else { return }
+                    omniPerfLog(String(format: "count-walk %.2fs %@", -t0.timeIntervalSinceNow, root))
+                    countBox.lock.withLock { countBox.counted[root] = left }
                 }
-                guard !self.isCancelled, !feed.isAbandoned else { return }
-                omniPerfLog(String(format: "count-walk %.2fs roots=%d", -t0.timeIntervalSinceNow, out.count))
-                countBox.lock.withLock { countBox.counted = out }
             }
         }
         /// A root whose walk is done: its work is what was taken plus what is still queued. Checked
@@ -1716,11 +1774,11 @@ public final class Indexer: @unchecked Sendable {
         var currentWave: [CrawledFile] = []
         func classifyWave(_ files: [CrawledFile]) {
             currentWave = files
-            if sawWork { enqueueClassify(files) }
+            if sawWork, workTotal.count < rootPaths.count { enqueueClassify(files) }
         }
         func enqueueClassify(_ files: [CrawledFile]) {
             countBox.queue.async {
-                let work = files.filter(isWorkSendable)
+                let work = workAmong(files)
                 for (f, unit) in zip(work, WorkUnit.of(work, settings: settings)) {
                     guard let u = unit, let r = rootOf(f.path) else { continue }
                     countBox.formed[r, default: WorkLeft()].add(u)
@@ -1739,15 +1797,14 @@ public final class Indexer: @unchecked Sendable {
                 countBox.lock.withLock { _ = countBox.queuedCounting.insert(r) }
                 countBox.queue.async {
                     var w = countBox.formed[r] ?? WorkLeft()
-                    let todo = queued.filter(isWorkSendable)
-                    for case let u? in WorkUnit.of(Array(todo), settings: settings) { w.add(u) }
+                    for case let u? in WorkUnit.of(workAmong(Array(queued)), settings: settings) { w.add(u) }
                     countBox.lock.withLock { countBox.queuedCounted[r] = w }
                 }
             }
         }
         /// A file the pipeline found to be work, as it is consumed: what its tick will credit.
         func noteWork(_ item: DecodedItem) {
-            if !sawWork { sawWork = true; enqueueClassify(currentWave) }
+            if !sawWork { sawWork = true; if workTotal.count < rootPaths.count { enqueueClassify(currentWave) } }
             if case .duplicate = item.payload { servedFromStore.insert(item.file.path) }   // no model time
             guard let u = WorkUnit(item.file, settings: settings), let r = rootOf(item.file.path) else { return }
             inflight[item.file.path] = (r, u)
@@ -1756,8 +1813,9 @@ public final class Indexer: @unchecked Sendable {
         func updateTimeLeft() {
             countWalkedRoots()
             startCountWalkIfNeeded()
-            if workTotal.count < rootPaths.count, let counted = countBox.lock.withLock({ countBox.counted }) {
-                for r in filePaths where workTotal[r] == nil { workTotal[r] = counted[r] ?? WorkLeft() }
+            if workTotal.count < rootPaths.count {
+                let counted = countBox.lock.withLock { countBox.counted }
+                for r in filePaths where workTotal[r] == nil { workTotal[r] = counted[r] }
             }
             var own: [String: Double] = [:]
             var all = true
@@ -1771,7 +1829,7 @@ public final class Indexer: @unchecked Sendable {
                 guard var left = workTotal[r] else { all = false; continue }
                 left.subtract(workDone[r] ?? WorkLeft())
                 guard let sec = left.seconds(rate: rate, perMB: costs.perMB) else { all = false; continue }
-                own[r] = sec
+                own[r] = sec * stretch
             }
             // Roots take turns file by file, so a root is done once each other root has had as many
             // turns as it has files left: its finish time counts the others' work up to that share.
@@ -1789,6 +1847,10 @@ public final class Indexer: @unchecked Sendable {
                 p.perRoot[r] = rp
             }
             p.secondsLeft = all ? own.values.reduce(0, +) : nil
+            if let left = p.secondsLeft {
+                let spent = (paused?.clock ?? 0) - passStart.timeIntervalSinceNow
+                p.timeDone = Swift.max(p.timeDone ?? 0, spent / (spent + left))   // never back: the estimate moves, time does not
+            }
             if omniPerfEnabled, let left = p.secondsLeft, CFAbsoluteTimeGetCurrent() - lastLeftLog >= Self.leftLogInterval {
                 lastLeftLog = CFAbsoluteTimeGetCurrent()
                 omniPerfLog(String(format: "time-left %.1fs at %.1fs", left, -passStart.timeIntervalSinceNow))
@@ -1999,6 +2061,7 @@ public final class Indexer: @unchecked Sendable {
             if omniPerfEnabled, p.scanned == 0 {
                 omniPerfLog(String(format: "first-wave=%d files at %.2fs after pass start", wave.files.count, -passStart.timeIntervalSinceNow))
             }
+            if !force { askRereadsAhead(wave.files) }
             byKind.removeAll(keepingCapacity: true)
             var waveWork: [CrawledFile] = []
             for f in wave.files {
@@ -2370,6 +2433,7 @@ public final class Indexer: @unchecked Sendable {
             if case .failed = outcome, !isCancelled { p.failed += 1 }
             // The turn's time and work, each in its own units.
             let dt = CFAbsoluteTimeGetCurrent() - t0
+            priced += dt
             if case .textStream = item.payload {
                 let mb = item.fileMB(Int64(c.offset - before.offset)), sort = IndexCosts.sort(ext: item.file.ext.lowercased())
                 costs.addTime(.text, seconds: dt, units: Double(textsEmbedded.value - before.texts), files: 1)
@@ -2516,9 +2580,16 @@ public final class Indexer: @unchecked Sendable {
         if dedupHits > 0 { Self.log.info("content dedup: \(dedupHits, privacy: .public) file(s) reused stored vectors") }
         embedder.indexingIdle()   // arm the debounced GPU buffer-cache trim
         p.photosNotLocal = PhotoLibrary.notLocal
+        // Paused, with what is embedded kept: the next pass goes on from here, and until it does the
+        // time left stays as it is.
+        if keepsCompletedWork {
+            var left: [String: WorkLeft] = [:]
+            for (r, total) in workTotal { left[r] = total; left[r]!.subtract(workDone[r] ?? WorkLeft()) }
+            pausedWork.keep(.init(settings: settings, left: left, said: p,
+                                  clock: (paused?.clock ?? 0) - passStart.timeIntervalSinceNow, priced: (paused?.priced ?? 0) + priced))
+        } else { p.secondsLeft = nil; p.timeDone = nil }
         p.done = true
         p.cancelled = wasCancelled
-        p.secondsLeft = nil
         costs.save()
         if omniPerfEnabled {
             omniPerfLog(String(format: "pass-done %.1fs embedded=%d unchanged=%d cancelled=%d texts=%d",
@@ -2876,11 +2947,30 @@ public final class Indexer: @unchecked Sendable {
     /// soundtrack) asks first, or it would write them under today's date and the re-read would pass
     /// them for done. Memoized for the pass; a stale yes only puts the keeping off to the next one.
     func mediaOwed(_ path: String) -> Bool {
-        guard let since = rereads.mediaSince else { return false }
+        guard rereads.mediaSince != nil else { return false }
         if let known = rereadDoneLock.withLock({ mediaOwedMemo[path] }) { return known }
-        let owed = store.holdsMedia(path: path, writtenBefore: since)
-        rereadDoneLock.withLock { mediaOwedMemo[path] = owed }
-        return owed
+        askMediaOwed([path])
+        return rereadDoneLock.withLock { mediaOwedMemo[path] ?? false }
+    }
+    /// What `rereadsNow` will ask the index of each of these files, asked of all of them at once. A
+    /// pass goes through every file again after each pause for file events, and a question a file made
+    /// that six times the price of a pass with nothing to read again (index.md, "The upgrade on a Mac
+    /// that never rests").
+    private func askRereadsAhead(_ files: [CrawledFile]) {
+        if rereads.mediaSince != nil { askMediaOwed(files.filter { rereads.mayOweMedia($0) }.map(\.path)) }
+        guard let since = rereads.since else { return }
+        let asked = files.filter { rereads.rereads($0) }.map(\.path)
+        let fresh = rereadDoneLock.withLock { asked.filter { rereadDoneMemo[$0] == nil } }
+        guard !fresh.isEmpty else { return }
+        let written = store.lastWritten(paths: fresh)
+        rereadDoneLock.withLock { for p in fresh where rereadDoneMemo[p] == nil { rereadDoneMemo[p] = (written[p] ?? 0) >= since } }
+    }
+    private func askMediaOwed(_ paths: [String]) {
+        guard let since = rereads.mediaSince else { return }
+        let asked = rereadDoneLock.withLock { paths.filter { mediaOwedMemo[$0] == nil } }
+        guard !asked.isEmpty else { return }
+        let owed = store.mediaWritten(before: since, among: asked)
+        rereadDoneLock.withLock { for p in asked where mediaOwedMemo[p] == nil { mediaOwedMemo[p] = owed.contains(p) } }
     }
     private func rereadDone(_ file: CrawledFile) -> Bool {
         guard let since = rereads.since else { return false }
@@ -4258,6 +4348,7 @@ public final class Indexer: @unchecked Sendable {
         // pass and not the watcher), and under the default recipe that touch started it over.
         store.enrichLedger.prepare(settings)
         let tUpdate = Date()
+        defer { pausedWork.waited(-tUpdate.timeIntervalSinceNow) }
         let tok0 = (embedder as? OmniEngine)?.tokensProcessed ?? 0
         let fm = FileManager.default
         // Resolve the concrete files first: the explicit events, plus a crawl of any directory event
@@ -4926,7 +5017,10 @@ public final class Indexer: @unchecked Sendable {
         // HQ retag decodes also materialize the 5 CWR crop RawPatches (each up to ~image size
         // after smart-resize): budget the item at its real resident weight.
         if FileExtractor.imageExtensions.contains(ext) { return settings.hqMediaTags ? oneImage * 6 : oneImage }
-        if FileExtractor.videoExtensions.contains(ext) { return max(1, settings.maxVideoFrames) * oneImage }
+        // Its frames as they are decoded, 4 bytes a pixel and no side over the maximum: they are not
+        // preprocessed here. Priced as preprocessed pictures (12), a video took 403 MB of the 1 GB a
+        // default install gives this, so one was decoded at a time and the model waited for each.
+        if FileExtractor.videoExtensions.contains(ext) { return max(1, settings.maxVideoFrames) * dim * dim * 4 }
         if FileExtractor.audioExtensions.contains(ext) { return 64_000_000 }   // mel + frame stack, rough
         if FileExtractor.pdfExtensions.contains(ext) || FileExtractor.officeExtensions.contains(ext)
             || FileExtractor.documentExtensions.contains(ext) {

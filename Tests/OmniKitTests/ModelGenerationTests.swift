@@ -161,6 +161,39 @@ final class ModelGenerationTests: XCTestCase {
         XCTAssertEqual(fake.texts, texts)
     }
 
+    /// The question a pass asks of all its files at once, against the same one asked file by file: a
+    /// file with a picture's rows from before, one written since, one of text alone, one whose rows
+    /// were taken out, and one the index never held.
+    func testWhichFilesHoldOlderPicturesIsAnsweredForManyAtOnce() throws {
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let fake = Fake()
+        func rows(_ path: String, _ kinds: [FileKind]) -> (path: String, chunks: [IndexedChunk]) {
+            (path, kinds.enumerated().map { i, k in
+                IndexedChunk(path: path, modified: 1, size: 1, kind: k.rawValue, chunkIndex: i, snippet: "", embedding: fake.vec("\(path) \(i)")) })
+        }
+        var expected = Set<String>(), all: [String] = []
+        var batch: [(path: String, chunks: [IndexedChunk])] = []
+        for i in 0 ..< 3_000 {   // more than one hold of the store's queue
+            let p = "/m/d\(i / 50)/f\(i)"
+            all.append(p)
+            switch i % 5 {
+            case 0: batch.append(rows(p, [.image])); expected.insert(p)
+            case 1: batch.append(rows(p, [.text, .text, .scan])); expected.insert(p)
+            case 2: batch.append(rows(p, [.text]))
+            case 3: batch.append(rows(p, [.audio]))   // taken out below
+            default: break                            // never indexed
+            }
+        }
+        try store.replaceMany(batch)
+        store.deletePaths(Set(all.enumerated().filter { $0.offset % 5 == 3 }.map(\.element)))
+        let since = Date().timeIntervalSince1970 + 60
+        XCTAssertEqual(store.mediaWritten(before: since, among: all), expected)
+        XCTAssertEqual(Set(all.filter { !store.mediaWritten(before: since, among: [$0]).isEmpty }), expected)
+        XCTAssertEqual(store.mediaWritten(before: 1, among: all), [], "written since, and read again")
+        XCTAssertEqual(store.mediaWritten(before: since, among: []), [])
+    }
+
     /// A kind switched off with its files kept is read by no pass, so a pass cannot end the campaign
     /// for it: switched on again, its files would be unchanged and keep the old model's rows for good.
     func testAKindSwitchedOffWithItsFilesKeptHoldsTheCampaignOpen() throws {

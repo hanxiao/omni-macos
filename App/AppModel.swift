@@ -2183,7 +2183,11 @@ final class AppModel {
     /// Indexing has started but nothing has been processed yet - still crawling folders, or
     /// compiling the model's GPU kernels on first run (slow on smaller Macs, instant on a Mac
     /// Studio). The UI shows "Preparing" here so a 0-progress bar does not look stuck.
-    var isPreparing: Bool { indexState == .indexing && progress.scanned == 0 }
+    /// Not a pass that goes on from a pause: it says from the start how long is left.
+    var isPreparing: Bool { indexState == .indexing && progress.scanned == 0 && progress.secondsLeft == nil }
+    /// A full pass stopped to take in file events and goes on when they are in (finishPass). To anyone
+    /// looking it is still indexing: an upgrade with hours to go read "Up to date" at every pause.
+    var passGoesOn: Bool { indexState == .idle && restartAfterPause && fsReconcileInFlight }
     /// Any embedding work in flight: a full index pass or a background FSEvents reconcile. The
     /// throughput readout follows this, not just the full pass.
     var isWorking: Bool { indexState == .indexing || !activeRoots.isEmpty }
@@ -2449,6 +2453,7 @@ final class AppModel {
     /// reconciled, and the pass resumes. A resume re-walks the tree but skips every unchanged file:
     /// ~3 us a file (`omni-verify passbench`: 0.07 s at 20k, 0.30 s at 100k), so ~8 s on a
     /// 2.7M-file index. The limit is 20x that, floor 30 s, so the restarts stay near 5% of a pass.
+    /// (A picture is ~10 us while a model upgrade reads media again: `passbench ... upgrade`.)
     private var fsEventsWaitingSince: Date? = nil
     private var fsDrainThenResume = false
     private var fsWaitLimit: TimeInterval { Swift.max(30, Double(indexedFiles) * 60e-6) }
@@ -2879,7 +2884,7 @@ final class AppModel {
     /// carries one figure; folder-add passes only their roots' own, and the last of them to finish
     /// is the answer - so it is nil unless every active root has one.
     var indexTimeLeft: Double? {
-        if isIndexing { return progress.secondsLeft }
+        if isIndexing || passGoesOn { return progress.secondsLeft }
         let rs = activeRoots.compactMap { progress.perRoot[$0] }.filter { $0.done < $0.total || $0.total == 0 }
         guard !rs.isEmpty else { return nil }
         let left = rs.compactMap(\.secondsLeft)
@@ -9130,7 +9135,11 @@ final class AppModel {
         pendingCatchUpRoots.removeAll { activeRootsToIndex.contains($0) }
         pendingCatchUpPhotos.removeAll { p in activePhotoSources.contains { $0.id == p.id } }
         indexGen += 1; let gen = indexGen
-        progress = IndexProgress()
+        // One that goes on from a pause keeps what was said of it until its own first word: only a
+        // paused pass ends with time left (Indexer.PausedWork).
+        var fresh = IndexProgress()
+        if progress.cancelled, !force { (fresh.secondsLeft, fresh.timeDone, fresh.currentPath) = (progress.secondsLeft, progress.timeDone, progress.currentPath) }
+        progress = fresh
         startRateSampler()
         // The pass is committed: clear any STALE cancel left by a deferred removal/restart chain.
         // Without this, the pre-flight isCancelled check below reads the old cancel and aborts this

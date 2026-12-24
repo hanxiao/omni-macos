@@ -5312,3 +5312,42 @@ lower bound.
   (pi.log shares 41% of its text with events.jsonl, session files 22%). To look at again after the upgrade.
 - LATENCY BEFORE 0.23, from serving.log, 8 to 23 December: p50 762 ms, p90 2,302, p99 5,130, max 10,083 over 344
   searches. To be read again on 0.23 after some days.
+
+## The upgrade on a Mac that never rests (2026-12-23)
+
+Han's own index went from v5 to v5.1: 590,000 files, 194,000 of them pictures, recordings and videos to read again,
+with agents writing files all the while. Settings said "less than a minute left" with 167,000 pictures to go, and the
+GPU was busy a quarter of the time. Followed for two hours from outside (110 one-second samples of the live app, its
+own GPU time from ioreg, the index read-only), then reproduced on a generated corpus.
+
+- THE TIME LEFT COUNTED ONLY WHAT HAD CHANGED. `isWork` asked for a file's date and size and not whether a rule reads
+  it again, so a media campaign - and a forced pass - was no work at all: `time-left 0.0s` from the first second to
+  the last. It asks what the pass asks now (`rereadsNow`).
+- A PAUSED PASS FORGOT WHAT IT KNEW. File events pause it every half minute on a Mac at work, and each new pass counted
+  from nothing: a second walk over every folder, headers of 21,000 recordings and videos read again, no estimate until
+  that ended, if it did before the next pause, and a bar that ran 1% to 90% and back. `Indexer.PausedWork` carries the
+  work left, what was said of it, and the clock time the parts took against what the costs priced, which is how the
+  time file events take gets into the estimate. Same settings only, never after a `.discard`, never for a forced pass;
+  the count walk goes a root at a time, so a pause keeps the roots it has. The bar is the share of the time
+  (`IndexProgress.timeDone`), and Settings goes on saying "Indexing..." while events are taken in
+  (`AppModel.passGoesOn`): it said "Up to date" for two seconds at every pause.
+- EVERY RESUME ASKED THE INDEX ABOUT EVERY FINISHED PICTURE, ONE AT A TIME: a statement prepared and SQLite's read lock
+  taken for each. `passbench <v5.1> 100000 images 3 upgrade`, which is that case: 16 us a file against 2.7 with no
+  upgrade open, and the pause limit (`fsWaitLimit`) was set by the 2.7. Asked of a wave at once
+  (`VectorStore.mediaWritten`, `askRereadsAhead`), one read transaction a hold for every lookup of `lookupInHolds`:
+  10-11 us. In the samples this was 4 of 110 s with an eighth of the pictures done, and it grows with them.
+- A VIDEO WAS PRICED AT THREE TIMES ITS MEMORY. `estimatedDecodedBytes` gave a clip's 32 frames the 12 bytes a pixel of a
+  preprocessed picture; they are held as decoded, at 4. At 403 MB each, the 1 GB a default install gives the decode
+  stage let one clip decode while one waited for the GPU, whatever the Mac. At 134 MB (`imgindex <model> <dir> video 3`,
+  three rounds, arms alternating): 84 clips in HD 48 s -> 17 s, footprint 2.5 -> 2.6 GB, the decoder's own process
+  146 -> 190 MB; ten 4K clips 7.3 -> 3.4 s, 3.4 GB either way.
+- TOGETHER, through the app: 60,000 notes, 1,300 pictures and 168 clips upgraded with a file changing every 2 s: 217, 215 and
+  226 s before, 176, 179, 179 and 167 after, with Han's own upgrade on the same GPU throughout. The first estimate was
+  199 s for 176.
+- WHAT IT WAS NOT. The pauses looked like the reason it was slow and were the smaller part: of the 110 samples 54% were
+  embedding, 21% the agents' new files (work, not waste), 20% everything else, waiting for a decode most of that.
+  The footprint of 22-24 GB for a minute or two at a time was the decision model, loaded for an agent's `decide`,
+  not indexing (audio peaks at +1.5 GB, pictures at 5 GB in all).
+- A MINUTE WITH NOTHING STORED is one long video: a new one among the file events is embedded whole before its rows are
+  written (`streamedVideo`, waiting on `copyCGImage` frame by frame). Caught by a trap that samples the app after 45 s
+  without a stored file. Four such minutes earlier, 18:25 to 18:29, were most likely the same and were not sampled.

@@ -4413,6 +4413,8 @@ public final class VectorStore: @unchecked Sendable {
     /// queue ten times or more, and waits out one hold each time. Counted in keys, a hold was as long
     /// as the Mac was slow: 4,096 paths took 57 ms (median) at the priority a background app runs at, and
     /// a served search a second. `body` answers one key; `begin` prepares the statements of a hold.
+    /// One read transaction a hold: without it each key took SQLite's read lock and gave it back, which
+    /// was most of what a key cost (index.md, "The upgrade on a Mac that never rests").
     static let lookupHold: UInt64 = 4_000_000   // ns
     private func lookupInHolds<Key>(_ keys: [Key], begin: () -> ((Key) -> Void)?, end: () -> Void) {
         var i = 0
@@ -4420,6 +4422,8 @@ public final class VectorStore: @unchecked Sendable {
             queue.sync {
                 defer { end() }
                 guard dbOpen(), let body = begin() else { i = keys.count; return }
+                let reading = sqlite3_get_autocommit(db) != 0 && sqlite3_exec(db, "BEGIN;", nil, nil, nil) == SQLITE_OK
+                defer { if reading { sqlite3_exec(db, "COMMIT;", nil, nil, nil) } }
                 let until = DispatchTime.now().uptimeNanoseconds + Self.lookupHold
                 repeat { body(keys[i]); i += 1 }
                     while i < keys.count && (i & 15 != 0 || DispatchTime.now().uptimeNanoseconds < until)
@@ -4870,30 +4874,33 @@ public final class VectorStore: @unchecked Sendable {
         return out
     }
 
-    /// Whether a file holds rows of a picture or a sound (any kind but text) and its rows were last
-    /// written before `since`: the media re-read's question (Indexer.mediaOwed). Its own rows, in
-    /// its window (the dedup paths' containment window: a row missed there is a picture read again);
-    /// the date only for a file that has one.
-    public func holdsMedia(path: String, writtenBefore since: Double) -> Bool {
-        queue.sync {
-            guard dbOpen(), let id = filePaths.id(path), Int(id) < fileChunkCount.count, fileChunkCount[Int(id)] > 0,
-                  kindCode.count == rows.count else { return false }
-            let text = kindID[FileKind.text.rawValue].map(Int.init) ?? -1
-            let dead = deadRows
-            var media = false
-            for i in containmentWindowLocked(id) where fileID[i] == id && Int(kindCode[i]) != text && !dead.contains(Int32(i)) {
-                media = true
-                break
-            }
-            guard media else { return false }
-            var stmt: OpaquePointer?
-            defer { sqlite3_finalize(stmt) }
-            guard sqlite3_prepare_v2(db, """
+    /// Which of these files hold rows of a picture or a sound (any kind but text) last written before
+    /// `since`: the media re-read's question (Indexer.mediaOwed). Its own rows, in its window (the
+    /// dedup paths' containment window: a row missed there is a picture read again); the date only for
+    /// a file that has one. Asked of many at once: a statement prepared per file was five times what
+    /// the rest of an unchanged file costs a pass.
+    public func mediaWritten(before since: Double, among paths: [String]) -> Set<String> {
+        var out = Set<String>()
+        var stmt: OpaquePointer?
+        lookupInHolds(paths, begin: {
+            guard kindCode.count == rows.count, sqlite3_prepare_v2(db, """
                 SELECT f.indexed_at FROM files f JOIN dirs d ON d.id = f.dir_id WHERE d.path = ? AND f.name = ?;
-                """, -1, &stmt, nil) == SQLITE_OK else { return false }
-            bindPath(stmt, 1, path)
-            return sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_double(stmt, 0) < since
-        }
+                """, -1, &stmt, nil) == SQLITE_OK else { return nil }
+            let text = kindID[FileKind.text.rawValue].map(Int.init) ?? -1
+            return { [self] path in
+                guard let id = filePaths.id(path), Int(id) < fileChunkCount.count, fileChunkCount[Int(id)] > 0 else { return }
+                var media = false
+                for i in containmentWindowLocked(id) where fileID[i] == id && Int(kindCode[i]) != text && !deadRows.contains(Int32(i)) {
+                    media = true
+                    break
+                }
+                guard media else { return }
+                sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
+                bindPath(stmt, 1, path)
+                if sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_double(stmt, 0) < since { out.insert(path) }
+            }
+        }, end: { sqlite3_finalize(stmt); stmt = nil })
+        return out
     }
 
     /// Index status for ONLY the given paths, for the serving layer's per-file lookup. Same shape

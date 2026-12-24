@@ -242,10 +242,22 @@ enum KernelAB {
         }
     }
 
-    /// Index a folder of images end to end on a scratch store, the indexer's own pipeline:
-    /// omni-verify imgindex <modelDir> <imageDir> [--whole-screens]
-    static func imageIndex(modelDir: URL, dir: URL) async throws {
+    /// Index a folder of images, or of videos, end to end on a scratch store, the indexer's own pipeline,
+    /// under the memory setting a new install has (3 GB for indexing):
+    /// omni-verify imgindex <modelDir> <dir> [image|video] [GB]
+    static func imageIndex(modelDir: URL, dir: URL, kind: FileKind, headroomGB: Double) async throws {
         let engine = try await OmniEngine.loadValidated(modelDir: modelDir, keepVision: true, keepAudio: false)
+        omniSetMemoryHeadroom(Int(headroomGB * 1e9), residentBytes: MLX.Memory.activeMemory)
+        // This process's footprint and the decoder's, which is another process: its clips are not in ours.
+        final class Peak: @unchecked Sendable { let l = NSLock(); var ours = 0.0, stop = false }
+        let peak = Peak()
+        Thread.detachNewThread {
+            while !peak.l.withLock({ peak.stop }) {
+                let f = churnFootprintMB(); peak.l.withLock { peak.ours = max(peak.ours, f) }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
+        defer { peak.l.withLock { peak.stop = true } }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("imgidx-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -255,14 +267,14 @@ enum KernelAB {
         let t0 = Date()
         let n: Int = await withCheckedContinuation { cont in
             let lock = NSLock(); var fired = false
-            idx.index(roots: [dir], settings: IndexSettings(enabledKinds: [.image]), force: true) { p in
+            idx.index(roots: [dir], settings: IndexSettings(enabledKinds: [kind]), force: true) { p in
                 guard p.done else { return }
                 lock.lock(); let go = !fired; fired = true; lock.unlock()
                 if go { cont.resume(returning: p.embedded) }
             }
         }
         let s = -t0.timeIntervalSinceNow
-        print(String(format: "IMGINDEX %d images in %.2fs => %.1f images/s", n, s, Double(n) / s))
+        print(String(format: "IMGINDEX %d %@s in %.2fs => %.1f/s; peak footprint %.0f MB", n, kind.rawValue, s, Double(n) / s, peak.l.withLock { peak.ours }))
     }
 
     /// A thread whose MLX work goes to a stream made for it.
