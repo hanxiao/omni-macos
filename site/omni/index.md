@@ -1,6 +1,6 @@
 # Omni: search your Mac by meaning
 
-Describe what you are looking for, in any language. Omni finds it in your documents, code, photos, recordings and videos, and takes you to the page, line or moment. It runs entirely on your Mac. Once the model is downloaded, it works airgapped.
+Documents, photos, audio and video. All on your Mac's GPU or Neural Engine (ANE).
 
 Free and open source. v0.23.1, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/omni/Omni-0.23.1.dmg. Source: https://github.com/hanxiao/omni-macos
 
@@ -23,8 +23,8 @@ Open one and you are there: Preview on the page with the words highlighted, your
 
 - Search with a file: Drop a file on the search field, or choose Find Similar on a result. One photo of a sunset finds the others.
 - Turn scans into Markdown: The page, its Markdown and the finished text side by side, tables and formulas included. This page took an M3 Ultra three seconds.
-- Go back to what was on screen: Turn on Screenshots and Omni keeps your last 30 days on a timeline you can scrub or search. It is off until you do.
-- See a folder as a map: Files that mean similar things sit close together. Here the scans, in brown, landed beside the papers they were made from.
+- Go back to what was on screen: Turn on Screenshots and Omni keeps your last 30 days on a timeline you can scrub or search. Drag over part of a shot to search by it. It is off until you turn it on.
+- See a folder as a map: Files about the same thing form a place, and Omni names it. Zoom in for the places inside it, or click a file for the ten most like it.
 
 - Filters: Type `type:image`, `in:Documents`, `date:month` or `-ext:pdf` among your words.
 - Always current: New, changed, renamed and deleted files are picked up as they happen.
@@ -32,7 +32,7 @@ Open one and you are there: Preview on the page with the words highlighted, your
 - Folders: Browse, sort, Quick Look and drag files out as you do in Finder.
 - Shortcuts, Siri: Search from a shortcut, by voice, or on text selected in any app.
 - Clipboard: What you copied, kept and searchable, if you turn it on.
-- Neural Engine: Embed on the Neural Engine (ANE) and leave the GPU to other apps.
+- Neural Engine: One switch moves indexing from the GPU to the Neural Engine (ANE): 5 W instead of 70 on an M3 Ultra, and the GPU stays free.
 - Decisions: An optional model that answers yes or no, picks an option or scores a text.
 
 ## Two short films
@@ -101,7 +101,7 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **Which Macs does Omni run on?** Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more.
 
-**Can I install Omni with Homebrew?** Yes: brew install --cask omni. It is the same app as in the disk image, and it updates itself the same way.
+**Can I install Omni with Homebrew?** Yes: brew install omni. It is the same app as in the disk image, and it updates itself the same way.
 
 **How long does the first index take?** It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.
 
@@ -191,7 +191,7 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **What are image and video tags?** Short labels such as "cat, couch, crib", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings > Content.
 
-**What is the folder map?** Right-click a folder and choose Visualize > UMAP or PCA to lay out its indexed files in 2D by embedding similarity. Clicking a file highlights its 10 nearest neighbors; the map reads existing vectors and embeds nothing.
+**What is the folder map?** Right-click a folder and choose Show Map to see its indexed files laid out by meaning. Files about the same thing form a place, which Omni names, with the file that fits the name best above it. Scroll or pinch to zoom: a place shows the places inside it, and near enough every file has its name. Click a file for the ten files nearest to it, double-click to open it. The map reads the index and embeds nothing.
 
 ### Transcription (OCR)
 
@@ -222,6 +222,8 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 **What is left out of screenshots?** Omni's own windows, the pointer, and the apps you add under Settings > Files > Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.
 
 **How do I browse and delete screenshots?** Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear on the sidebar row's context menu removes everything.
+
+**Can I search by part of a screenshot?** Yes. Drag over the part on the timeline and choose Find Similar from the menu that opens. The same menu transcribes, copies, shares or opens that part as a picture. Drag its edges to change it, or drag from inside it to take it out as a file. With nothing selected, right-click acts on the whole shot, and Option-drag takes the whole shot out.
 
 **How much disk do screenshots use?** Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Files > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.
 

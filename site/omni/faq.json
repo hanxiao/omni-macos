@@ -20,7 +20,7 @@
     },
     {
      "q": "Can I install Omni with Homebrew?",
-     "a": "Yes: brew install --cask omni. It is the same app as in the disk image, and it updates itself the same way.",
+     "a": "Yes: brew install omni. It is the same app as in the disk image, and it updates itself the same way.",
      "shortcut": ""
     },
     {
@@ -236,7 +236,7 @@
     },
     {
      "q": "What is the folder map?",
-     "a": "Right-click a folder and choose Visualize > UMAP or PCA to lay out its indexed files in 2D by embedding similarity. Clicking a file highlights its 10 nearest neighbors; the map reads existing vectors and embeds nothing.",
+     "a": "Right-click a folder and choose Show Map to see its indexed files laid out by meaning. Files about the same thing form a place, which Omni names, with the file that fits the name best above it. Scroll or pinch to zoom: a place shows the places inside it, and near enough every file has its name. Click a file for the ten files nearest to it, double-click to open it. The map reads the index and embeds nothing.",
      "shortcut": ""
     }
    ]
@@ -313,6 +313,11 @@
      "q": "How do I browse and delete screenshots?",
      "a": "Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear on the sidebar row's context menu removes everything.",
      "shortcut": "⌘="
+    },
+    {
+     "q": "Can I search by part of a screenshot?",
+     "a": "Yes. Drag over the part on the timeline and choose Find Similar from the menu that opens. The same menu transcribes, copies, shares or opens that part as a picture. Drag its edges to change it, or drag from inside it to take it out as a file. With nothing selected, right-click acts on the whole shot, and Option-drag takes the whole shot out.",
+     "shortcut": ""
     },
     {
      "q": "How much disk do screenshots use?",

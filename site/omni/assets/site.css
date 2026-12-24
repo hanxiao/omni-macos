@@ -55,9 +55,9 @@ button { font: inherit; color: inherit; }
 
 /* Hero */
 .hero { padding-top: 56px; }
-.hero-text { max-width: 760px; }
+.hero-text { max-width: 60rem; }
 h1 { font-size: clamp(42px, 6.4vw, 76px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; text-wrap: balance; }
-.lede { margin-top: 20px; max-width: 38em; font-size: clamp(18px, 1.8vw, 21px); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+.lede { margin-top: 20px; max-width: 46em; font-size: clamp(18px, 1.8vw, 21px); line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
 .lede strong { color: var(--ink); font-weight: 550; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .fine { margin-top: 14px; font-size: 14px; color: var(--ink-2); }
@@ -153,6 +153,7 @@ h3 { font-size: 21px; line-height: 1.25; letter-spacing: -.015em; font-weight: 6
 .ways dt { font-weight: 600; font-size: 16px; }
 .ways dd { margin-top: 7px; }
 .cmd { display: flex; align-items: center; gap: 8px; padding: 9px 9px 9px 13px; border-radius: 10px; background: var(--bg-2); }
+.brew { height: 48px; padding: 0 10px 0 20px; border-radius: 24px; } .brew code { font-size: 15px; padding-right: 8px; }
 .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 13.5px; scrollbar-width: none; }
 .cmd button, .cite button { flex: none; height: 28px; padding: 0 11px; border: 0; border-radius: 14px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); font-size: 13px; font-weight: 550; cursor: pointer; }
 .cmd button:hover, .cite button:hover { background: var(--line); }

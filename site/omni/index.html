@@ -28,7 +28,7 @@
 
   <link rel="icon" type="image/png" href="assets/favicon.png?v=ff47fa95" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=7b3f6d6e" />
-  <link rel="stylesheet" href="assets/site.css?v=76595e68" />
+  <link rel="stylesheet" href="assets/site.css?v=d386bbe8" />
   <link rel="preload" as="image" href="assets/clips/boats-light.webp?v=7b19a146" media="(min-width: 760.02px) and (prefers-color-scheme: light)" fetchpriority="high" />
   <link rel="preload" as="image" href="assets/clips/boats-dark.webp?v=4e11c138" media="(min-width: 760.02px) and (prefers-color-scheme: dark)" fetchpriority="high" />
   <link rel="preload" as="image" href="assets/clips/boats-light-phone.webp?v=24282f9c" media="(max-width: 760px) and (prefers-color-scheme: light)" fetchpriority="high" />
@@ -55,7 +55,7 @@
         "isAccessibleForFree": true,
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-        "featureList": ["Search by meaning in any language", "Results at the page, line, slide, cell range or moment", "Search by a file and find similar files", "OCR to Markdown", "Search across linked Macs", "Searchable screenshot timeline", "Folder maps", "Command line, MCP server and HTTP API"],
+        "featureList": ["Runs on the GPU or the Neural Engine (ANE)", "Search by meaning in any language", "Results at the page, line, slide, cell range or moment", "Search by a file and find similar files", "OCR to Markdown", "Search across linked Macs", "Searchable screenshot timeline", "Folder maps", "Command line, MCP server and HTTP API"],
         "screenshot": "https://hanxiao.io/omni/assets/clips/boats-light.webp",
         "image": "https://hanxiao.io/omni/assets/icon.png",
         "author": { "@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/" },
@@ -106,10 +106,11 @@
       <div class="wrap">
         <div class="hero-text">
           <h1 id="title">Search your Mac <br />by meaning.</h1>
-          <p class="lede">Describe what you are looking for, in any language. Omni finds it in your documents, code, photos, recordings and videos, and takes you to the page, line or moment. <strong>It runs entirely on your Mac.</strong> Once the model is downloaded, it works airgapped.</p>
+          <p class="lede">Documents, photos, audio and video. <strong>All on your Mac's GPU or Neural Engine (ANE).</strong></p>
           <div class="actions">
             <a class="btn go" data-dl href="Omni-0.23.1.dmg">Download for Mac</a>
             <a class="btn plain" href="https://github.com/hanxiao/omni-macos"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Source on GitHub</a>
+            <div class="cmd brew"><code>brew install omni</code><button data-copy>Copy</button></div>
           </div>
           <p class="fine" id="dl-note" role="status">Free and open source. <span class="dl-ver">v0.23.1</span> for Apple silicon, macOS 14 or later.</p>
         </div>
@@ -174,12 +175,12 @@
             <div class="crop wide" data-loop="ocr"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/ocr-dark.webp?v=d723bc64" /><img src="assets/clips/ocr-light.webp?v=c85bf50c" width="2240" height="1400" loading="lazy" alt="The OCR workspace: a scanned handout, its Markdown source and the rendered result" /></picture></div>
           </article>
           <article class="card">
-            <div class="say"><h3>Go back to what was on screen</h3><p>Turn on Screenshots and Omni keeps your last 30 days on a timeline you can scrub or search. It is off until you do.</p></div>
+            <div class="say"><h3>Go back to what was on screen</h3><p>Turn on Screenshots and Omni keeps your last 30 days on a timeline you can scrub or search. Drag over part of a shot to search by it. It is off until you turn it on.</p></div>
             <div class="crop" data-loop="timeline"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/timeline-dark.webp?v=53acbbc2" /><img src="assets/clips/timeline-light.webp?v=3abc5484" width="2240" height="1400" loading="lazy" alt="The screenshot timeline: one shot of the day above a track with a dot for each shot" /></picture></div>
           </article>
           <article class="card">
-            <div class="say"><h3>See a folder as a map</h3><p>Files that mean similar things sit close together. Here the scans, in brown, landed beside the papers they were made from.</p></div>
-            <div class="crop"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/map-dark.webp?v=74e715d5" /><img src="assets/clips/map-light.webp?v=3a74bcaf" width="2240" height="1400" loading="lazy" alt="A map of a folder with 1,270 files, one dot per file, coloured by kind: images, videos, audio, text and scans" /></picture></div>
+            <div class="say"><h3>See a folder as a map</h3><p>Files about the same thing form a place, and Omni names it. Zoom in for the places inside it, or click a file for the ten most like it.</p></div>
+            <div class="crop"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/clips/map-dark.webp?v=cc6671ed" /><img src="assets/clips/map-light.webp?v=31b5c650" width="2240" height="1400" loading="lazy" alt="A folder as a map: islands of files with places on them, each named and with a picture" /></picture></div>
           </article>
         </div>
         <dl class="more">
@@ -189,7 +190,7 @@
           <div><dt>Folders</dt><dd>Browse, sort, Quick Look and drag files out as you do in Finder.</dd></div>
           <div><dt>Shortcuts, Siri</dt><dd>Search from a shortcut, by voice, or on text selected in any app.</dd></div>
           <div><dt>Clipboard</dt><dd>What you copied, kept and searchable, if you turn it on.</dd></div>
-          <div><dt>Neural Engine</dt><dd>Embed on the Neural Engine (ANE) and leave the GPU to other apps.</dd></div>
+          <div><dt>Neural Engine</dt><dd>One switch moves indexing from the GPU to the Neural Engine (ANE): 5 W instead of 70 on an M3 Ultra, and the GPU stays free.</dd></div>
           <div><dt>Decisions</dt><dd>An optional model that answers yes or no, picks an option or scores a text.</dd></div>
         </dl>
       </div>
@@ -287,7 +288,7 @@ Ava Moreno | Bride | 4 | Vegetarian | Yes
       <div class="wrap">
         <h2 id="faq-title">Questions</h2>
         <div class="qa"><!-- build:faq --><details><summary>Does anything leave my Mac?</summary><div class="a">Not from indexing, search, tagging or OCR: they run on the Mac. The network is used to download models, to check for a new version once a day, and to talk to Macs you link, directly and encrypted. Benchmark timings are sent only if you turn on Share results. With the network off, everything but those keeps working.</div></details><details><summary>How is Omni different from Spotlight?</summary><div class="a">Spotlight is quick at app names, file names and exact words. Omni compares the meaning of what you type with what is in each file, so it finds a photo by what it shows, a recording by what is said in it and a note written in another language, and it names the page, line or moment. The two work side by side.</div></details><details><summary>Which Macs does Omni run on?</summary><div class="a">Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more.</div></details><details><summary>What does Omni download on first launch?</summary><div class="a">The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.</div></details><details><summary>How long does the first index take?</summary><div class="a">It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.</div></details><details><summary>How do I connect Claude Code or another MCP client?</summary><div class="a">In Settings &gt; Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni <code>http://127.0.0.1:51234/mcp</code>. Claude Desktop installs Omni from the .mcpb file of the latest release instead, and needs no server.</div></details><details><summary>What does Omni cost?</summary><div class="a">Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.</div></details><details><summary>How do I remove Omni?</summary><div class="a">Quit it and drag it from Applications to the Trash. The models, the index and the caches are in ~/Library/Application Support/Omni; delete that folder too. Your own files are never changed by indexing.</div></details><!-- /build:faq --></div>
-        <!-- build:more-faq --><p class="after"><a href="help/">All 77 questions and answers</a></p><!-- /build:more-faq -->
+        <!-- build:more-faq --><p class="after"><a href="help/">All 78 questions and answers</a></p><!-- /build:more-faq -->
       </div>
     </section>
 
@@ -315,7 +316,7 @@ Ava Moreno | Bride | 4 | Vegetarian | Yes
         <h2 id="end-title">Try it on your own files</h2>
         <p class="intro">Open the disk image, drag Omni to Applications, pick your folders. You can search while it indexes.</p>
         <div class="actions"><a class="btn go" data-dl href="Omni-0.23.1.dmg">Download for Mac</a></div>
-        <p class="fine">Free. Apple silicon, macOS 14 or later. With Homebrew: <code>brew install --cask omni</code></p>
+        <p class="fine">Free. Apple silicon, macOS 14 or later. With Homebrew: <code>brew install omni</code></p>
         <img class="mound" src="assets/mole-mound.webp?v=b1b68845" width="640" height="591" alt="" loading="lazy" />
       </div>
     </section>
@@ -326,7 +327,7 @@ Ava Moreno | Bride | 4 | Vegetarian | Yes
       <div>
         <h3>Omni <span class="dl-ver">v0.23.1</span></h3>
         <p>Signed and notarized by Apple. MD5 <code class="dl-md5">d090a0a3c1bef3f408d853a5b1b83ce5</code></p>
-        <p>The code is Apache 2.0. The model weights are CC BY-NC 4.0.</p>
+        <p>The code is Apache 2.0. The model weights are CC BY-NC 4.0. The photos in the folder map are from COCO, <a href="https://github.com/hanxiao/omni-macos/blob/main/Tools/readme/map-photos.tsv">CC BY 2.0</a>.</p>
       </div>
       <div>
         <h3>Learn more</h3>
@@ -348,6 +349,6 @@ Ava Moreno | Bride | 4 | Vegetarian | Yes
       </div>
     </div>
   </footer>
-  <script src="assets/site.js?v=9051500f" defer></script>
+  <script src="assets/site.js?v=33964468" defer></script>
 </body>
 </html>

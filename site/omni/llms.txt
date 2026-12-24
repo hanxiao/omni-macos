@@ -1,12 +1,12 @@
 # Omni
 
-> Omni is a free, open source Mac app that finds files by what is in them: documents, code, PDFs, slides, spreadsheets, photos, recordings and videos, in any language. Indexing, search and OCR run on the Mac. Agents use the same search through a command line, MCP or HTTP.
+> Omni is a free, open source Mac app that finds files by what is in them: documents, code, PDFs, slides, spreadsheets, photos, recordings and videos, in any language. Indexing, search and OCR run on the Mac, on the GPU or the Neural Engine (ANE). Agents use the same search through a command line, MCP or HTTP.
 
 v0.23.1, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/omni/Omni-0.23.1.dmg (signed and notarized; checksum and version in https://hanxiao.io/omni/latest.json)
 
 ## Set it up for a user
 
-1. Check for it: `ls /Applications/Omni.app`. If it is missing, ask the user before installing. Then `brew install --cask omni`, or without Homebrew: `curl -LO https://hanxiao.io/omni/Omni-0.23.1.dmg`, compare `md5 -q` with latest.json, `hdiutil attach` it, and copy Omni.app to /Applications.
+1. Check for it: `ls /Applications/Omni.app`. If it is missing, ask the user before installing. Then `brew install omni`, or without Homebrew: `curl -LO https://hanxiao.io/omni/Omni-0.23.1.dmg`, compare `md5 -q` with latest.json, `hdiutil attach` it, and copy Omni.app to /Applications.
 2. The user opens Omni once, lets it download its search model (1.9 GB) and adds folders. Do not answer macOS permission prompts for them.
 3. Use the command line. It needs no server and no token: `/Applications/Omni.app/Contents/Helpers/omni search "what you are looking for"`. Settings > Serving > Install links it to `omni` on the PATH.
 4. Keep the instructions: `omni skill` prints a SKILL.md made from the app's own tool definitions. For Claude Code: `mkdir -p ~/.claude/skills/omni-local-search && omni skill > ~/.claude/skills/omni-local-search/SKILL.md`.

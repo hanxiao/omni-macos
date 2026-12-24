@@ -16,7 +16,7 @@
   <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="../assets/favicon.png?v=ff47fa95" />
-  <link rel="stylesheet" href="../assets/site.css?v=76595e68" />
+  <link rel="stylesheet" href="../assets/site.css?v=d386bbe8" />
 </head>
 <body>
   <header class="bar" id="bar"><div class="wrap">
@@ -30,7 +30,7 @@
 <article id="what-is-omni"><h3>What is Omni?</h3><p>A native macOS app that finds files by what is in them. A model on your Mac turns text, PDFs, Office files, images, audio and video into vectors in one space, and a search ranks files by how close they are to what you typed. Linked Macs extends the same search to your other Macs running Omni.</p></article>
 <article id="how-is-omni-different-from-spotlight"><h3>How is Omni different from Spotlight?</h3><p>Spotlight is quick at app names, file names and exact words. Omni compares the meaning of what you type with what is in each file, so it finds a photo by what it shows, a recording by what is said in it and a note written in another language, and it names the page, line or moment. The two work side by side.</p></article>
 <article id="which-macs-does-omni-run-on"><h3>Which Macs does Omni run on?</h3><p>Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more.</p></article>
-<article id="can-i-install-omni-with-homebrew"><h3>Can I install Omni with Homebrew?</h3><p>Yes: brew install --cask omni. It is the same app as in the disk image, and it updates itself the same way.</p></article>
+<article id="can-i-install-omni-with-homebrew"><h3>Can I install Omni with Homebrew?</h3><p>Yes: brew install omni. It is the same app as in the disk image, and it updates itself the same way.</p></article>
 <article id="how-long-does-the-first-index-take"><h3>How long does the first index take?</h3><p>It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.</p></article>
 <article id="what-does-omni-cost"><h3>What does Omni cost?</h3><p>Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.</p></article>
 <article id="what-does-omni-download-on-first-launch"><h3>What does Omni download on first launch?</h3><p>The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.</p></article>
@@ -81,7 +81,7 @@
 </section>
 <section class="topic" id="tags-and-the-folder-map"><h2>Tags and the folder map</h2>
 <article id="what-are-image-and-video-tags"><h3>What are image and video tags?</h3><p>Short labels such as "cat, couch, crib", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings &gt; Content.</p></article>
-<article id="what-is-the-folder-map"><h3>What is the folder map?</h3><p>Right-click a folder and choose Visualize &gt; UMAP or PCA to lay out its indexed files in 2D by embedding similarity. Clicking a file highlights its 10 nearest neighbors; the map reads existing vectors and embeds nothing.</p></article>
+<article id="what-is-the-folder-map"><h3>What is the folder map?</h3><p>Right-click a folder and choose Show Map to see its indexed files laid out by meaning. Files about the same thing form a place, which Omni names, with the file that fits the name best above it. Scroll or pinch to zoom: a place shows the places inside it, and near enough every file has its name. Click a file for the ten files nearest to it, double-click to open it. The map reads the index and embeds nothing.</p></article>
 </section>
 <section class="topic" id="transcription-ocr"><h2>Transcription (OCR)</h2>
 <article id="what-is-the-ocr-workspace"><h3>What is the OCR workspace? <kbd>⌥⌘O</kbd></h3><p>A mode that transcribes PDFs and images to Markdown on your Mac with the jina-ocr-v1 model: tables as HTML, formulas as LaTeX. Toggle it with the toolbar button or ⌥⌘O. Indexing pauses while a document is transcribed.</p></article>
@@ -100,6 +100,7 @@
 <article id="when-is-a-screenshot-taken"><h3>When is a screenshot taken?</h3><p>Every 5 seconds while you type, click or scroll, once more when you stop, then at longer intervals while the screen stays as it was. A screen that has not changed stores nothing. Every stored shot is on the timeline; only a shot that differs enough from the recent ones is added to the index.</p></article>
 <article id="what-is-left-out-of-screenshots"><h3>What is left out of screenshots?</h3><p>Omni's own windows, the pointer, and the apps you add under Settings &gt; Files &gt; Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.</p></article>
 <article id="how-do-i-browse-and-delete-screenshots"><h3>How do I browse and delete screenshots? <kbd>⌘=</kbd></h3><p>Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear on the sidebar row's context menu removes everything.</p></article>
+<article id="can-i-search-by-part-of-a-screenshot"><h3>Can I search by part of a screenshot?</h3><p>Yes. Drag over the part on the timeline and choose Find Similar from the menu that opens. The same menu transcribes, copies, shares or opens that part as a picture. Drag its edges to change it, or drag from inside it to take it out as a file. With nothing selected, right-click acts on the whole shot, and Option-drag takes the whole shot out.</p></article>
 <article id="how-much-disk-do-screenshots-use"><h3>How much disk do screenshots use?</h3><p>Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings &gt; Files &gt; Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.</p></article>
 <article id="can-agents-use-my-screenshots"><h3>Can agents use my screenshots?</h3><p>Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. Linked Macs find screenshots as they find other files.</p></article>
 </section>
@@ -131,6 +132,6 @@
 </section>
 </div></div>
   </main>
-  <script src="../assets/site.js?v=9051500f" defer></script>
+  <script src="../assets/site.js?v=33964468" defer></script>
 </body>
 </html>

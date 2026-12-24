@@ -6,8 +6,11 @@
 
 ### Search your Mac by meaning
 
-Describe a file in any language and Omni finds it: documents, code, PDFs, slides, photos, recordings and videos.<br>
-It runs entirely on the Mac, and gives AI agents the same search over a command line, MCP and HTTP.
+Documents, photos, audio and video. **All on your Mac's GPU or Neural Engine (ANE).**
+
+```sh
+brew install omni
+```
 
 **[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)**
 
@@ -26,15 +29,9 @@ It runs entirely on the Mac, and gives AI agents the same search over a command 
 
 ## Installation
 
-Download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
-[Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications, or install
-it with Homebrew:
-
-```sh
-brew install --cask omni
-```
-
-Omni runs on Apple silicon with macOS 14 or later, and updates itself.
+`brew install omni`, or download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
+[Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications. Omni runs
+on Apple silicon with macOS 14 or later, and updates itself.
 
 A [film of two and a half minutes](https://hanxiao.io/omni/#films) shows how it works.
 
@@ -139,20 +136,21 @@ running it, screen a page for injected instructions, route a ticket or rank a li
 
 ### Folder map
 
-File > Visualize projects the embeddings of the files in a folder to two dimensions with UMAP or
-PCA and draws each file as a point colored by kind. Related files lie close together: in this folder
-the scanned pages (brown) are beside the papers they were made from.
+Right-click a folder and choose Show Map to see its files laid out by meaning. Files about the same
+thing form a place. The model names each place in a word of its own vocabulary and puts the file that
+fits the word best above it. Zoom in for the places inside a place, or click a file for the ten
+nearest to it. The layout is UMAP over the embeddings the index already holds.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/map-dark.webp">
-  <img src="docs/assets/readme/map-light.webp" alt="A UMAP projection of a folder, one point per file, colored by kind">
+  <img src="docs/assets/readme/map-light.webp" alt="A folder as a map: islands of files with places on them, each named and with a picture">
 </picture>
 
 ### Screenshots and clipboard history
 
 Both sources are opt-in. With screenshots enabled, Omni records the desktop while the Mac is in use
 and stores the shots as HEVC video. A timeline replays a day, and a search finds a moment by what
-was on screen. With clipboard history enabled, copied text and images are stored as files and
+was on screen. Drag over any part of a shot to search by it, transcribe it or copy it. With clipboard history enabled, copied text and images are stored as files and
 indexed. Both keep 30 days by default.
 
 <picture>
@@ -175,8 +173,10 @@ with keys pinned at pairing.
 
 ### Neural Engine (ANE)
 
-Settings > Performance > Use the Neural Engine (ANE) moves embedding to the Neural Engine and the
-index scan to the CPU, which leaves the GPU to other applications.
+Omni runs on the GPU by default, which is fastest. Settings > Performance > Use the Neural Engine
+(ANE) moves embedding to the Neural Engine and the index scan to the CPU, which leaves the GPU to
+other applications. Indexing text on an M3 Ultra then draws 5 W instead of the GPU's 70 W, at 22,300
+tokens a second instead of 77,600.
 
 <p align="center">
 <picture>
@@ -257,3 +257,4 @@ with Python reference fixtures.
 ## License
 
 [Apache 2.0](LICENSE). Model weights are under the upstream Jina license (CC-BY-NC-4.0).
+The photos in the folder map are from COCO, [CC BY 2.0](Tools/readme/map-photos.tsv).
