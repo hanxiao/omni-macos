@@ -2,6 +2,7 @@ import XCTest
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
+import PDFKit
 @testable import OmniKit
 
 /// A NEW MODEL GENERATION, OLDER MEDIA ROWS. v5.1 keeps v5's text space and moves its pictures and
@@ -222,6 +223,94 @@ final class ModelGenerationTests: XCTestCase {
         }
         Indexer.stampRereads(store: store, settings: IndexSettings(), progress: on, notWalked: [])
         XCTAssertEqual(store.metaGet(Indexer.mediaGenerationMetaKey), ModelGeneration.v5_1.rawValue)
+    }
+
+    /// A PDF that needs a password, holding the blank page a build from before 2026-11-03 stored for it.
+    private func lockedPDF(_ name: String, store: VectorStore, fake: Fake) throws -> URL {
+        let page = root.appendingPathComponent("page-\(name)")
+        var box = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let ctx = CGContext(page as CFURL, mediaBox: &box, nil)!
+        ctx.beginPDFPage(nil); ctx.endPDFPage(); ctx.closePDF()
+        let url = root.appendingPathComponent(name)
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(url: page)).write(to: url, withOptions: [.userPasswordOption: "secret", .ownerPasswordOption: "owner"]))
+        try FileManager.default.removeItem(at: page)
+        XCTAssertEqual(PDFDocument(url: url)?.isLocked, true)
+        var st = stat()
+        XCTAssertEqual(lstat(url.path, &st), 0)
+        let modified = Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9
+        try store.replace(path: url.path, chunks: [IndexedChunk(path: url.path, modified: modified, size: Int(st.st_size), kind: FileKind.scan.rawValue,
+                                                                chunkIndex: 0, snippet: "", embedding: fake.picture(.v5), locator: "Page 1")])
+        return url
+    }
+
+    /// The upgrade reads a locked PDF again and finds nothing in it: its blank page leaves, and is not
+    /// carried into the new model's index as a page of the old one's.
+    func testTheUpgradeRemovesTheBlankPagesOfALockedPDF() throws {
+        let picture = try png("p.png", shade: 0.3)
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let fake = Fake()
+        let locked = try lockedPDF("locked.pdf", store: store, fake: fake)
+        XCTAssertEqual(pass(Indexer(store: store, embedder: fake)).unchanged, 1, "the control: its date and size are the index's, so nothing reads it")
+        XCTAssertEqual(store.chunkCount(path: locked.path), 1)
+
+        fake.generation = .v5_1
+        _ = pass(Indexer(store: store, embedder: fake))
+        XCTAssertEqual(store.chunkCount(path: locked.path), 0, "a locked PDF kept its blank page")
+        XCTAssertEqual(store.chunkCount(path: picture.path), 1)
+    }
+
+    /// AN UPGRADE THAT ENDED BEFORE THIS WAS FIXED (0.22.0 to 0.24.0) stamped itself done with such
+    /// rows left: their dates have not moved and no rule reads them. One pass asks once more, embeds
+    /// nothing that is done, and the question is closed.
+    func testAFinishedUpgradeIsAskedOnceMoreForWhatItLeft() throws {
+        let picture = try png("p.png", shade: 0.3)
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let fake = Fake()
+        let settings = IndexSettings()
+        let locked = try lockedPDF("locked.pdf", store: store, fake: fake)
+        Thread.sleep(forTimeInterval: 0.02)
+        // As 0.24.0 left it.
+        store.metaSet(Indexer.mediaCampaignMetaKey, "\(ModelGeneration.v5_1.rawValue) \(Date().timeIntervalSince1970)")
+        store.metaSet(Indexer.mediaGenerationMetaKey, ModelGeneration.v5_1.rawValue)
+        fake.generation = .v5_1
+        let first = pass(Indexer(store: store, embedder: fake))
+        XCTAssertEqual(store.chunkCount(path: locked.path), 0, "what the upgrade left is still there")
+        XCTAssertEqual(store.chunkCount(path: picture.path), 1)
+        XCTAssertEqual(fake.images, 1)
+        Indexer.stampRereads(store: store, settings: settings, progress: first, notWalked: [])
+
+        // Closed: a row as old as that is not asked about again.
+        let again = try lockedPDF("again.pdf", store: store, fake: fake)
+        store.metaSet(Indexer.mediaCampaignMetaKey, "\(ModelGeneration.v5_1.rawValue) \(Date().timeIntervalSince1970 + 60)")
+        XCTAssertEqual(pass(Indexer(store: store, embedder: fake)).unchanged, 2)
+        XCTAssertEqual(fake.images, 1)
+        XCTAssertEqual(store.chunkCount(path: again.path), 1)
+    }
+
+    /// A picture that could not be read while the upgrade ran keeps its rows, and is read when it can be.
+    func testAPictureNotReadDuringTheUpgradeIsStillOwed() throws {
+        let picture = try png("p.png", shade: 0.3)
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        let fake = Fake()
+        let settings = IndexSettings()
+        Indexer.stampRereads(store: store, settings: settings, progress: pass(Indexer(store: store, embedder: fake)), notWalked: [])
+        fake.generation = .v5_1
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: picture.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: picture.path) }
+        let blocked = pass(Indexer(store: store, embedder: fake))
+        XCTAssertEqual(store.chunkCount(path: picture.path), 1, "a picture that could not be read lost its rows")
+        Indexer.stampRereads(store: store, settings: settings, progress: blocked, notWalked: [])
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: picture.path)
+        let read = pass(Indexer(store: store, embedder: fake))
+        let row = try XCTUnwrap(store.storedChunks(path: picture.path)?.first)
+        XCTAssertGreaterThan(cosine(row.embedding, fake.picture(.v5_1)), 0.99, "it kept the old model's vector for good")
+        Indexer.stampRereads(store: store, settings: settings, progress: read, notWalked: [])
+        XCTAssertEqual(pass(Indexer(store: store, embedder: fake)).unchanged, 1)
+        XCTAssertEqual(fake.images, 2)
     }
 
     /// A screenshot's picture is stored before its text, which the lane adds later. A process killed

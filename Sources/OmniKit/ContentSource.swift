@@ -210,9 +210,10 @@ struct PhotosContentSource: ContentSource {
         guard let image = PhotoLibrary.image(ref, maxDimension: settings.maxImageDimension,
                                              allowNetwork: !settings.skipDataless) else {
             // Passed the locality gate and then decoded to nothing: the other half of the same
-            // story, and the half that produced #17.
+            // story, and the half that produced #17. Not read is not empty: a pass takes an empty
+            // file's rows out.
             PhotoLibrary.noteNotLocal()
-            return .empty
+            return .unreadable
         }
         return .images([image])
     }

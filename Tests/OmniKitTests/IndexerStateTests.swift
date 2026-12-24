@@ -322,6 +322,51 @@ final class IndexerStateTests: XCTestCase {
         XCTAssertEqual(store.chunkCount(path: note.path), 0, "an emptied file kept its rows")
     }
 
+    /// The full pass, which is what reads a file changed while the app was closed: one emptied leaves the
+    /// index, as it does when the watcher sees it; one that cannot be read keeps its rows; and a pass
+    /// that was stopped removes nothing.
+    func testAFileEmptiedWhileTheAppWasClosedLeavesTheIndex() throws {
+        let (root, db) = try folder("emptied")
+        let emptied = root.appendingPathComponent("emptied.txt"), blank = root.appendingPathComponent("blank.txt")
+        let unread = root.appendingPathComponent("unread.txt"), kept = root.appendingPathComponent("kept.txt")
+        let paged = root.appendingPathComponent("paged.pdf")
+        for u in [emptied, blank, unread, kept] { try "a note about the harbor and \(u.lastPathComponent)".write(to: u, atomically: true, encoding: .utf8) }
+        pdf(longPDFPages("page", 2), at: paged)
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        _ = pass(Indexer(store: store, embedder: EnrichmentTests.Fake()), [root])
+        let pages = store.chunkCount(path: paged.path)
+        for u in [emptied, blank, unread, kept] { XCTAssertEqual(store.chunkCount(path: u.path), 1) }
+        XCTAssertGreaterThan(pages, 0)
+
+        // The app is closed. Two files lose their content, one cannot be read, one is half written.
+        try "".write(to: emptied, atomically: true, encoding: .utf8)
+        try " \n\n ".write(to: blank, atomically: true, encoding: .utf8)
+        try "a new version of it, longer than before".write(to: unread, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unread.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unread.path) }
+        try Data("%PDF-1.7 not finished".utf8).write(to: paged)
+
+        let stopped = Indexer(store: store, embedder: EnrichmentTests.Fake())
+        stopped.cancel()
+        let done = expectation(description: "stopped")
+        stopped.index(roots: [root], settings: IndexSettings(enabledKinds: [.text]), cancelClearedByCaller: true) { p in if p.done { done.fulfill() } }
+        wait(for: [done], timeout: 60)
+        XCTAssertEqual(store.chunkCount(path: emptied.path), 1, "a stopped pass removed a file")
+
+        _ = pass(Indexer(store: store, embedder: EnrichmentTests.Fake()), [root])
+        XCTAssertEqual(store.chunkCount(path: emptied.path), 0, "an emptied file is still found by its old text")
+        XCTAssertEqual(store.chunkCount(path: blank.path), 0, "a file of blanks is still found by its old text")
+        XCTAssertEqual(store.chunkCount(path: unread.path), 1, "a file that could not be read lost its rows")
+        XCTAssertEqual(store.chunkCount(path: paged.path), pages, "a PDF read half written lost its rows")
+        XCTAssertEqual(store.chunkCount(path: kept.path), 1)
+
+        // Written again, it is found again.
+        try "the harbor note, back".write(to: emptied, atomically: true, encoding: .utf8)
+        _ = pass(Indexer(store: store, embedder: EnrichmentTests.Fake()), [root])
+        XCTAssertEqual(store.chunkCount(path: emptied.path), 1)
+    }
+
     // MARK: - 18. A discard stops a batch's stores
 
     func testADiscardDropsWhatTheWatcherBatchHasEmbedded() throws {

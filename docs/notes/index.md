@@ -5351,3 +5351,28 @@ own GPU time from ioreg, the index read-only), then reproduced on a generated co
 - A MINUTE WITH NOTHING STORED is one long video: a new one among the file events is embedded whole before its rows are
   written (`streamedVideo`, waiting on `copyCGImage` frame by frame). Caught by a trap that samples the app after 45 s
   without a stored file. Four such minutes earlier, 18:25 to 18:29, were most likely the same and were not sampled.
+
+## Read, and nothing in it (2026-12-24)
+
+Han's upgrade to v5.1 ended with every picture, recording and video read again and 805 of 812 scans. The seven left
+were PDFs that need a password, holding 40 blank pages from builds before 2026-11-03 ("A BINARY WITH A TEXT
+EXTENSION", above), and the index was stamped v5.1 with those rows still v5's.
+
+- A FULL PASS KEPT THE ROWS OF A FILE IT HAD READ TO NOTHING. It counted the file as skipped; the watcher's batch takes
+  the same file out. So a file emptied while the app was closed stayed found by its old text for good, read again on
+  every pass. One rule for both now (`DecodedItem.nothingInIt`: read, not merely unreadable, and nothing found; a file
+  under Settings' minimum sizes too), its rows leaving at the end of a complete pass with those of the files gone from
+  the disk. A stopped pass takes nothing out.
+- A PHOTOS PICTURE THAT DECODED TO NOTHING SAID "EMPTY". It is one that cannot be had now (iCloud alone), and nothing
+  acted on the word until this change would have deleted it. It says unreadable.
+- AN UPGRADE THAT HAD ENDED HAS NO RULE THAT READS THOSE FILES AGAIN: their dates have not moved. `media_left_v1`, not set
+  on an index whose campaign ended in 0.22.0 to 0.24.0, has one pass ask once more for media rows from before the
+  campaign (`mediaWritten`, the price of a pass with an upgrade open, once), and the stamp sets it.
+- A PICTURE THAT COULD NOT BE READ WHILE THE UPGRADE RAN kept the old model's vector for good: only documents and long
+  texts were remembered as owed. Its folder is owed now, as theirs is. Not a Photos asset: a library kept in iCloud
+  would be asked for on every pass, for good.
+- THROUGH THE APP, on 108 generated files: indexed by 0.24.0 under v5, seven blank PDFs swapped for locked ones of the same
+  size and date, upgraded by 0.24.0 (stamped v5.1, seven left), one text emptied while closed (0.24.0 still finds it).
+  This build on that index: seven and the emptied one gone at the first launch, no picture embedded, the next launch the same.
+- COST: a pass over 100,000 unchanged pictures 2.8-3.0 us a file with the change and without (three rounds, arms
+  alternating); with an upgrade open, which is the one pass more, 8.5-11.6 either way (five rounds).

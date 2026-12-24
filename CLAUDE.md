@@ -115,7 +115,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,294 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,298 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -508,7 +508,8 @@ codebase were already measured there, and many were rejected.
   again (excluded trees walked, a cancelled batch queued whole, the store's queue held by a count), a search
   between two layers (MLX's lock, `LayerPace`, the token table in its file), and every surface at once, and what
   agents do with a search (this Mac's transcripts: asked again, pictures first, logs), and the upgrade on a
-  Mac that never rests (the time left, a pause's carried work, videos decoded one at a time).
+  Mac that never rests (the time left, a pause's carried work, videos decoded one at a time), and a file read
+  to nothing (a pass takes its rows out as the watcher does; what the finished upgrades left).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,

@@ -283,8 +283,7 @@ final class DecodedItem: @unchecked Sendable {
     private(set) lazy var enrichVerdict = EnrichVerdict()
     /// It could not be read right now (a save under way, a read error, a dataless file under the
     /// skip policy), which says nothing about what is in it: `.empty` with this set is not "no
-    /// content", and the file's rows stay (Indexer.update's acceptCompleted). The full pass already
-    /// keeps them; the watcher path read the same item as an emptied file and deleted them.
+    /// content", and the file's rows stay (`nothingInIt`).
     var couldNotRead = false
     /// A document stored without pictures it should have: its drawing timed out, or the tower refused
     /// them. A cursor says so (Indexer.pipeline), and a later pass tries again.
@@ -305,6 +304,10 @@ final class DecodedItem: @unchecked Sendable {
         default: return true
         }
     }
+    /// Read, and nothing found in it to index: emptied, a PDF that needs a password, a file under
+    /// Settings' minimum sizes. The one reading that takes a file's rows out of the index, in a pass as
+    /// in the watcher's batch.
+    var nothingInIt: Bool { !unchanged && !abandoned && !couldNotRead && !holdsContent }
     /// Waiting for its next turn: drop what only the first turn reads. The soundtrack reader a
     /// long video opened at decode is never read (its last turn opens one), and a long recording's
     /// payload reader and first mel are read only by its first turn (later turns seek their own).
@@ -1903,6 +1906,13 @@ public final class Indexer: @unchecked Sendable {
         }
         let landing = KeyLanding(store: store)
         defer { landing.finish() }
+        /// Files the index holds that were read to nothing: taken out where the pass ends, with those
+        /// gone from the disk. Skipped alone, a file emptied while the app was closed stayed found by its
+        /// old text for good, where the watcher removes it (index.md, "Read, and nothing in it").
+        var emptied = Set<String>()
+        func noteEmptied(_ item: DecodedItem) {
+            if item.nothingInIt, known[item.file.path] != nil { emptied.insert(item.file.path) }
+        }
         func storeChunks(_ path: String, _ raw: [IndexedChunk]) {
             creditChunks(path, raw.count)
             // The file being WRITTEN, not the one being crawled. The crawl sets `currentPath` too,
@@ -2184,6 +2194,7 @@ public final class Indexer: @unchecked Sendable {
                     defer { tick(path) }
                     if item.unchanged { p.unchanged += 1; return }
                     noteWork(item)
+                    noteEmptied(item)
                     switch item.payload {
                     case .text(let pieces) where !pieces.isEmpty:
                         let fid = nextFid; nextFid += 1
@@ -2305,6 +2316,7 @@ public final class Indexer: @unchecked Sendable {
                     defer { tick(path) }
                     if item.unchanged { p.unchanged += 1; return }
                     noteWork(item)
+                    noteEmptied(item)
                     if case .duplicate(let chunks) = item.payload { storeChunks(path, chunks); return }
                     if case .audioSegments = item.payload {
                         // Long audio streams per-file (one embedding a minute); the cross-file mel
@@ -2389,6 +2401,7 @@ public final class Indexer: @unchecked Sendable {
                     defer { tick(path) }
                     if item.unchanged { p.unchanged += 1; return }
                     noteWork(item)
+                    noteEmptied(item)
                     guard case .imagePatches(let raws) = item.payload, !raws.isEmpty else {
                         // Anything that did not decode to patches keeps the per-file path.
                         storeChunks(path, self.embed(item)); return
@@ -2404,6 +2417,7 @@ public final class Indexer: @unchecked Sendable {
                     if item.unchanged { p.unchanged += 1 }
                     else {
                         noteWork(item)
+                        noteEmptied(item)
                         if !handleStream(item) {
                             storeChunks(item.file.path, self.withExtras(item, self.embed(item), settings: settings))
                         }
@@ -2530,9 +2544,11 @@ public final class Indexer: @unchecked Sendable {
                       !walkOutcome.isUnread(path) else { return nil }
                 return inScope(path, sf.kind) || goneFromDisk(path) ? path : nil
             })
-            if !stale.isEmpty {
-                Self.log.info("reconcile: removing \(stale.count, privacy: .public) stale paths")
-                store.deletePaths(stale)
+            let leaving = stale.union(emptied)
+            if !leaving.isEmpty {
+                Self.log.info("reconcile: removing \(stale.count, privacy: .public) stale paths, \(emptied.count, privacy: .public) with nothing in them")
+                store.deletePaths(leaving)
+                for path in emptied where streams.inProgress(path) { streams.finish(path) }   // no more of it to come
             }
             if !blindRoots.isEmpty {
                 Self.log.error("reconcile: \(blindRoots.count, privacy: .public) root(s) crawled empty; skipped deletion (likely no file-access permission)")
@@ -2810,6 +2826,11 @@ public final class Indexer: @unchecked Sendable {
     /// forward on the GPU, and a relaunch must not repeat the ones it has done. Kept once stamped,
     /// for the files of a folder that pass could not reach (`rereads_owed`).
     public static let mediaCampaignMetaKey = "media_campaign"
+    /// ONE-TIME REPAIR of an upgrade that ended in 0.22.0 to 0.24.0. A file read again and found to have
+    /// nothing in it kept its rows, the old model's (a locked PDF's blank pages), and the stamp then said
+    /// every media row was the new one's. While this key is not set, a finished campaign asks once more
+    /// for media rows from before it began.
+    public static let mediaLeftMetaKey = "media_left_v1"
     /// The text kinds that can hold page pictures: a PDF's pages its text does not carry, a deck's
     /// slides, a Numbers document's sheets (drawn to read its words). Their content key carries the
     /// model generation, as a picture's does.
@@ -2832,6 +2853,8 @@ public final class Indexer: @unchecked Sendable {
         var longText = false, dataCut = false, documents = false
         /// The index's media rows are not of the engine's generation.
         var media = false
+        /// They are, by a stamp that did not see what it left (`mediaLeftMetaKey`).
+        var mediaLeft = false
         /// When the media re-reads began (`mediaCampaignMetaKey`): nil when no file can owe one.
         var mediaSince: Double?
         var owed = Set<String>()
@@ -2869,11 +2892,13 @@ public final class Indexer: @unchecked Sendable {
                 store.metaSet(Indexer.mediaGenerationMetaKey, generation.rawValue)
                 media = false
             }
-            let campaign = store.metaGet(Indexer.mediaCampaignMetaKey)?.split(separator: " ")
-            let begun = campaign?.count == 2 && campaign?[0] == Substring(generation.rawValue) ? campaign.flatMap { Double($0[1]) } : nil
+            let begun = Indexer.mediaCampaignBegan(store: store, generation: generation)
             if media {
                 mediaSince = begun ?? Date().timeIntervalSince1970
                 if begun == nil { store.metaSet(Indexer.mediaCampaignMetaKey, "\(generation.rawValue) \(mediaSince!)") }
+            } else if begun != nil, store.metaGet(Indexer.mediaLeftMetaKey) != "1" {
+                mediaLeft = true
+                mediaSince = begun
             } else if !owed.isEmpty {
                 mediaSince = begun
             }
@@ -2882,7 +2907,7 @@ public final class Indexer: @unchecked Sendable {
         /// Asks the index whether this file holds media rows from before `mediaSince`: every file
         /// that can while the generation differs, and those under a folder a stamped pass missed.
         func mayOweMedia(_ file: CrawledFile) -> Bool {
-            mediaSince != nil && (media || isOwed(file.path)) && Indexer.mayHoldMedia(file)
+            mediaSince != nil && (media || mediaLeft || isOwed(file.path)) && Indexer.mayHoldMedia(file)
         }
 
         private func isOwed(_ path: String) -> Bool {
@@ -2907,6 +2932,11 @@ public final class Indexer: @unchecked Sendable {
             if long, dataCut, Indexer.dataTextExtensions.contains(ext) { return true }
             return isOwed(file.path)
         }
+    }
+    /// When the index began reading its media again for this generation; nil when it never has.
+    private static func mediaCampaignBegan(store: VectorStore, generation: ModelGeneration) -> Double? {
+        let campaign = store.metaGet(mediaCampaignMetaKey)?.split(separator: " ") ?? []
+        return campaign.count == 2 && campaign[0] == Substring(generation.rawValue) ? Double(campaign[1]) : nil
     }
     /// Read at the start of each pass (see index()).
     var rereads = Rereads()
@@ -2997,6 +3027,7 @@ public final class Indexer: @unchecked Sendable {
         let generation = p.generation
         let text = settings.enabledKinds.contains(.text)
         let mediaSettled = (store.metaGet(mediaGenerationMetaKey) ?? ModelGeneration.v5.rawValue) == generation.rawValue
+            && (store.metaGet(mediaLeftMetaKey) == "1" || mediaCampaignBegan(store: store, generation: generation) == nil)
         // A kind switched off with its files kept in the index is read by no pass: its rows are still
         // the old model's, and switched back on they would be unchanged files. The campaign stays open
         // until the kind is on again (and read) or its files are removed. Text governs scan pages.
@@ -3012,7 +3043,10 @@ public final class Indexer: @unchecked Sendable {
             store.metaSet(textCutMetaKey, "1")
             store.metaSet(documentsReadMetaKey, "1")
         }
-        if stampMedia { store.metaSet(mediaGenerationMetaKey, generation.rawValue) }
+        if stampMedia {
+            store.metaSet(mediaGenerationMetaKey, generation.rawValue)
+            store.metaSet(mediaLeftMetaKey, "1")
+        }
         let was = store.metaGet(rereadsOwedMetaKey)
         let left = Set(notWalked + p.notRead)
         var owed = left
@@ -4786,7 +4820,7 @@ public final class Indexer: @unchecked Sendable {
                 self.takeTurnsBackToBack(item, settings: settings)
             default:
                 let chunks = self.withExtras(item, self.embed(item), settings: settings)
-                acceptCompleted(path, chunks, couldNotEmbed: item.holdsContent || item.couldNotRead)
+                acceptCompleted(path, chunks, couldNotEmbed: !item.nothingInIt)
                 // A long medium embedded whole here: a cursor a pass left for it is done with.
                 if !chunks.isEmpty, self.takesTurns(item) { self.streams.finish(path) }
             }
@@ -4959,7 +4993,11 @@ public final class Indexer: @unchecked Sendable {
                 Self.log.error("read stalled \(Int(self.stallLimit), privacy: .public)s, quarantined: \(f.path, privacy: .private)")
             }
             if item.abandoned { continue }   // paused: don't consume/count files left unprocessed
-            if item.couldNotRead, rereads.rereads(item.file) { noteRereadMissed(item.file.path) }
+            // A Photos asset is not held to it: one whose picture is in iCloud alone would be asked for
+            // on every pass, for good.
+            if item.couldNotRead, rereads.rereads(item.file) || FileContentSource.claims(item.file) && mediaOwed(item.file.path) {
+                noteRereadMissed(item.file.path)
+            }
             // Its key is owed now and recorded once its rows land (KeyLanding).
             landing.owe(item)
             // A pool per item: the consumer is one long call for the whole pass, and what decoding
