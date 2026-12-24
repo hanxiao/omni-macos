@@ -142,16 +142,16 @@ fits the word best above it. Zoom in for the places inside a place, or click a f
 nearest to it. The layout is UMAP over the embeddings the index already holds.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/map-dark.webp">
-  <img src="docs/assets/readme/map-light.webp" alt="A folder as a map: islands of files with places on them, each named and with a picture">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/folder-map-dark.webp">
+  <img src="docs/assets/readme/folder-map-light.webp" alt="A folder as a map: islands of files with places on them, each named and with a picture">
 </picture>
 
 ### Screenshots and clipboard history
 
 Both sources are opt-in. With screenshots enabled, Omni records the desktop while the Mac is in use
 and stores the shots as HEVC video. A timeline replays a day, and a search finds a moment by what
-was on screen. Drag over any part of a shot to search by it, transcribe it or copy it. With clipboard history enabled, copied text and images are stored as files and
-indexed. Both keep 30 days by default.
+was on screen. Drag over any part of a shot to search by it, transcribe it or copy it. With clipboard
+history enabled, copied text and images are stored as files and indexed. Both keep 30 days by default.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/timeline-dark.webp">

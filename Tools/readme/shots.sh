@@ -61,7 +61,7 @@ if wanted map; then           # the folder map of the whole home, or of MAPDIR
   step "clear" "map:${MAPDIR:-$DEMO}"
   for i in {1..240}; do grep -aq "map fit=" "$RUN/stderr.log" && break; sleep 0.5; done
   sleep 3
-  both main map
+  both main folder-map
   step "browse:$DEMO/Papers" "clear"   # a search or a folder leaves the map; `clear` alone does not
 fi
 if wanted ocr; then           # the OCR workspace: the page, its Markdown, the rendered result
