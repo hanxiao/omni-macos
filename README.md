@@ -27,8 +27,14 @@ It runs entirely on the Mac, and gives AI agents the same search over a command 
 ## Installation
 
 Download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
-[Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications. Omni runs
-on Apple silicon with macOS 14 or later.
+[Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications, or install
+it with Homebrew:
+
+```sh
+brew install --cask omni
+```
+
+Omni runs on Apple silicon with macOS 14 or later, and updates itself.
 
 A [film of two and a half minutes](https://hanxiao.io/omni/#films) shows how it works.
 

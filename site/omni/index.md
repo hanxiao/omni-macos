@@ -101,6 +101,8 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **Which Macs does Omni run on?** Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more.
 
+**Can I install Omni with Homebrew?** Yes: brew install --cask omni. It is the same app as in the disk image, and it updates itself the same way.
+
 **How long does the first index take?** It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.
 
 **What does Omni cost?** Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.
