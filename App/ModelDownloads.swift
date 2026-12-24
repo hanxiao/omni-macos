@@ -82,23 +82,15 @@ struct ModelDownloadProgress: View {
     let download: ModelDownload
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                Text(title)
-                Spacer(minLength: 8)
-                Group {
-                    Text(download.amount)
-                    if !download.speed.isEmpty { Text(download.speed) }
-                }
-                .monospacedDigit().foregroundStyle(.secondary)
-            }
-            HStack(spacing: 8) {
-                ProgressView(value: download.fraction).accessibilityLabel(title)
-                Button { download.cancel() } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .help("Cancel").accessibilityLabel("Cancel")
-            }
+        HStack(spacing: 8) {
+            Text(title).fixedSize()
+            ProgressView(value: download.fraction).accessibilityLabel(title)
+            Text(download.speed.isEmpty ? download.amount : download.amount + " \u{00B7} " + download.speed)
+                .monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            Button { download.cancel() } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Cancel").accessibilityLabel("Cancel")
         }
     }
 }

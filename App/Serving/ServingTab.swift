@@ -245,10 +245,10 @@ struct ServingTab: View {
             }
 
             HStack(alignment: .top) {
-                Text(exampleCurl)
-                    .font(.callout.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                // A command is one line, and scrolls sideways like the log below.
+                ScrollView(.horizontal) {
+                    Text(exampleCurl).font(.callout.monospaced()).textSelection(.enabled).fixedSize()
+                }
                 Button {
                     OmniPasteboard.copy(exampleCurl)
                 } label: {
@@ -349,26 +349,10 @@ struct ServingTab: View {
             Section("Logs") {
                 LogTextView()
                     .frame(height: 200)
-                // The OCR cache's Location row, exactly: path on the label line, buttons below.
-                VStack(spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text("Log file")
-                        Spacer()
-                        Text((ServingLogFile.url.path as NSString).abbreviatingWithTildeInPath)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                            .help(ServingLogFile.url.path)
-                    }
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button("Copy Path") {
-                            OmniPasteboard.copy(ServingLogFile.url.path)
-                        }
-                        Button("Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([ServingLogFile.url])
-                        }
-                    }
-                    .controlSize(.small)
+                PathRow(title: "Log file", path: ServingLogFile.url.path) {
+                    Button { OmniPasteboard.copy(ServingLogFile.url.path) } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .help("Copy Path").accessibilityLabel("Copy Path")
                 }
             }
         }

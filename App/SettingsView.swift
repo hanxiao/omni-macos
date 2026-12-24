@@ -127,6 +127,7 @@ private struct IndexStatusRow: View {
     private static let worthWatching = 50
 
     private var overall: Double {
+        if let t = model.progress.timeDone { return t }   // the bar and the time left agree
         let rs = model.progress.perRoot.values
         let total = rs.reduce(0) { $0 + $1.total }
         guard total > 0 else { return 0 }
@@ -175,32 +176,37 @@ private struct IndexStatusRow: View {
         return parts.joined(separator: " \u{00B7} ")
     }
 
+    /// Work in progress on one line: what, how far, how long, and the way to stop it.
+    private func working(_ title: String, value: Double?, left: Double?, pause: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(title).fixedSize()
+            Group { if let value { ProgressView(value: value) } else { ProgressView() } }.progressViewStyle(.linear)
+            if let left { Text(TimeLeft.text(left) + " left").foregroundStyle(.secondary).fixedSize() }
+            if pause { Button("Pause") { model.userPauseIndexing() }.controlSize(.small) }
+        }
+    }
+    /// The line under it: the numbers, and beside them what gives way first.
+    private func detail(_ text: String, trailing: String) -> some View {
+        HStack(spacing: 8) {
+            Text(text).layoutPriority(1)
+            Spacer(minLength: 0)
+            Text(trailing).truncationMode(.middle)
+        }
+        .lineLimit(1).font(.caption).foregroundStyle(.secondary)
+    }
+
     var body: some View {
-        switch model.indexState {
+        switch model.passGoesOn ? .indexing : model.indexState {
         case .indexing:
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(model.isPreparing ? "Preparing\u{2026}" : "Indexing\u{2026}")
-                    if !model.isPreparing, let s = model.indexTimeLeft {
-                        Text(TimeLeft.text(s) + " left").foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Pause") { model.userPauseIndexing() }.controlSize(.small)
-                }
-                if model.isPreparing {
-                    // No file processed yet. An indeterminate bar, not a 0% one that looks frozen.
-                    ProgressView().progressViewStyle(.linear)
-                } else {
-                    ProgressView(value: overall)
-                    // ONE Text, not a stack of them. Each piece used to carry its own leading
-                    // "\u{00B7} ", which put the HStack's spacing on the left of every separator
-                    // and a single space character on its right - visibly lopsided at caption size.
-                    // Joining one string puts the same space on both sides by construction.
-                    Text(progressCounts)
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text((model.progress.currentPath as NSString).lastPathComponent)
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            VStack(alignment: .leading, spacing: 6) {
+                // No file processed yet: an indeterminate bar, not a 0% one that looks frozen.
+                working(model.isPreparing ? "Preparing\u{2026}" : "Indexing\u{2026}", value: model.isPreparing ? nil : overall,
+                        left: model.isPreparing ? nil : model.indexTimeLeft, pause: true)
+                if !model.isPreparing {
+                    // ONE Text for the counts, not a stack of them: each piece carried its own leading
+                    // "\u{00B7} ", which left every separator lopsided at caption size.
+                    detail(progressCounts, trailing: (model.progress.currentPath as NSString).lastPathComponent)
                 }
             }
         case .paused:
@@ -235,21 +241,11 @@ private struct IndexStatusRow: View {
             if !model.activeRoots.isEmpty, activeCounts.total - activeCounts.done > Self.worthWatching {
                 // A newly added folder (or a background reconcile) is embedding right now.
                 // It tracks per-root totals just like a full pass, so show the same progress.
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text("Updating\u{2026}")
-                        Spacer()
-                        if !rateParts.isEmpty {
-                            Text(rateParts.joined(separator: " \u{00B7} "))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    working("Updating\u{2026}", value: activeCounts.total > 0 ? overall : nil, left: model.indexTimeLeft)
                     if activeCounts.total > 0 {
-                        ProgressView(value: overall)
-                        Text("\(activeCounts.done.formatted()) of \(activeCounts.total.formatted()) files"
-                             + (model.indexTimeLeft.map { " \u{00B7} " + TimeLeft.text($0) + " left" } ?? ""))
-                            .font(.caption).foregroundStyle(.secondary)
+                        detail("\(activeCounts.done.formatted()) of \(activeCounts.total.formatted()) files",
+                               trailing: rateParts.joined(separator: " \u{00B7} "))
                     }
                 }
             } else if model.reconcileShowsProgress {
@@ -376,7 +372,7 @@ private struct ActivityTab: View {
                     .foregroundStyle(.secondary)
                 } else if model.screenshotsEnabled, let failure = model.screenshotsFailure {
                     LabeledContent("Not recording") {
-                        Text(failure).lineLimit(2).multilineTextAlignment(.trailing).help(failure)
+                        Text(failure).lineLimit(1).help(failure)
                     }
                     .foregroundStyle(.secondary)
                 }
@@ -790,6 +786,12 @@ private struct IgnoreEditor: NSViewRepresentable {
         tv.allowsUndo = true
         tv.textContainerInset = NSSize(width: 6, height: 8)
         tv.drawsBackground = false
+        // One rule, one line: a long one scrolls sideways, as in the serving log.
+        tv.isHorizontallyResizable = true
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
         tv.string = text
         return scroll
     }
@@ -853,10 +855,10 @@ private struct PerformanceTab: View {
                 switch model.neuralEngineStatus {
                 case .preparing(let build):
                     // The one-time build: every program compiled for this Mac's Neural Engine.
-                    VStack(alignment: .leading, spacing: 4) {
-                        ProgressView(value: build.fraction)
-                        Text(ComputeUnitFacts.buildLine(build))
-                            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    HStack(spacing: 8) {
+                        Text(ComputeUnitFacts.buildLine(build)).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer(minLength: 8)
+                        ProgressView(value: build.fraction).frame(width: 110)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("ane.preparing")
@@ -929,15 +931,8 @@ private struct PerformanceTab: View {
             Section {
                 // What Omni is using first, then the room it may use on top of it.
                 MemoryBreakdown(isVisible: isVisible)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Indexing headroom")
-                        Spacer()
-                        let shown = min(memoryDraft ?? model.memoryHeadroomGB, model.maxHeadroomGB)
-                        let isDefault = memoryDraft == nil && model.memoryHeadroomChoiceGB == nil
-                        Text((shown == 0 ? "None" : Self.gb(shown)) + (isDefault ? " \u{00B7} default" : ""))
-                            .foregroundStyle(.secondary)
-                    }
+                HStack(spacing: 10) {
+                    Text("Indexing headroom").fixedSize()
                     Slider(value: Binding(
                         get: { min(memoryDraft ?? model.memoryHeadroomGB, headroomCeiling) },
                         set: { v in
@@ -948,10 +943,6 @@ private struct PerformanceTab: View {
                         }
                     ), in: 0 ... headroomCeiling, label: {
                         Text("Indexing headroom")
-                    }, minimumValueLabel: {
-                        Text("None").font(.caption).foregroundStyle(.secondary)
-                    }, maximumValueLabel: {
-                        Text(Self.gb(headroomCeiling)).font(.caption).foregroundStyle(.secondary)
                     }, onEditingChanged: { editing in
                         memoryDragging = editing
                         if !editing, let v = memoryDraft {
@@ -960,12 +951,19 @@ private struct PerformanceTab: View {
                         }
                     })
                     .labelsHidden()
+                    .help("None to \(Self.gb(headroomCeiling))")
                     // Locked while the paper run holds the cap. Settings is its own window, so this
                     // pane stays live behind the run's sheet: moving the slider would persist the
                     // new value and apply it, and the run's restore would then put the OLD cap back
                     // on MLX - leaving the effective cap and the one shown here disagreeing until
                     // relaunch. It also silently corrupts the run, which pins the cap as a class.
                     .disabled(model.isPaperRunning)
+                    let shown = min(memoryDraft ?? model.memoryHeadroomGB, model.maxHeadroomGB)
+                    let isDefault = memoryDraft == nil && model.memoryHeadroomChoiceGB == nil
+                    // A width of its own: the slider under the pointer must not move with the digits.
+                    Text((shown == 0 ? "None" : Self.gb(shown)) + (isDefault ? " \u{00B7} default" : ""))
+                        .foregroundStyle(.secondary).lineLimit(1)
+                        .frame(width: 104, alignment: .trailing)
                 }
             } header: {
                 Text("Memory")
@@ -1112,16 +1110,35 @@ private struct MemoryBreakdown: View {
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 
-    @ViewBuilder private var legend: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading),
-                            GridItem(.flexible(), alignment: .leading)], spacing: 4) {
-            ForEach(Array(slices.enumerated()), id: \.offset) { _, s in
-                HStack(spacing: 5) {
-                    Circle().fill(s.color).frame(width: 7, height: 7)
-                    Text(s.name)
-                    Spacer(minLength: 4)
-                    Text(fmt(s.bytes)).foregroundStyle(.secondary)
+    private var legend: some View {
+        BreakdownLegend(items: slices.map { ($0.name, $0.color, fmt($0.bytes)) })
+    }
+}
+
+/// What the colors of a breakdown's bar are: on one line where they fit, else in two columns.
+private struct BreakdownLegend: View {
+    let items: [(name: String, color: Color, size: String)]
+
+    private func item(_ i: Int, spread: Bool) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(items[i].color).frame(width: 7, height: 7)
+            Text(items[i].name)
+            if spread { Spacer(minLength: 4) }
+            Text(items[i].size).foregroundStyle(.secondary)
+        }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                ForEach(items.indices, id: \.self) { i in
+                    if i > 0 { Spacer(minLength: 10) }
+                    item(i, spread: false).fixedSize()
                 }
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading),
+                                GridItem(.flexible(), alignment: .leading)], spacing: 4) {
+                ForEach(items.indices, id: \.self) { item($0, spread: true) }
             }
         }
         .font(.caption)
@@ -1179,18 +1196,7 @@ private struct DiskBreakdown: View {
             .background(Color(nsColor: .quaternaryLabelColor))
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
 
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading),
-                                GridItem(.flexible(), alignment: .leading)], spacing: 4) {
-                ForEach(Array(entries.enumerated()), id: \.offset) { _, e in
-                    HStack(spacing: 5) {
-                        Circle().fill(color(e)).frame(width: 7, height: 7)
-                        Text(e.name)
-                        Spacer(minLength: 4)
-                        Text(fmt(e.bytes)).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .font(.caption)
+            BreakdownLegend(items: entries.map { ($0.name, color($0), fmt($0.bytes)) })
         }
     }
 }
@@ -1308,33 +1314,22 @@ private struct IndexTab: View {
         Form {
             if model.indexObsolete {
                 Section {
-                    HStack(alignment: .top, spacing: 8) {
+                    HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Index doesn\u{2019}t match the loaded model")
-                            if let v = model.indexBuiltVariant {
-                                // The FACT. The clause that followed it named the two buttons in
-                                // the row below, which already say what they do.
-                                Text("Built with \(v.title). \(model.modelVariant.title) is loaded.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            } else {
-                                Text("Built with an older embedding version.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            HStack {
-                                if let v = model.indexBuiltVariant {
-                                    // isPaperRunning: a variant switch tears the engine down and
-                                    // rebuilds it, and the paper run is holding that exact engine
-                                    // on a detached thread for up to 25 minutes.
-                                    Button("Switch to \(v.title)") { model.chooseModel(EmbeddingModel(v, .current)) }
-                                        .disabled(model.embeddingDownload.running || model.isPaperRunning)
-                                }
-                                Button("Reindex") { model.resumeIndexing() }
-                                    .disabled(model.isIndexing || !model.canIndex)
-                            }
-                            .controlSize(.small)
+                        Text(model.indexBuiltVariant.map { "Index made with \($0.title)" } ?? "Index made with an older version")
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if let v = model.indexBuiltVariant {
+                            // isPaperRunning: a variant switch tears the engine down and
+                            // rebuilds it, and the paper run is holding that exact engine
+                            // on a detached thread for up to 25 minutes.
+                            Button("Switch to \(v.title)") { model.chooseModel(EmbeddingModel(v, .current)) }
+                                .disabled(model.embeddingDownload.running || model.isPaperRunning)
                         }
+                        Button("Reindex") { model.resumeIndexing() }
+                            .disabled(model.isIndexing || !model.canIndex)
                     }
+                    .controlSize(.small)
                 }
             }
             Section("Index") {
@@ -1359,18 +1354,14 @@ private struct IndexTab: View {
                 // file holds its size until the conversion finishes and the space is reclaimed in
                 // one step. Without this line the number looks stuck and the work looks broken.
                 if let m = model.storageMigration, m.total > 0 {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("Optimizing storage")
-                            Spacer()
+                    HStack(spacing: 10) {
+                            Text("Optimizing storage").fixedSize()
+                            ProgressView(value: Double(m.done), total: Double(m.total)).progressViewStyle(.linear)
                             // The backfill phase cannot know what the fold will free, and reports
                             // 0 rather than a number it would have to take back: no size then.
                             Text("\(Int(Double(m.done) / Double(m.total) * 100))%"
                                  + (m.bytesToReclaim > 0 ? " \u{00B7} frees \(ByteSize.file(m.bytesToReclaim))" : ""))
-                                .foregroundStyle(.secondary)
-                        }
-                        ProgressView(value: Double(m.done), total: Double(m.total))
-                            .progressViewStyle(.linear)
+                                .foregroundStyle(.secondary).fixedSize()
                     }
                     // Polled while it is on screen: nothing else reports progress once indexing
                     // stops. The row goes when the work is done, and the poll with it.
@@ -1405,34 +1396,12 @@ private struct IndexTab: View {
                                    ? "\(model.indexSchemaVersion)"
                                    : "\(model.indexSchemaVersion) \u{2192} \(VectorStore.currentSchemaVersion)")
                 }
-                // Manual row instead of LabeledContent: a long path makes LabeledContent
-                // wrap the value side under the label. The path gets the whole value side
-                // of the label line; the buttons drop to a second line so they never
-                // squeeze it into heavy truncation.
-                VStack(spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text("Location")
-                        Spacer()
-                        if !model.dbPath.isEmpty {
-                            Text((model.dbPath as NSString).abbreviatingWithTildeInPath)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1).truncationMode(.middle)
-                                .help(model.dbPath)
-                        }
-                    }
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button("Change\u{2026}") { pickDatabase() }
-                            // isPaperRunning: the run captured the CURRENT index paths as the ones
-                            // its filesystem must refuse to open, and a swap mid-run would move the
-                            // index out from under that list.
-                            .disabled(model.isPaperRunning)
-                        Button("Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.dbPath)])
-                        }
-                        .disabled(model.dbPath.isEmpty)
-                    }
-                    .controlSize(.small)
+                PathRow(title: "Location", path: model.dbPath) {
+                    Button("Change\u{2026}") { pickDatabase() }
+                        // isPaperRunning: the run captured the CURRENT index paths as the ones
+                        // its filesystem must refuse to open, and a swap mid-run would move the
+                        // index out from under that list.
+                        .disabled(model.isPaperRunning)
                 }
             }
             Section {
@@ -1442,28 +1411,11 @@ private struct IndexTab: View {
                 DecisionModelRow()
 
                 if !model.modelPath.isEmpty {
-                    // Same layout as the Index section's Location row: the path gets the whole
-                    // value side of the label line, the buttons drop to a second line.
-                    VStack(spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text("Location")
-                            Spacer()
-                            Text((model.modelPath as NSString).abbreviatingWithTildeInPath)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1).truncationMode(.middle)
-                                .help(model.modelPath)
-                        }
-                        HStack(spacing: 8) {
-                            Spacer()
-                            Button("Change\u{2026}") { pickModel() }
-                                // As the picker above: a new folder reloads the engine the run or
-                                // the pass is holding.
-                                .disabled(model.isIndexing || model.isPaperRunning)
-                            Button("Show in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.modelPath)])
-                            }
-                        }
-                        .controlSize(.small)
+                    PathRow(title: "Location", path: model.modelPath) {
+                        Button("Change\u{2026}") { pickModel() }
+                            // As the picker above: a new folder reloads the engine the run or
+                            // the pass is holding.
+                            .disabled(model.isIndexing || model.isPaperRunning)
                     }
                 }
             } header: {
@@ -1591,7 +1543,7 @@ private struct OptionalModelRow: View {
                 Text(title)
                 Spacer()
                 if !download.failure.isEmpty {
-                    Text(download.failure).font(.caption).foregroundStyle(.red).lineLimit(2)
+                    Text(download.failure).font(.caption).foregroundStyle(.red).lineLimit(1).help(download.failure)
                 }
                 Button(download.begun > 0 ? "Resume" : "Download", action: action).controlSize(.small)
             }
@@ -1609,21 +1561,21 @@ private struct EmbeddingModelRow: View {
         if model.embeddingDownload.running {
             ModelDownloadProgress(title: "Embedding model", download: model.embeddingDownload)
         } else {
-            // The button under the picker, as the Location row below: side by side they broke the
-            // name in two.
-            VStack(spacing: 6) {
-                Picker("Embedding model", selection: Binding(get: { model.loadedModel }, set: { model.chooseModel($0) })) {
-                    ForEach(model.modelChoices, id: \.self) { Text($0.shortName).tag($0) }
-                }
-                if model.modelUpgrade != nil || !model.embeddingDownload.failure.isEmpty {
-                    HStack(spacing: 8) {
-                        Text(model.embeddingDownload.failure).font(.caption).foregroundStyle(.red).lineLimit(2)
-                        Spacer()
-                        if let to = model.modelUpgrade {
-                            Button("Upgrade to \(to.generation.rawValue)\u{2026}") { model.chooseModel(to) }.controlSize(.small)
-                        }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("Embedding model").fixedSize()
+                    Spacer(minLength: 8)
+                    if let to = model.modelUpgrade {
+                        Button("Upgrade to \(to.generation.rawValue)\u{2026}") { model.chooseModel(to) }.controlSize(.small)
                     }
+                    // At its own width: squeezed by the button, it broke the name in two.
+                    Picker("Embedding model", selection: Binding(get: { model.loadedModel }, set: { model.chooseModel($0) })) {
+                        ForEach(model.modelChoices, id: \.self) { Text($0.shortName).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
                 }
+                let failure = model.embeddingDownload.failure
+                if !failure.isEmpty { Text(failure).font(.caption).foregroundStyle(.red).lineLimit(1).help(failure) }
             }
             // Not while the benchmark holds the engine it would replace. A pass is no reason: the
             // download runs beside it, and the switch stops it and starts the next (bootstrap).
@@ -1675,29 +1627,13 @@ private struct OCRCacheSection: View {
             Toggle("Reuse saved transcripts", isOn: $enabled)
                 .onChange(of: enabled) { _, new in OCRCache.isEnabled = new }
 
-            // The Storage tab's Location rows, exactly: the path takes the whole value side of the
-            // label line and the buttons drop to a second line, so a long path never squeezes them
-            // into heavy truncation. Same shape here means one layout to learn, not two.
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
-                    Text("Location")
-                    Spacer()
-                    Text((folder.path as NSString).abbreviatingWithTildeInPath)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
-                        .help(folder.path)
-                }
-                HStack(spacing: 8) {
-                    Spacer()
-                    // Not while a run is writing transcripts into the folder being moved.
-                    Button(moving ? "Moving\u{2026}" : "Change\u{2026}") { choose() }
-                        .disabled(moving || model.ocrRunActive)
-                    Button("Show in Finder") {
-                        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                        NSWorkspace.shared.activateFileViewerSelecting([folder])
-                    }
-                }
-                .controlSize(.small)
+            PathRow(title: "Location", path: folder.path, reveal: {
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                NSWorkspace.shared.activateFileViewerSelecting([folder])
+            }) {
+                // Not while a run is writing transcripts into the folder being moved.
+                Button(moving ? "Moving\u{2026}" : "Change\u{2026}") { choose() }
+                    .disabled(moving || model.ocrRunActive)
             }
         } header: {
             Text("Cache")
@@ -1755,10 +1691,8 @@ private struct OCRCacheSection: View {
 
 /// One folder that has its own `.omniignore`: the folder's name, where it is, and the way to it.
 ///
-/// The name and its location on two lines, the way Finder's search results and Xcode's navigators
-/// list files. As one line holding the whole path, every row truncated in the middle - the part
-/// that says WHICH folder - and a full-size button on each row made the list a column of buttons.
-/// The reveal arrow is the one action people want; the rest is in the context menu.
+/// The name whole and its location after it, giving way from its start: one string holding the whole
+/// path truncated in the middle, the part that says WHICH folder. The rest is in the context menu.
 private struct FolderPolicyRow: View {
     let dir: String
     let rules: Int
@@ -1778,21 +1712,12 @@ private struct FolderPolicyRow: View {
         HStack(spacing: 8) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: dir))
                 .resizable().frame(width: 20, height: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text((dir as NSString).lastPathComponent)
-                    .lineLimit(1).truncationMode(.middle)
-                Text(((dir as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.head)
-            }
+            Text((dir as NSString).lastPathComponent).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            Text(((dir as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             Spacer(minLength: 8)
-            Text("\(rules) rule\(rules == 1 ? "" : "s")").foregroundStyle(.secondary)
-            Button(action: reveal) {
-                Image(systemName: "arrow.forward.circle.fill").foregroundStyle(.secondary)
-            }
-            .buttonStyle(.borderless)
-            .help("Show in Finder")
-            .accessibilityLabel("Show in Finder")
+            Text("\(rules) rule\(rules == 1 ? "" : "s")").foregroundStyle(.secondary).fixedSize()
+            RevealButton(action: reveal)
         }
         .help(dir)
         .contextMenu {
@@ -1800,6 +1725,38 @@ private struct FolderPolicyRow: View {
             Button { NSWorkspace.shared.open(file) } label: { Label("Open", systemImage: "arrow.up.forward.app") }
             Divider()
             Button { OmniPasteboard.copy(file.path) } label: { Label("Copy Path", systemImage: "doc.on.doc") }
+        }
+    }
+}
+
+/// Shows a file or folder in the Finder, at the end of its row.
+struct RevealButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { Image(systemName: "arrow.forward.circle.fill").foregroundStyle(.secondary) }
+            .buttonStyle(.borderless)
+            .help("Show in Finder").accessibilityLabel("Show in Finder")
+    }
+}
+
+/// WHERE SOMETHING IS KEPT, ON ONE LINE (Han, 2026-12-23): its name, the path, what can be done with it.
+/// The path gives way in its middle and is whole in its tooltip. Its two buttons were a second line
+/// under it, in four places.
+struct PathRow<Actions: View>: View {
+    let title: String
+    let path: String
+    var reveal: (() -> Void)?
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).fixedSize()
+            Spacer(minLength: 8)
+            Text((path as NSString).abbreviatingWithTildeInPath)
+                .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(path)
+            actions.controlSize(.small).fixedSize()
+            RevealButton { if let reveal { reveal() } else { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) } }
+                .disabled(path.isEmpty)
         }
     }
 }

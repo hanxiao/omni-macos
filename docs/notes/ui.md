@@ -2382,3 +2382,22 @@ examples, a narrow toolbar) and fix nothing that is broken.
   `url`; an entry of that file must have a `command` (2.19675's own schema), and one without is skipped with "Some MCP
   servers couldn't be loaded". It has its own lines now, `omni mcp` (docs/CLI.md), and the MCP button is on with the server stopped, since those lines need none. "The server is
   stopped" stands at the two parts it is true of.
+
+## One line for what is on one level (2026-12-23)
+
+Han: "same semantic level thing should stay on the same line no new line or line warping, this can save some vertical
+space". Every Settings pane pictured before and after, in the states that are hard to be in too (an index on v5, a
+download under way, a pass running, the server's log, folders with rules of their own).
+
+- `PathRow` is the label, the path, its buttons and the Finder arrow: Storage twice, OCR, Serving. They had put the
+  buttons on a second line so that the path was not squeezed; with "Show in Finder" as the arrow the ignore files'
+  rows already used, the path keeps 240 of 420 pt.
+- A bar sits in its row: indexing ("Indexing..., bar, time left, Pause", then counts and the file in hand: two lines
+  for four), a model's download, storage being optimized, the Neural Engine's build, indexing headroom's slider.
+- "Upgrade to v5.1..." stands beside the model's name. Side by side they had broken the name in two: the picker keeps
+  its own width (`fixedSize`).
+- A breakdown's legend is one line where it fits (`BreakdownLegend`: memory's four), two columns where it does not.
+- The ignore rules and the example command do not wrap; they scroll sideways, as the serving log did.
+- Storage 735 -> 697 pt, Performance 865 -> 822, OCR 384 -> 362, Serving 607 -> 580.
+- LEFT: a passage's text under its result (content, read as such), an error under the row it is about, and the line
+  under "Share results" that says what is sent.

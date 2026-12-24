@@ -115,7 +115,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,285 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,288 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -216,14 +216,16 @@ codebase were already measured there, and many were rejected.
   framework call the indexer makes on a file: `anegpufiles <files...>`.
 - Search on the CPU (Neural Engine mode): `OMNI_COMPUTE=neuralEngine omni-verify bench <nano> --only
   store_build,queries` with `OMNI_SEARCH_TIMING=1` for the phases (index.md, "Search on the CPU").
-- Image indexing end to end on a scratch store: `omni-verify imgindex <model> <imageDir>`.
+- Image or video indexing end to end on a scratch store, at a new install's memory setting: `omni-verify
+  imgindex <model> <dir> [image|video] [GB]`. Current: 5.0 HD clips a second (1.7 before 2026-12-23).
 - The sheet of pictures an agent's search gets (index.md, "A sheet of the pictures", "The sheet,
   after three agents used it"): `omni-verify sheet <out.jpg> [--whole] [--boxes] <pictures, PDFs or
   folders>` draws it from files (columns, sheets, tokens by tier). Which pictures stack as
   near-identical: `omni-verify picturevecs <model> <out.json> <folder>`, each file's pooled vector
   as `ResultGrouping` compares them, indexed as the app indexes.
 - A pass with nothing to do (every launch, every restart of a pass): `omni-verify passbench <model>
-  [files] [images|text] [passes]`. Current: 2.2 us a file (text), 2.5 (pictures; 14.5 before 2026-12-02).
+  [files] [images|text] [passes] [upgrade]`. Current: 2.2 us a file (text), 2.5 (pictures; 14.5 before 2026-12-02),
+  10-11 a picture with a model upgrade open (16 before 2026-12-23).
 - A watcher backlog drained as the app drains it (index.md, "The batch that began again"): `omni-verify
   eventbench <index clone> <events> <roots> <policy file>`, under `taskpolicy -c background` for the cores macOS gives an
   app in the back; through the app, `[LOWPRI=1] Tools/agenteval/install-probe.sh <renamed app> <new scratch>`.
@@ -260,6 +262,9 @@ codebase were already measured there, and many were rejected.
   UI text and hints are plain: no mannered prose. The UI writes the Neural Engine as "Neural Engine
   (ANE)", or "ANE" once it has been named (Han, 2026-10-23), and an embedding model by its short name,
   "v5.1-omni-nano", never "jina-embeddings-..." (Han, 2026-12-21).
+- WHAT IS ON THE SAME LEVEL STAYS ON ONE LINE, in Settings and everywhere else (Han, 2026-12-23): a label, its
+  value, its bar and its buttons are one row, no text wraps, and vertical space is saved. What does not fit gives
+  way: a path truncates in its middle and is whole in its tooltip (`PathRow`), code scrolls sideways.
 - A FIX FOR AN OLDER macOS NEVER DEGRADES TAHOE (Han, 2026-10-25). Its UI design and Liquid Glass
   stay as they are: gate the fix `#unavailable(macOS 26.0)` where it can be, and compare the Tahoe
   window against the last release, side by side, before it ships.
@@ -499,7 +504,8 @@ codebase were already measured there, and many were rejected.
   the upgrade killed part-way, the other size, the one download transport), and the batch that began
   again (excluded trees walked, a cancelled batch queued whole, the store's queue held by a count), a search
   between two layers (MLX's lock, `LayerPace`, the token table in its file), and every surface at once, and what
-  agents do with a search (this Mac's transcripts: asked again, pictures first, logs).
+  agents do with a search (this Mac's transcripts: asked again, pictures first, logs), and the upgrade on a
+  Mac that never rests (the time left, a pause's carried work, videos decoded one at a time).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,
@@ -525,7 +531,8 @@ codebase were already measured there, and many were rejected.
   type per List element, the served keys taken out of the property while they change), and the models on
   the first-run screen and in Settings (short names, one download view, the size as two cards), and the
   review of 2026-12-22 (macOS 27's sidebar, one selection for every list, similar files that were called copies,
-  dates as typed), and the transcription's edge under the toolbar on macOS 27.
+  dates as typed), and the transcription's edge under the toolbar on macOS 27, and one line for what is on one
+  level (`PathRow`, bars in their rows).
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's
