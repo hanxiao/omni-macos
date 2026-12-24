@@ -760,6 +760,8 @@ run instead of guessing between TCC, iCloud and staleness the way this took.
 
 ## Folder map, per folder (2026-09-12)
 
+(What it draws, and the choice of PCA or UMAP, are gone: "The folder map as a map", 2026-12-23. How it is asked for stands.)
+
 The map was never root-only in the ENGINE: `VectorStore.vectorsUnderFolder` takes a path PREFIX,
 so it has always been recursive and has always worked for a subfolder. All that was missing was a
 way to ask for one. `AppModel.visualizeFolder(_:umap:)` is that way, and the sidebar's two flat
@@ -2401,3 +2403,67 @@ download under way, a pass running, the server's log, folders with rules of thei
 - Storage 735 -> 697 pt, Performance 865 -> 822, OCR 384 -> 362, Serving 607 -> 580.
 - LEFT: a passage's text under its result (content, read as such), an error under the row it is about, and the line
   under "Share results" that says what is sent.
+
+## The folder map as a map (2026-12-23)
+
+Han: "our folder map vis is not really tasteful, idk why but feel a bit boomer and lame". It was a scatter plot: five hues
+for five file types and a legend for them, flat dots, most of the pane empty, a menu that asked for PCA or UMAP,
+and nothing that said what a cluster was. The default was PCA, one shapeless cloud, so most people never saw a cluster.
+
+What it is now (`OmniKit/FolderMap`, `App/FolderMapView`, `App/MapSurface`):
+
+- LAND, from one density field over the UMAP layout: files spread by a Gaussian (0.013 of the map's width), what is
+  above the shore is land, two contour steps, all by a fragment shader over a 320 x 320 texture (a cubic B-spline in
+  four bilinear reads, or the shore of a map zoomed in is a polygon of the grid). One ink, no hue.
+- ISLANDS GATHERED. UMAP says what is near what inside an island and nothing about two islands' distance: each is
+  moved toward the largest until 7 cells of sea are left, and along the coast when its way is blocked. No distance
+  inside one changes (FolderMapTests).
+- PLACES are the field's peaks, by persistence: a peak is a place when it stands over its saddle by 30% of itself AND by
+  more than chance (1.5 roots of the files under it). Without the second an even crowd of 4,000 files had 35 places.
+- NAMES COME FROM THE MODEL. The mean of a place's file vectors less the mean of the places, against the 25,465 words
+  image tags already have embedded (`OmniTagger`): the nearest word, each used once a level. On 1,600 COCO photos, this repo's
+  code and the eval's notes: dishes, couch, tennis, skateboard, elephants, surfing, railroad, week, prefetch, runtime. No tags
+  model (tags off): no names, the rest stands.
+- A STUMP IS NOT A NAME. The words are a tokenizer's whole pieces, and "countert" (of "countertop"), "refriger", "omn" are
+  among them, lying where the word would. macOS's own word model (`NLEmbedding`, 0.7 us a word) says which are
+  words, and the nearest whole one is taken when it is within 0.8 of the best. Code got better names by it too:
+  swift, indexing, rendering for "objc", "readdir".
+- THE PICTURE OVER A NAME is the place's file nearest to the NAME, not to the middle of the place: that put an
+  elephant over "Bears" and zebras over "Elephants".
+- THREE LEVELS, each with a field half as wide and names of its own: a place zoomed into gives way to the places in it
+  (dishes: pizza, vegetables, oranges, cake). At 48 files in view each has its icon and its name.
+- A PICTURE THAT IS SHOWN STAYS as the map is zoomed in. Chosen afresh at each step, one went as another earlier in
+  the order found room beside it; each file now has the step it appears at, worked out once for the map.
+- A CLICKED FILE HAS ITS TEN NEAREST AROUND IT in a ring. On the map they lie on top of each other and of it.
+- THE CAMERA IS WHAT ANIMATES (`MapCanvas: Animatable`), so ground, names and pictures move by the same amount in every
+  frame. The old zoom animated SwiftUI's part and jumped the Metal part.
+- Double-click opens a file; a click on a name goes there.
+
+GONE: PCA as a choice (still the layout under 50 files and when a fit goes non-finite), Grid Layout (`gridify`), the kinds' colors, their
+benches (`gridbench`, `vizbuildbench`), 16 bytes of color a dot. File > Visualize is File > Show Map.
+
+COST (`omni-verify mapplaces`, `foldermapbench`): 66,281 files, warm: fit 0.55 s against PCA's 0.22, 0.54 at the 3 GB cap of
+an 8 GB Mac. The map of a fit: 112 ms for 269,249 files; what a view of it shows, 1-3 ms a step of the zoom. In the app a
+zoom step costs the main thread ~2 ms (p90 17 with a 6 ms wait in it, max 45-55 while pictures load).
+
+NOT DONE: the layout differs from launch to launch (the GPU adds an epoch's forces in no fixed order, and the layout is
+chaotic), so a folder's map is only the same while it is cached.
+
+## A part of a screenshot is a picture (2026-12-23)
+
+- The timeline's own menu had Copy, Find Similar and Delete. It has the file menu now (`FileMenuItems`, `picture:`): Open, Quick
+  Look, Transcribe, Find Similar, Generate Tags, Copy, Copy Path, Share, and Delete with its three spans. A shot the index
+  holds goes by its path (its own vector, tags, link); any other is written to a PNG as the menu opens.
+- Dragging over a shot selects a part of it, as in Preview: moved by its edges, let go by a click beside it or Escape,
+  Command-A takes all. Its menu opens as the part is made, and acts on that part alone. A right-click beside the part is
+  about the whole shot.
+- THE DRAG CHANGED HANDS. A plain drag took the whole shot out as a file. From inside a selection it takes the selection;
+  the whole shot goes with Option held, or after Command-A.
+- NSHostingMenu (macOS 14.4) is how SwiftUI's items open at the end of a drag. Before it, a right-click finds the same items in
+  the pane's own menu and none opens by itself.
+- A part searched by is kept as every picture searched by is (query-images, gone at the next launch unless bookmarked), and
+  goes with its shot when that is deleted or past the days kept (`ShotDragFile.forget(_:queries:)`).
+- A MENU'S BUILDER RUNS WITH EVERY FRAME, long before one opens: the PNG is asked for by the item, never by the
+  builder, or walking the timeline would write one a shot.
+- Tested by events through the window (`shotpress:<left|right|option>|x,y[|x,y]`, the menu that opens logged and closed).
+  The first press on a window that is not in front is the system's: `front` first.

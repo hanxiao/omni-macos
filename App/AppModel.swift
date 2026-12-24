@@ -681,6 +681,8 @@ final class AppModel {
     /// The settled 2D projection (raw coords); carries the per-point path/kind for hover + legend.
     /// Set once when the fit finishes (the UI shows the final layout, not an animation).
     private(set) var folderProjection: [ProjectionPoint] = []
+    /// Where they are on the map, row by row, and what is on it.
+    private(set) var folderMap: FolderMap?
     /// Embedding-space kNN graph for the current projection (row-major [count*k], nearest first) and
     /// its k. Reused by the click-to-highlight-neighbors UI - no recompute. Empty for tiny folders.
     private(set) var folderKNN: [Int32] = []
@@ -707,6 +709,7 @@ final class AppModel {
     /// not counted - those String instances are the store's own row strings, shared not copied.
     private static func projectionBytes(_ r: ProjectionResult) -> Int {
         r.points.count * MemoryLayout<ProjectionPoint>.stride + r.knn.count * MemoryLayout<Int32>.stride
+            + (r.map.map { $0.positions.count * 13 + $0.field.count * 4 } ?? 0)   // a position, a place in the order, a flag
     }
     private var folderMapRefitPending = false                    // map refit deferred until the folder stops indexing
     /// Files under the currently shown folder before map subsampling (caption shows "N of M" when M > N).
@@ -769,26 +772,6 @@ final class AppModel {
             recomputeResults()
         }
     }
-    /// Snap the finished layout onto a grid so no two dots overlap (DGrid). Display-only: it does
-    /// not change the fit, so toggling re-lays the existing projection without refitting.
-    var mapNoOverlap: Bool = UserDefaults.standard.bool(forKey: "omni.mapNoOverlap") {
-        didSet {
-            guard oldValue != mapNoOverlap else { return }
-            OmniPrefs.set(mapNoOverlap, forKey: "omni.mapNoOverlap")
-            projectionGeneration &+= 1   // republish so the view rebuilds its point cloud
-        }
-    }
-    /// Folder-map layout. false = PCA (fast, N-light, instant - the default, safe on low-RAM Macs);
-    /// true = UMAP (richer clusters + the click-to-spotlight neighbor graph, but the kNN step builds
-    /// large GPU distance tiles + a 300-epoch force layout that can freeze a low-memory Mac).
-    var mapUsesUMAP: Bool = UserDefaults.standard.bool(forKey: "omni.mapUsesUMAP") {
-        didSet {
-            OmniPrefs.set(mapUsesUMAP, forKey: "omni.mapUsesUMAP")
-            projectionCache.removeAll(); projectionCacheOrder.removeAll(); projectionTotals.removeAll()   // cached layouts belong to the other mode
-            if let url = selectedFolderForViz { selectFolderForVisualization(url) }   // re-fit in the new mode
-        }
-    }
-
     /// LANDMARK budget for the folder map: the rows the quadratic layout work (UMAP kNN + force,
     /// PCA SVD) runs on. The kNN GEMM is O(L^2 * dim) and builds large distance tiles, so leaving L
     /// unbounded is what lets a big folder lag or freeze a low-RAM Mac. Files beyond the budget are
@@ -798,13 +781,10 @@ final class AppModel {
         let capGB = Double(OmniMemoryBudget.capBytes) / 1_000_000_000
         let bytesPerPoint = Double(max(256, engineDim) * 4 * 5)   // X + centered copy + transient temps
         let n = Int(capGB * 0.12 * 1_073_741_824 / bytesPerPoint) // give the map ~12% of the cap
-        // Ceilings scale with the USER'S cap (anchored so the default 6GB cap keeps the tuned
-        // 15k/60k), since the kNN tiles + force buffers are what the cap is bounding. UMAP stays
-        // below PCA: its layout is quadratic in landmarks (~0.3s at 15k / 2s at 60k on an M3 Ultra,
-        // ~10x that on a base M-series GPU), while PCA is an N-light SVD.
-        let ceiling = mapUsesUMAP
-            ? max(5_000, min(60_000, Int(capGB / 6.0 * 15_000)))
-            : max(20_000, min(250_000, Int(capGB / 6.0 * 60_000)))
+        // The ceiling scales with the USER'S cap (anchored so the default 6 GB keeps the tuned 15k), since the kNN
+        // tiles + force buffers are what the cap is bounding: quadratic in landmarks (~0.3s at 15k / 2s at 60k on
+        // an M3 Ultra, ~10x that on a base M-series GPU).
+        let ceiling = max(5_000, min(60_000, Int(capGB / 6.0 * 15_000)))
         return max(2_000, min(n, ceiling))
     }
 
@@ -1708,10 +1688,10 @@ final class AppModel {
     private func pruneScreenshots() {
         let days = screenshotsRetentionDays, history = Self.screenHistory
         guard days > 0 else { return }
-        let store = self.store
+        let store = self.store, queries = unsavedQueryImages
         Task.detached(priority: .utility) {
             let cutoff = Date().timeIntervalSince1970 - Double(days) * 86_400
-            ShotDragFile.forget([(0, cutoff)])
+            ShotDragFile.forget([(0, cutoff)], queries: queries)
             guard let paths = history.prune(olderThan: cutoff) else { return }
             // The rows by path through the sliced delete, as a deleted span's go.
             if !paths.isEmpty { store?.deletePaths(Set(paths)) }
@@ -1733,11 +1713,11 @@ final class AppModel {
     /// Clear does for the clipboard.
     func clearScreenshots() {
         let dir = Self.screenshotsDirectory, history = Self.screenHistory
-        let store = self.store
+        let store = self.store, queries = unsavedQueryImages
         if screenshotsHasShots { screenshotsHasShots = false }
         Task.detached(priority: .userInitiated) {
             history.clear()
-            ShotDragFile.forgetAll()
+            ShotDragFile.forget([(0, .greatestFiniteMagnitude)], queries: queries)
             store?.deleteUnderFolder(dir.path)
             await MainActor.run {
                 self.screenshotsRevision += 1
@@ -1788,14 +1768,14 @@ final class AppModel {
     }
 
     private func deleteScreenshots(_ spans: [(from: Double, to: Double, display: UInt32?)]) {
-        let history = Self.screenHistory, store = self.store
+        let history = Self.screenHistory, store = self.store, queries = unsavedQueryImages
         Task.detached(priority: .userInitiated) {
             let t0 = Date()
             // ALL THE SPANS IN ONE DELETE: a segment is written again once, however many of the
             // selected shots are in it. One at a time, forty results of one hour wrote that hour's
             // segment again forty times (ScreenHistory.delete(_:)).
             let deleted = history.delete(spans.map { ScreenHistory.Span(from: $0.from, to: $0.to, display: $0.display) })
-            ShotDragFile.forget(spans.map { ($0.from, $0.to) })
+            ShotDragFile.forget(spans.map { ($0.from, $0.to) }, queries: queries)
             let t1 = Date()
             if !deleted.paths.isEmpty { store?.deletePaths(Set(deleted.paths)) }
             omniPerfLog(String(format: "shot-delete shots=%d paths=%d lost=%d history_ms=%.0f rows_ms=%.0f", deleted.shots,
@@ -1962,26 +1942,19 @@ final class AppModel {
     /// path PREFIX, so it has always been recursive and has always worked for a subfolder. All
     /// that was missing was a way to ask for one.
     ///
-    /// Two orderings matter here and both are load-bearing:
-    /// - `filterFolder` is cleared first because browsing WINS the empty-result region
-    ///   (`showsFolderBrowser` is checked before `showsFolderViz`), so a map requested while a
-    ///   folder is being browsed would fit and then never be seen.
-    /// - the folder is pointed at BEFORE the mode is flipped, because `mapUsesUMAP.didSet` refits
-    ///   `selectedFolderForViz` synchronously: setting the mode first fits the folder we are
-    ///   leaving and throws it away a moment later.
+    /// `filterFolder` is cleared first: browsing WINS the empty-result region (`showsFolderBrowser` is checked
+    /// before `showsFolderViz`), so a map asked for while a folder is browsed would fit and never be seen.
     ///
     /// It deliberately does NOT touch the sidebar selection. Selecting a folder means BROWSE, and
     /// the selection change would call `enterFolder` straight back over the map.
-    func visualizeFolder(_ url: URL, umap: Bool) {
+    func showMap(of url: URL) {
         // Every browser that comes before the map on the pane goes with the folder scope, or the fit
         // runs on the GPU unseen behind Recents, a Photos source or a linked Mac.
         linkedScope = nil
         browsedPhotoSource = nil
         setFilterRecentsQuietly(false)
         filterFolder = nil
-        guard mapUsesUMAP != umap else { selectFolderForVisualization(url); return }
-        selectedFolderForViz = url
-        mapUsesUMAP = umap        // didSet drops the other mode's cache and refits THIS folder
+        selectFolderForVisualization(url)
     }
 
     /// One active filter, shown as a chip inside the search field. A PROJECTION of
@@ -3446,14 +3419,7 @@ final class AppModel {
     /// bytes under query-images/<hash>/ so an explicit bookmark survives launches; everything else was
     /// a one-off lookup and is removed on the next launch. Runs after loadHistory (needs the bookmarks).
     private func sweepUnsavedQueryImages() {
-        guard let dir = Self.queryImagesDir,
-              let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-        else { return }
-        let keptHashes = Set(searchHistory.compactMap { $0.bookmarked ? $0.filePath : nil }
-            .map { (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent })
-        for sub in entries where !keptHashes.contains(sub.lastPathComponent) {
-            try? FileManager.default.removeItem(at: sub)
-        }
+        for sub in unsavedQueryImages { try? FileManager.default.removeItem(at: sub) }
     }
 
     /// Drop non-bookmarked file recents that point at a gone *ephemeral* file - the dropped/pasted-image
@@ -7976,7 +7942,7 @@ final class AppModel {
     /// Search by an image given as raw bytes - a dragged or pasted bitmap that is NOT a file on disk
     /// (e.g. an image dragged or copied from a browser). Writes it to a uniquely-named temp file with
     /// a friendly name (the file-query chip shows that name) and runs the standard file-query path.
-    func searchByImage(data: Data, suggestedExtension ext: String = "png") {
+    func searchByImage(data: Data, suggestedExtension ext: String = "png", name: String = "Dropped image", similar: Bool = false) {
         guard phase == .ready else { return }
         guard let base = Self.queryImagesDir else { queryError = "Couldn\u{2019}t read the dropped image."; return }
         do {
@@ -7985,12 +7951,28 @@ final class AppModel {
             // recents); sweepUnsavedQueryImages reclaims it next launch unless a bookmark keeps it.
             let dir = base.appendingPathComponent(Self.sha256Hex(data), isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let url = dir.appendingPathComponent("Dropped image.\(ext)")
+            let url = dir.appendingPathComponent("\(name).\(ext)")
             if !FileManager.default.fileExists(atPath: url.path) { try data.write(to: url) }
-            setFileQuery(url, transient: true, fromPasteboard: pastingFromClipboard)
+            setFileQuery(url, similar: similar, transient: true, fromPasteboard: pastingFromClipboard)
         } catch {
             queryError = "Couldn\u{2019}t read the dropped image."
         }
+    }
+
+    /// Search by a shot the index does not hold, or by a part of one.
+    func searchByPicture(_ file: ShotDragFile) {
+        Task { @MainActor in
+            guard let url = await file.ready(), let png = try? Data(contentsOf: url) else { queryError = "Couldn\u{2019}t read that picture."; return }
+            searchByImage(data: png, name: url.deletingPathExtension().lastPathComponent, similar: true)
+        }
+    }
+
+    /// The folders of pictures searched by that no bookmark names.
+    private var unsavedQueryImages: [URL] {
+        guard let dir = Self.queryImagesDir, let all = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return [] }
+        let kept = Set(searchHistory.compactMap { $0.bookmarked ? $0.filePath : nil }
+            .map { (($0 as NSString).deletingLastPathComponent as NSString).lastPathComponent })
+        return all.filter { !kept.contains($0.lastPathComponent) }
     }
 
     /// Durable, content-addressed store for query images. A dropped/pasted image search keeps its
@@ -8051,10 +8033,10 @@ final class AppModel {
     func selectFolderForVisualization(_ url: URL?) {
         projectionTask?.cancel(); projectionTask = nil
         selectedFolderForViz = url
-        folderProjection = []; folderKNN = []; folderKNNk = 0; folderProjectionFitting = false
+        folderProjection = []; folderMap = nil; folderKNN = []; folderKNNk = 0; folderProjectionFitting = false
         // Announce the emptying on the same signal the view rebuilds its point cloud from. A real
         // folder switch is covered by selectedFolderForViz above, but a refit of the SAME folder
-        // (the PCA/UMAP toggle, a deferred post-index refit) changes neither the folder nor the
+        // (a deferred post-index refit) changes neither the folder nor the
         // generation, so nothing the view watches published and it kept drawing the previous
         // layout's dots over a projection that is now empty: hover and click hit-test against
         // folderProjection and silently did nothing for the length of the fit.
@@ -8071,7 +8053,6 @@ final class AppModel {
         projectionFitID &+= 1
         let fit = projectionFitID
         let folder = url.path
-        let refine = mapUsesUMAP   // captured on the main actor; the detached worker reads only this Bool
         // The quadratic layout runs on a memory-budgeted LANDMARK sample (mapPointBudget); the rest
         // of the files are placed relative to it in linear, tiled passes, so every file gets a dot
         // up to mapTotalPointCap. Neither bound ever shifts search results (which always use the
@@ -8079,6 +8060,7 @@ final class AppModel {
         let mapCap = mapPointBudget
         let totalCap = mapTotalPointCap
         let proj = ProjectionEngine(engine: engine)
+        let words = engine.tagger   // names the places; without tags the map has none
         // The fit runs on a detached utility worker (off the main actor), bridged through a one-shot
         // AsyncStream so cancelling this @MainActor task terminates the stream and cancels the worker
         // (onTermination) - preserving cancel-on-change. The worker captures only Sendable values
@@ -8116,9 +8098,13 @@ final class AppModel {
                                        data.landmarkCount, data.dim))
                     if Task.isCancelled { continuation.finish(); return }
                     let tFit = Date()
-                    let fitted = await proj.project(data, refine: refine)                        // PCA / UMAP
-                    omniPerfLog(String(format: "map fit=%.0fms mode=%@ pts=%d",
-                                       -tFit.timeIntervalSinceNow * 1000, refine ? "umap" : "pca", fitted.points.count))
+                    var fitted = await proj.project(data)
+                    let tMap = Date()
+                    if !Task.isCancelled, !fitted.points.isEmpty {
+                        fitted.map = FolderMap.make(fitted.points, vectors: data.vectors, dim: data.dim, words: words)
+                    }
+                    omniPerfLog(String(format: "map fit=%.0fms places=%.0fms pts=%d", tMap.timeIntervalSince(tFit) * 1000,
+                                       -tMap.timeIntervalSinceNow * 1000, fitted.points.count))
                     continuation.yield((fitted, data.total))
                     continuation.finish()
                 }
@@ -8139,6 +8125,7 @@ final class AppModel {
     /// Publish a finished projection (points + kNN graph) so the view rebuilds.
     private func applyProjection(_ r: ProjectionResult) {
         folderProjection = r.points
+        folderMap = r.map
         folderKNN = r.knn
         folderKNNk = r.k
         projectionGeneration &+= 1

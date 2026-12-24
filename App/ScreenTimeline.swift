@@ -29,6 +29,8 @@ final class ScreenTimelineState {
     private(set) var pixelSize = CGSize(width: 16, height: 10)
     /// False until the first listing: the empty state is not shown over a history not read yet.
     private(set) var loaded = false
+    /// The part of the shown shot that is selected, in shares of its width and height from its top left.
+    private(set) var region: CGRect?
     /// The stretch of the day the track shows when it is zoomed in; nil is the whole day.
     private(set) var window: ClosedRange<Double>?
 
@@ -270,6 +272,7 @@ final class ScreenTimelineState {
             self.decodeTimes.append(ms)
             if let pixels = box.pixels, !self.shots.isEmpty {
                 self.shown = (shot.id, shot.time, pixels)
+                self.select(region: nil)   // it was a part of the shot before
                 let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
                 if size != self.pixelSize { self.pixelSize = size }
                 self.surface?.show(pixels, time: shot.time)
@@ -281,6 +284,7 @@ final class ScreenTimelineState {
     private func clearPicture() {
         wanted = nil
         shown = nil
+        select(region: nil)
         surface?.show(nil, time: 0)
     }
 
@@ -296,14 +300,29 @@ final class ScreenTimelineState {
         }
     }
 
-    /// The shown shot as PNG, for Copy. Encoded off the main thread, as the results' copy of a
-    /// shot is: a full frame is 75 ms of encoding at 1920 x 1080 and more on a larger display.
-    func copyShown() {
-        guard let pixels = shown?.pixels else { return }
-        let box = PixelBox(pixels: pixels)
+    func select(region r: CGRect?) {
+        guard r != region else { return }
+        region = r
+        surface?.mark(r)
+    }
+
+    /// The shown shot, or the part of it selected, as a picture file. The same one as long as the same is
+    /// shown: a menu asks for it as it opens and again as an item of it is chosen.
+    func picture() -> ShotDragFile? {
+        guard let shown else { return nil }
+        if let file, file.time == shown.time, file.region == region, file.id == shown.id { return file }
+        let made = ShotDragFile(shown.pixels, id: shown.id, time: shown.time, region: region)
+        file = made
+        return made
+    }
+    @ObservationIgnored private var file: ShotDragFile?
+
+    /// What is shown (the part selected, or all of it) onto the pasteboard, as a picture. Written off the main
+    /// thread: a full frame is 75 ms of encoding at 1920 x 1080 and more on a larger display.
+    func copyPicture() {
+        guard let file = picture() else { return }
         Self.queue.async {
-            guard let pixels = box.pixels, let image = ScreenCodec.cgImage(pixels),
-                  let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+            guard let url = file.wait(), let png = try? Data(contentsOf: url) else { return }
             DispatchQueue.main.async { MainActor.assumeIsolated { OmniPasteboard.copyImage(png: png) } }
         }
     }
@@ -353,11 +372,55 @@ final class ScreenTimelineState {
          "shown": shown?.id ?? "", "time": shot?.time ?? 0, "app": shot?.app ?? "", "title": shot?.title ?? ""]
     }
 
+    /// `shotpress:<left|right|option>|x,y[|x,y]` in shares of the shot: the button down, along to the second point
+    /// and up, as events through the window; the menu that opens is logged and closed.
+    func perfPress(_ arg: String) {
+        guard let surface, let window = surface.window else { return }
+        let p = arg.split(separator: "|").map(String.init)
+        let at = p.dropFirst().map { t -> NSPoint in
+            let v = t.split(separator: ",").compactMap { Double($0) }
+            return surface.convert(NSPoint(x: (v.first ?? 0) * surface.bounds.width, y: (v.last ?? 0) * surface.bounds.height), to: nil)
+        }
+        guard let from = at.first else { return }
+        let right = p.first == "right", flags: NSEvent.ModifierFlags = p.first == "option" ? .option : []
+        let opened = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            nonisolated(unsafe) let object = note.object   // posted on the main thread, where this runs
+            MainActor.assumeIsolated {
+                guard let menu = object as? NSMenu else { return }
+                omniPerfLog("shot-press menu opened items=\(menu.items.map { $0.isSeparatorItem ? "-" : $0.title }.joined(separator: "|"))")
+                menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0.3, inModes: [.eventTracking, .common])
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(opened) }
+        func send(_ type: NSEvent.EventType, _ q: NSPoint) {
+            guard let e = NSEvent.mouseEvent(with: type, location: q, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            window.sendEvent(e)
+        }
+        send(right ? .rightMouseDown : .leftMouseDown, from)
+        if let to = at.dropFirst().first {
+            for k in 1 ... 8 { send(.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * CGFloat(k) / 8, y: from.y + (to.y - from.y) * CGFloat(k) / 8)) }
+        }
+        send(right ? .rightMouseUp : .leftMouseUp, at.dropFirst().first ?? from)
+        omniPerfLog("shot-press \(arg) region=\(region.map { String(format: "%.2f,%.2f %.2fx%.2f", $0.minX, $0.minY, $0.width, $0.height) } ?? "none")")
+    }
+
+    /// `shotmenu`: what the menu over the shot has in it now, and the file it acts on.
+    func perfMenu() {
+        let names = surface?.pictureMenu()?.items.map { $0.isSeparatorItem ? "-" : $0.title } ?? []
+        omniPerfLog("shot-menu region=\(region.map { "\($0)" } ?? "none") items=\(names.joined(separator: "|"))")
+        let file = picture()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let url = file?.wait(), size = url.flatMap { NSImageRep(contentsOf: $0) }.map { "\($0.pixelsWide)x\($0.pixelsHigh)" } ?? ""
+            omniPerfLog("shot-picture \(size) \(url?.lastPathComponent ?? "none")")
+        }
+    }
+
     /// `shotdragfile`: write the file a drag of the shown shot would carry, and log what it cost.
     func perfDragFile() {
         guard let shown else { omniPerfLog("shot-dragfile nothing shown"); return }
         let t0 = CACurrentMediaTime()
-        let file = ShotDragFile(shown.pixels, time: shown.time)
+        let file = ShotDragFile(shown.pixels, id: shown.id, time: shown.time, region: region)
         DispatchQueue.global(qos: .userInitiated).async {
             let url = file.wait()
             let bytes = url.flatMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize } ?? 0
@@ -390,8 +453,8 @@ final class ScreenTimelineState {
     }
 }
 
-/// The file a dragged shot carries: a PNG of the whole frame, named as macOS names a screenshot,
-/// in a temporary folder of Omni's.
+/// A shot as a file, or the part of one that is selected: a PNG named as macOS names a screenshot, in a temporary
+/// folder of Omni's. What a drag carries, and what the menu's items act on.
 ///
 /// A REAL FILE, NOT A PROMISE. A promised file is written when it is dropped, and only where the
 /// receiver asks for one: the Finder, Mail and Notes do, a Dock icon, a browser's upload area and
@@ -399,17 +462,19 @@ final class ScreenTimelineState {
 /// down on the shot, off the main thread, and a drag that starts before it is done waits for it.
 final class ShotDragFile: @unchecked Sendable {
     private static let folder = AppModel.shotDragDirectory
+    let id: String, time: Double, region: CGRect?
     private let group = DispatchGroup()
     /// Written before the group is left, read after a wait on it.
     private var url: URL?
 
     private struct Pixels: @unchecked Sendable { let buffer: CVPixelBuffer }
 
-    init(_ pixels: CVPixelBuffer, time: Double) {
+    init(_ pixels: CVPixelBuffer, id: String, time: Double, region: CGRect? = nil) {
+        (self.id, self.time, self.region) = (id, time, region)
         let held = Pixels(buffer: pixels)
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            url = Self.write(held.buffer, time: time)
+            url = Self.write(held.buffer, time: time, region: region)
             group.leave()
         }
     }
@@ -419,7 +484,14 @@ final class ShotDragFile: @unchecked Sendable {
         return url
     }
 
+    /// The file once it is written, off the main actor.
+    func ready() async -> URL? {
+        await withCheckedContinuation { c in group.notify(queue: .global(qos: .userInitiated)) { c.resume(returning: self.url) } }
+    }
+
     private static let namePrefix = "Screenshot ", nameSuffix = ".png"
+    /// "2026-12-23 at 21.20.56": what the name of a part has after it is not the time.
+    private static let stampLength = 22
 
     /// How a file here spells its shot's second, in the Mac's time zone.
     private static func nameFormat() -> DateFormatter {
@@ -433,24 +505,33 @@ final class ShotDragFile: @unchecked Sendable {
     /// written here and stayed until the next drag a day on, whatever became of the shot: deleted,
     /// cleared or past the days kept, it was still a PNG in the temporary folder. The files of
     /// the shots in these spans go with them, on every display (a name says the second, not the
-    /// display, and what is taken too is written again at the next drag). BLOCKING: lists the folder.
-    nonisolated static func forget(_ spans: [(from: Double, to: Double)]) {
+    /// display, and what is taken too is written again at the next drag). So do the parts of them searched by,
+    /// which are kept as every picture searched by is, less those a bookmark names (`queries`, a folder each).
+    /// BLOCKING: lists the folders.
+    nonisolated static func forget(_ spans: [(from: Double, to: Double)], queries: [URL]) {
         let fm = FileManager.default
-        guard !spans.isEmpty, let names = try? fm.contentsOfDirectory(atPath: folder.path), !names.isEmpty else { return }
+        guard !spans.isEmpty else { return }
         let f = nameFormat()
-        for name in names where name.hasPrefix(namePrefix) && name.hasSuffix(nameSuffix) {
-            guard let second = f.date(from: String(name.dropFirst(namePrefix.count).dropLast(nameSuffix.count)))?.timeIntervalSince1970 else { continue }
-            // A name's second is the shot's, or the one after it for a shot in its last half millisecond.
-            if spans.contains(where: { second >= $0.from.rounded(.down) - 1 && second <= $0.to.rounded(.down) + 1 }) {
-                try? fm.removeItem(at: folder.appendingPathComponent(name))
+        let parts = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter(\.hasDirectoryPath)
+        for dir in [folder] + parts + queries {
+            for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasPrefix(namePrefix) && name.hasSuffix(nameSuffix) {
+                guard let second = f.date(from: String(name.dropFirst(namePrefix.count).prefix(stampLength)))?.timeIntervalSince1970 else { continue }
+                // A name's second is the shot's, or the one after it for a shot in its last half millisecond.
+                if spans.contains(where: { second >= $0.from.rounded(.down) - 1 && second <= $0.to.rounded(.down) + 1 }) {
+                    try? fm.removeItem(at: dir.appendingPathComponent(name))
+                }
             }
         }
     }
 
-    /// Every shot went (Delete All).
-    nonisolated static func forgetAll() { try? FileManager.default.removeItem(at: folder) }
+    /// The pixels of a part of a shot that is `width` by `height`: whole ones, and never none.
+    static func pixels(of region: CGRect, width: Int, height: Int) -> CGRect {
+        let w = CGFloat(width), h = CGFloat(height)
+        let x = min(max(0, (region.minX * w).rounded()), w - 1), y = min(max(0, (region.minY * h).rounded()), h - 1)
+        return CGRect(x: x, y: y, width: max(1, min(w, (region.maxX * w).rounded()) - x), height: max(1, min(h, (region.maxY * h).rounded()) - y))
+    }
 
-    private static func write(_ pixels: CVPixelBuffer, time: Double) -> URL? {
+    private static func write(_ pixels: CVPixelBuffer, time: Double, region: CGRect?) -> URL? {
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         // A day keeps a file past any drop that still reads it.
@@ -460,8 +541,18 @@ final class ShotDragFile: @unchecked Sendable {
                 try? fm.removeItem(at: file)
             }
         }
-        let url = folder.appendingPathComponent(namePrefix + nameFormat().string(from: Date(timeIntervalSince1970: time)) + nameSuffix)
-        guard let image = ScreenCodec.cgImage(pixels) else { return nil }
+        guard var image = ScreenCodec.cgImage(pixels) else { return nil }
+        var dir = folder, name = namePrefix + nameFormat().string(from: Date(timeIntervalSince1970: time))
+        if let region {
+            let part = Self.pixels(of: region, width: image.width, height: image.height)
+            guard let cut = image.cropping(to: part) else { return nil }
+            image = cut
+            name += " crop"
+            // A folder for each part, so that two of one shot are two files.
+            dir = folder.appendingPathComponent("\(Int(part.minX))-\(Int(part.minY))-\(Int(part.width))-\(Int(part.height))", isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let url = dir.appendingPathComponent(name + nameSuffix)
         let rep = NSBitmapImageRep(cgImage: image)
         guard let png = rep.representation(using: .png, properties: [:]), (try? png.write(to: url, options: .atomic)) != nil else { return nil }
         return url
@@ -469,60 +560,177 @@ final class ShotDragFile: @unchecked Sendable {
 }
 
 /// The decoded shot, drawn by a layer straight from the decoder's surface: no copy and no image
-/// conversion per frame. Dragged, it leaves as a file.
+/// conversion per frame.
+///
+/// A PART OF IT IS SELECTED AS IN PREVIEW: dragged over, moved by its edges and corners, let go with a click beside
+/// it or Escape; Select All takes the whole shot. The selection is a picture of its own: its menu opens as it is
+/// made, and dragged it leaves as a file. The whole shot is dragged out with Option held, or from Select All.
 final class ShotSurfaceView: NSView, NSDraggingSource {
-    private let picture = CALayer()
+    /// Set by the timeline: the part selected (nil: none), its file or the shot's, its menu, and Copy.
+    var selected: (CGRect?) -> Void = { _ in }
+    var picture: () -> ShotDragFile? = { nil }
+    var pictureMenu: () -> NSMenu? = { nil }
+    var copyPicture: () -> Void = {}
+
+    private let shot = CALayer(), dim = CAShapeLayer(), edge = CAShapeLayer()
     private var pixels: CVPixelBuffer?
-    private var time = 0.0
-    private var pressed: (at: NSPoint, file: ShotDragFile)?
+    private var region: CGRect?
+    /// What a press began: the shot or its part leaving as a file, a new part from a corner, or an edge moved.
+    private enum Press { case carry(NSPoint, ShotDragFile), mark(from: CGPoint, moved: Bool), edge(CGRect, x: Int, y: Int) }
+    private var press: Press?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        picture.contentsGravity = .resizeAspect
-        picture.minificationFilter = .trilinear
-        picture.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
-        layer?.addSublayer(picture)
+        shot.contentsGravity = .resizeAspect
+        shot.minificationFilter = .trilinear
+        dim.fillRule = .evenOdd
+        dim.fillColor = CGColor(gray: 0, alpha: 0.38)
+        edge.fillColor = nil
+        edge.strokeColor = CGColor(gray: 1, alpha: 1)
+        edge.lineWidth = 1.5
+        edge.shadowColor = CGColor(gray: 0, alpha: 1); edge.shadowOpacity = 0.35; edge.shadowRadius = 1.5; edge.shadowOffset = .zero
+        for l in [shot, dim, edge] {
+            l.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "path": NSNull(), "hidden": NSNull()]
+            layer?.addSublayer(l)
+        }
+        mark(nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var focusRingType: NSFocusRingType { get { .none } set {} }
+
     override func layout() {
         super.layout()
-        picture.frame = bounds
+        for l in [shot, dim, edge] { l.frame = bounds }
+        outline(region)
     }
 
     func show(_ pixels: CVPixelBuffer?, time: Double) {
         self.pixels = pixels
-        self.time = time
-        guard let pixels else { picture.contents = nil; return }
+        guard let pixels else { shot.contents = nil; return }
         if let surface = CVPixelBufferGetIOSurface(pixels)?.takeUnretainedValue() {
-            picture.contents = surface
+            shot.contents = surface
         } else {
-            picture.contents = ScreenCodec.cgImage(pixels)
+            shot.contents = ScreenCodec.cgImage(pixels)
         }
     }
 
-    // MARK: Dragging the shot out
+    // MARK: The part selected
 
-    override func mouseDown(with event: NSEvent) {
-        guard let pixels else { return }
-        pressed = (event.locationInWindow, ShotDragFile(pixels, time: time))
+    func mark(_ r: CGRect?) {
+        region = r
+        outline(r)
+        window?.invalidateCursorRects(for: self)
+    }
+    private func outline(_ r: CGRect?) {
+        dim.isHidden = r == nil; edge.isHidden = r == nil
+        guard let r else { return }
+        let q = view(r), all = CGMutablePath()
+        all.addRect(bounds); all.addRect(q)
+        dim.path = all
+        edge.path = CGPath(rect: q.insetBy(dx: -0.75, dy: -0.75), transform: nil)
+    }
+    private func view(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX * bounds.width, y: r.minY * bounds.height, width: r.width * bounds.width, height: r.height * bounds.height)
+    }
+    private func share(_ p: NSPoint) -> CGPoint {
+        CGPoint(x: min(max(p.x / max(1, bounds.width), 0), 1), y: min(max(p.y / max(1, bounds.height), 0), 1))
+    }
+    private static func between(_ a: CGPoint, _ b: CGPoint) -> CGRect { CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)) }
+
+    /// The edges within reach of a point, -1, 0 or 1 across and down; nil for none.
+    private func edges(at p: NSPoint) -> (x: Int, y: Int)? {
+        guard let q = region.map(view), q.insetBy(dx: -5, dy: -5).contains(p) else { return nil }
+        let x = abs(p.x - q.minX) <= 5 ? -1 : abs(p.x - q.maxX) <= 5 ? 1 : 0, y = abs(p.y - q.minY) <= 5 ? -1 : abs(p.y - q.maxY) <= 5 ? 1 : 0
+        return x == 0 && y == 0 ? nil : (x, y)
     }
 
-    override func mouseUp(with event: NSEvent) { pressed = nil }
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .crosshair)
+        guard let q = region.map(view) else { return }
+        addCursorRect(q.insetBy(dx: 5, dy: 5), cursor: .openHand)
+        let across = CGSize(width: 10, height: max(0, q.height - 10)), down = CGSize(width: max(0, q.width - 10), height: 10)
+        for x in [q.minX, q.maxX] { addCursorRect(CGRect(origin: CGPoint(x: x - 5, y: q.minY + 5), size: across), cursor: .resizeLeftRight) }
+        for y in [q.minY, q.maxY] { addCursorRect(CGRect(origin: CGPoint(x: q.minX + 5, y: y - 5), size: down), cursor: .resizeUpDown) }
+        if #available(macOS 15, *) {
+            for (x, y, at) in [(q.minX, q.minY, NSCursor.FrameResizePosition.topLeft), (q.maxX, q.minY, .topRight), (q.minX, q.maxY, .bottomLeft), (q.maxX, q.maxY, .bottomRight)] {
+                addCursorRect(CGRect(x: x - 5, y: y - 5, width: 10, height: 10), cursor: .frameResize(position: at, directions: .all))
+            }
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard pixels != nil else { return }
+        window?.makeFirstResponder(self)
+        let p = convert(event.locationInWindow, from: nil)
+        if let e = edges(at: p), let region { press = .edge(region, x: e.x, y: e.y); return }
+        let inside = region.map { view($0).contains(p) } ?? false
+        if inside || event.modifierFlags.contains(.option) {
+            if !inside { selected(nil) }
+            press = picture().map { .carry(event.locationInWindow, $0) }
+            return
+        }
+        press = .mark(from: share(p), moved: false)
+    }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let press = pressed else { return }
-        let p = event.locationInWindow
-        guard hypot(p.x - press.at.x, p.y - press.at.y) >= 4 else { return }
-        pressed = nil
-        guard let url = press.file.wait(), let pixels, let image = ScreenCodec.cgImage(pixels) else { return }
-        // A small picture of the shot under the pointer, as the Finder drags an image file.
-        let width = min(bounds.width, 220), height = width * CGFloat(image.height) / CGFloat(max(1, image.width))
-        let at = convert(p, from: nil)
+        let p = convert(event.locationInWindow, from: nil), at = share(p)
+        switch press {
+        case .carry(let from, let file):
+            guard hypot(event.locationInWindow.x - from.x, event.locationInWindow.y - from.y) >= 4 else { return }
+            press = nil
+            carry(file, at: p, event)
+        case .mark(let from, let moved):
+            let r = Self.between(from, at), q = view(r)
+            guard moved || max(q.width, q.height) >= 4 else { return }
+            press = .mark(from: from, moved: true)
+            selected(r)
+        case .edge(let was, let x, let y):
+            // The edge across from the one held stays.
+            let a = CGPoint(x: x < 0 ? was.maxX : was.minX, y: y < 0 ? was.maxY : was.minY)
+            let b = CGPoint(x: x == 0 ? was.maxX : at.x, y: y == 0 ? was.maxY : at.y)
+            selected(Self.between(a, b))
+        case nil: break
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let was = press
+        press = nil
+        let q = region.map(view) ?? .zero, large = q.width >= 8 && q.height >= 8
+        switch was {
+        case .mark(_, let moved):
+            guard moved, large else { selected(nil); return }   // a click beside it, or a slip of the hand
+            // What a part is for is in its menu: it opens as the part is made.
+            if let menu = pictureMenu() { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+        case .edge: if !large { selected(nil) }
+        case .carry, nil: break   // a click inside it leaves it
+        }
+    }
+
+    /// Over the part selected, its menu; beside it, the shot's.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard pixels != nil else { return nil }
+        window?.makeFirstResponder(self)
+        if let q = region.map(view), !q.insetBy(dx: -5, dy: -5).contains(convert(event.locationInWindow, from: nil)) { selected(nil) }
+        return pictureMenu()
+    }
+
+    override func cancelOperation(_ sender: Any?) { if region != nil { selected(nil) } }
+    override func selectAll(_ sender: Any?) { if pixels != nil { selected(CGRect(x: 0, y: 0, width: 1, height: 1)) } }
+    @objc func copy(_ sender: Any?) { copyPicture() }
+
+    // MARK: Dragging it out
+
+    private func carry(_ file: ShotDragFile, at p: NSPoint, _ event: NSEvent) {
+        guard let url = file.wait(), let image = NSImage(contentsOf: url), image.size.width > 0 else { return }
+        // A small picture of it under the pointer, as the Finder drags an image file.
+        let width = min(region.map { view($0).width } ?? bounds.width, 220), height = width * image.size.height / image.size.width
         let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-        item.setDraggingFrame(NSRect(x: at.x - width / 2, y: at.y - height / 2, width: width, height: height),
-                              contents: NSImage(cgImage: image, size: NSSize(width: width, height: height)))
+        item.setDraggingFrame(NSRect(x: p.x - width / 2, y: p.y - height / 2, width: width, height: height), contents: image)
         beginDraggingSession(with: [item], event: event, source: self)
     }
 
@@ -530,9 +738,22 @@ final class ShotSurfaceView: NSView, NSDraggingSource {
 }
 
 private struct ShotSurface: NSViewRepresentable {
+    @Environment(AppModel.self) private var model: AppModel
+    @Environment(OCRSession.self) private var ocr: OCRSession
     let state: ScreenTimelineState
     func makeNSView(context: Context) -> ShotSurfaceView {
-        let view = ShotSurfaceView(frame: .zero)
+        let view = ShotSurfaceView(frame: .zero), model = model, ocr = ocr
+        view.selected = { [weak state] in state?.select(region: $0) }
+        view.picture = { [weak state] in state?.picture() }
+        view.copyPicture = { [weak state] in state?.copyPicture() }
+        view.pictureMenu = { [weak state] in
+            guard let state else { return nil }
+            // The same items as SwiftUI builds them for a file in a list. Before macOS 14.4 it cannot hand
+            // them to AppKit: a right-click finds them in the pane's own menu, and none opens by itself.
+            guard #available(macOS 14.4, *) else { return nil }
+            _ = state.picture()   // written while the menu is read
+            return NSHostingMenu(rootView: ShotMenu(state: state).environment(model).environment(ocr))
+        }
         state.attach(view)
         return view
     }
@@ -586,6 +807,14 @@ struct ScreenTimeline: View {
                 if parts.last == "reset" { state.showWholeDay() } else { state.zoomAboutSelection(by: Double(parts.last ?? "") ?? 2) }
             case "pan": state.pan(by: Double(parts.last ?? "") ?? 0)
             case "dragfile": state.perfDragFile()
+            case "region":   // x,y,w,h in shares of the shot, as a drag over it selects; none
+                let v = (parts.last ?? "").split(separator: ",").compactMap { Double($0) }
+                state.select(region: v.count == 4 ? CGRect(x: v[0], y: v[1], width: v[2], height: v[3]) : nil)
+            case "press": state.perfPress(parts.last ?? "")
+            case "menu": state.perfMenu()   // the titles of the menu a right-click on it opens
+            case "similar":   // that menu's Find Similar
+                if let f = state.picture(), state.region != nil || state.shot?.indexed != true { model.searchByPicture(f) }
+                else if let p = state.pathOfShown() { model.searchBySimilar(to: p) }
             case "delete":   // shot | session | day, without the confirmation
                 guard let scope = ScreenTimelineState.DeleteScope(rawValue: parts.last ?? "") else { break }
                 state.deletion(scope) { d in
@@ -634,24 +863,27 @@ private struct SpokenShot: ViewModifier {
     }
 }
 
+/// THE FILE MENU, for what is on the timeline (`FileMenuItems`): the part of the shot that is selected, or all of it.
+/// A shot the index holds goes by its path, so Find Similar takes the vector it has and Generate Tags and its link
+/// are there; any other is a picture file like one in a folder.
 private struct ShotMenu: View {
     @Environment(AppModel.self) private var model: AppModel
     let state: ScreenTimelineState
 
     var body: some View {
-        Button { state.copyShown() } label: { Label("Copy", systemImage: "doc.on.doc") }
-        if state.shot?.indexed == true {
-            Button { if let path = state.pathOfShown() { model.searchBySimilar(to: path) } } label: {
-                Label("Find Similar", systemImage: "sparkle.magnifyingglass")
+        if let shot = state.shot {
+            let path = state.region == nil && shot.indexed ? state.pathOfShown() : nil
+            FileMenuItems(path: path ?? "", kind: FileKind.image.rawValue, picture: .init(file: { state.picture() }, copy: { state.copyPicture() }))
+            if state.region == nil {
+                Divider()
+                Menu {
+                    Button("This Screenshot\u{2026}") { ScreenshotsDelete.confirm(model, state, .shot) }
+                    Button("This Session\u{2026}") { ScreenshotsDelete.confirm(model, state, .session) }
+                    Button("This Day\u{2026}") { ScreenshotsDelete.confirm(model, state, .day) }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
             }
-        }
-        Divider()
-        Menu {
-            Button("This Screenshot\u{2026}") { ScreenshotsDelete.confirm(model, state, .shot) }
-            Button("This Session\u{2026}") { ScreenshotsDelete.confirm(model, state, .session) }
-            Button("This Day\u{2026}") { ScreenshotsDelete.confirm(model, state, .day) }
-        } label: {
-            Label("Delete", systemImage: "trash")
         }
     }
 }

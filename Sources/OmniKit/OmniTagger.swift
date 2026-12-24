@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import CoreGraphics
 import CryptoKit
@@ -389,6 +390,32 @@ public final class OmniTagger: @unchecked Sendable {
             siftDown(0)
         }
         return heap.sorted { $0.v != $1.v ? $0.v > $1.v : $0.i < $1.i }.map { $0.i }
+    }
+
+    /// A label's vector.
+    func row(_ i: Int) -> [Float] { labelRow(i) }
+
+    /// Cosine of each of `rows` unit vectors (row-major) with every label: `[rows * labels]`. On the CPU, a block
+    /// of labels at a time: a few dozen vectors, asked for beside a search (FolderMap.name).
+    func cosines(_ q: [Float], rows: Int) -> [Float] {
+        let v = labels.count, block = 1_024
+        var out = [Float](repeating: 0, count: rows * v)
+        guard rows > 0, q.count == rows * dim else { return out }
+        mapped.withUnsafeBytes { raw in
+            let half = raw.baseAddress!.advanced(by: matrixOffset).assumingMemoryBound(to: UInt16.self)
+            var e = [Float](repeating: 0, count: block * dim)
+            var i = 0
+            while i < v {
+                let n = min(block, v - i)
+                for j in 0 ..< n * dim { e[j] = Float(bitPattern: UInt32(half[i * dim + j]) << 16) }
+                out.withUnsafeMutableBufferPointer { o in
+                    cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, Int32(rows), Int32(n), Int32(dim),
+                                1, q, Int32(dim), e, Int32(dim), 0, o.baseAddress! + i, Int32(v))
+                }
+                i += n
+            }
+        }
+        return out
     }
 
     private func labelRow(_ i: Int) -> [Float] {

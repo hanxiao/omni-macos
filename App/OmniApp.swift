@@ -563,11 +563,8 @@ private struct OmniCommands: Commands {
                 .disabled(!sel.hasSelection || !model.canGenerateTags || !sel.taggable)
             Button("Search in This Folder") { model.enterFolder(model.filterFolder) }
                 .disabled(model.filterFolder == nil)
-            Menu("Visualize") {
-                Button("UMAP") { if let f = model.filterFolder { model.visualizeFolder(f, umap: true) } }
-                Button("PCA") { if let f = model.filterFolder { model.visualizeFolder(f, umap: false) } }
-            }
-            .disabled(model.filterFolder == nil)
+            Button("Show Map") { if let f = model.filterFolder { model.showMap(of: f) } }
+                .disabled(model.filterFolder == nil)
             Button(ignoreFolderTitle) {
                 if let p = model.selection { model.ignoreEnclosingFolder(ofPath: p) }
             }

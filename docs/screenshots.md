@@ -91,8 +91,11 @@ That is the chain an agent follows: query -> a screenshot -> its time -> the fil
    what says it.
    The track zooms down to two minutes across: a pinch or a vertical scroll about the pointer,
    Command-= / Command-- / Command-0 and the track's menu (Zoom In, Zoom Out, Show Whole Day)
-   about the playhead; a sideways scroll pans. A shot drags out as a PNG
-   of the whole frame, a real file written when the button goes down (a promised file is taken by
+   about the playhead; a sideways scroll pans. Dragging over the
+   shot selects a part of it, whose menu opens at once: the file menu, on that part as a picture
+   (Find Similar, Transcribe, Copy, Share). A right-click on the shot is the same menu for the whole
+   of it. Held with Option, or from inside a selection, a drag takes the shot or the part out as a
+   PNG, a real file written when the button goes down (a promised file is taken by
    the Finder and Mail, not by a browser's upload area or a chat window). Delete (the shot's
    menu; Command-Delete for the one shown) removes this screenshot, this session or this day after a
    confirmation that names the count: the frames, then their rows (`ScreenHistory.delete`:

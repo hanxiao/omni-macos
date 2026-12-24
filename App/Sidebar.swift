@@ -188,7 +188,7 @@ struct Sidebar: View {
     @State private var markedOnly: SidebarSelection?
     /// The row was taken off because the scope moved away from it (reconcileSelection). Nobody picked
     /// "nothing", so the selection handler has nothing to do: it cleared the map, which is how
-    /// Visualize on a selected folder wiped itself one update later.
+    /// Show Map on a selected folder wiped itself one update later.
     @State private var unmarkedOnly = false
     @State private var folds = SidebarFolds.load()
 
@@ -508,7 +508,7 @@ struct Sidebar: View {
     }
 
     /// The row stops being lit because the scope moved on. Not a click: the handler below `selection`
-    /// must not act on it, or it clears the map that Visualize has just put up.
+    /// must not act on it, or it clears the map that Show Map has just put up.
     private func deselectQuietly() {
         unmarkedOnly = true
         selection = nil
@@ -968,7 +968,7 @@ private struct PhotoSourceRow: View {
         .help(photoHelp)
         // Shaped like the folder menu above - Open first, then the source-specific
         // actions - without pretending a Photos source is a folder: it has no path to
-        // copy, no subtree to visualize, and Finder cannot reveal it.
+        // copy, no subtree to map, and Finder cannot reveal it.
         .contextMenu {
             Button { model.enterPhotoSource(source) } label: {
                 Label("Open", systemImage: "arrow.up.forward.app")

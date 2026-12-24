@@ -115,24 +115,38 @@ struct FileMenuItems<Passages: View>: View {
     /// A stack row's "Move All N Copies to Trash", placed with the other destructive item so the
     /// menu never carries two trash groups.
     var trashAll: (title: String, action: () -> Void)? = nil
+    /// A picture with no file in a folder: a shot on the timeline, or a part of one. The items act on the file it is
+    /// written to, or on `path` when the index holds it; there is a Copy, and nothing that removes or excludes a file.
+    var picture: Picture? = nil
+    struct Picture {
+        /// Asked for when an item needs it: a menu is built with each row and each frame, long before one opens.
+        let file: @MainActor () -> ShotDragFile?
+        let copy: @MainActor () -> Void
+    }
     /// List-specific items that belong directly under Quick Look.
     @ViewBuilder var passages: () -> Passages
 
     // ORDER, as Finder groups a file's menu: open it; find related; hand it elsewhere; selection;
     // and what removes it, last, so the destructive items are never in the middle.
     var body: some View {
-        Button { model.selectSingle(path); model.openResult(path) } label: {
+        Button {
+            if picture != nil { onFile { NSWorkspace.shared.openAsync($0) } } else { model.selectSingle(path); model.openResult(path) }
+        } label: {
             Label("Open", systemImage: "arrow.up.forward.app")
         }
         .keyboardShortcut("o", modifiers: .command)
-        Button { model.selectSingle(path); model.showPreview(path: path) } label: {
+        Button {
+            if picture != nil { onFile { model.showPreview($0) } } else { model.selectSingle(path); model.showPreview(path: path) }
+        } label: {
             Label("Quick Look", systemImage: "eye")
         }
         .keyboardShortcut("y", modifiers: .command)
         // Only for something transcription can take - a PDF or an image. On anything else the item
         // is absent rather than disabled: "Transcribe" on a .zip is not a thing the user can fix.
-        if !Transcribe.candidates([path]).isEmpty {
-            Button { Transcribe.send([path], model: model, ocr: ocr) } label: {
+        if picture != nil || !Transcribe.candidates([path]).isEmpty {
+            Button {
+                if picture != nil { onFile { Transcribe.send([$0.path], model: model, ocr: ocr) } } else { Transcribe.send([path], model: model, ocr: ocr) }
+            } label: {
                 Label(Transcribe.title(1), systemImage: "text.viewfinder")
             }
         }
@@ -152,19 +166,26 @@ struct FileMenuItems<Passages: View>: View {
         passages()
         Divider()
         // Use this file itself as the query - doc-vs-doc "more like this" across all modalities.
-        Button { model.searchBySimilar(to: path) } label: {
+        Button {
+            if let picture, path.isEmpty { if let file = picture.file() { model.searchByPicture(file) } } else { model.searchBySimilar(to: path) }
+        } label: {
             Label("Find Similar", systemImage: "sparkle.magnifyingglass")
         }
         .keyboardShortcut("f", modifiers: [.command, .option])
         // (Re)generate this file's content tags - explicit request, HQ quality.
-        if model.canGenerateTags, taggableKinds.contains(kind), !remote {
+        if model.canGenerateTags, taggableKinds.contains(kind), !remote, !path.isEmpty {
             Button { model.selectSingle(path); model.requestTags([path]) } label: {
                 Label("Generate Tags", systemImage: "tag")
             }
         }
         Divider()
+        if let picture { Button { picture.copy() } label: { Label("Copy", systemImage: "doc.on.doc") }.keyboardShortcut("c", modifiers: .command) }
         // A linked Mac's file has no folder on this Mac to show, and no path here to copy.
-        if !remote {
+        if picture != nil {
+            if !path.isEmpty {
+                Button { OmniPasteboard.copy(ScreenShots.served(path)) } label: { Label("Copy Path", systemImage: "link") }
+            }
+        } else if !remote {
             Button { model.selectSingle(path); PhotoActions.reveal(path) } label: {
                 Label(PhotoActions.revealTitle(path), systemImage: "folder")
             }
@@ -179,7 +200,9 @@ struct FileMenuItems<Passages: View>: View {
         }
         // Native macOS share picker - the same system sheet Finder's Share opens. A Photos asset
         // has no file to share until it is exported, and a linked Mac's file until it is fetched.
-        if ResultPath.isVirtual(path) {
+        if picture != nil {
+            Button { onFile { url in share(url) } } label: { Label("Share\u{2026}", systemImage: "square.and.arrow.up") }
+        } else if ResultPath.isVirtual(path) {
             Button { sharePhoto(path) } label: { Label("Share\u{2026}", systemImage: "square.and.arrow.up") }
         } else {
             ShareLink(item: URL(fileURLWithPath: path, isDirectory: false)) {
@@ -198,9 +221,9 @@ struct FileMenuItems<Passages: View>: View {
         // folder is an indexed root: removing a whole root belongs to the sidebar, with its
         // confirmation. Deleting a Photos asset means deleting it from the library and every
         // synced device - Photos.app's decision to offer, not Omni's.
-        let ignorable = model.canIgnoreEnclosingFolder(ofPath: path)
-        let trashable = !ResultPath.isVirtual(path)
-        let shot = ResultPath.isShot(path)
+        let ignorable = picture == nil && model.canIgnoreEnclosingFolder(ofPath: path)
+        let trashable = picture == nil && !ResultPath.isVirtual(path)
+        let shot = picture == nil && ResultPath.isShot(path)
         if ignorable || trashable || shot || trashAll != nil {
             Divider()
         }
@@ -237,19 +260,25 @@ struct FileMenuItems<Passages: View>: View {
     /// Export the asset, then hand the file to the system share sheet - the same sheet ShareLink
     /// puts up for a file, minus the file that does not exist yet.
     private func sharePhoto(_ path: String) {
-        Task { @MainActor in
-            guard let url = await PhotoActions.materialized(path),
-                  let view = NSApp.keyWindow?.contentView else { return }
-            NSSharingServicePicker(items: [url])
-                .show(relativeTo: .zero, of: view, preferredEdge: .minY)
-        }
+        Task { @MainActor in if let url = await PhotoActions.materialized(path) { share(url) } }
+    }
+
+    private func share(_ url: URL) {
+        guard let view = NSApp.keyWindow?.contentView else { return }
+        NSSharingServicePicker(items: [url]).show(relativeTo: .zero, of: view, preferredEdge: .minY)
+    }
+
+    /// Once the picture is written, which a menu's opening began.
+    private func onFile(_ act: @escaping @MainActor (URL) -> Void) {
+        guard let file = picture?.file() else { return }
+        Task { @MainActor in if let url = await file.ready() { act(url) } else { NSSound.beep() } }
     }
 }
 
 extension FileMenuItems where Passages == EmptyView {
     init(path: String, kind: String, showsSelectAll: Bool = false,
-         trashAll: (title: String, action: () -> Void)? = nil) {
-        self.init(path: path, kind: kind, showsSelectAll: showsSelectAll, trashAll: trashAll) { EmptyView() }
+         trashAll: (title: String, action: () -> Void)? = nil, picture: Picture? = nil) {
+        self.init(path: path, kind: kind, showsSelectAll: showsSelectAll, trashAll: trashAll, picture: picture) { EmptyView() }
     }
 }
 
@@ -370,13 +399,7 @@ struct FolderMenuItems: View {
                 Label("Add to Search Scope", systemImage: "plus.magnifyingglass")
             }
         }
-        // A submenu rather than two flat items because the layout is a CHOICE between two
-        // algorithms, not a toggle with a hidden current state - "Use fast map layout" never said
-        // which one you were looking at.
-        Menu {
-            Button("UMAP") { model.visualizeFolder(url, umap: true) }
-            Button("PCA") { model.visualizeFolder(url, umap: false) }
-        } label: { Label("Visualize", systemImage: "chart.dots.scatter") }
+        Button { model.showMap(of: url) } label: { Label("Show Map", systemImage: "map") }
         Divider()
         Button { NSWorkspace.shared.revealAsync(url) } label: {
             Label("Show in Finder", systemImage: "folder")

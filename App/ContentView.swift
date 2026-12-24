@@ -422,7 +422,7 @@ struct ContentView: View {
             } else if showsFolderBrowser {
                 FolderBrowser(folder: model.filterFolder!)
             } else if showsFolderViz {
-                FolderEmbeddingVisualization(folderName: model.selectedFolderForViz!.lastPathComponent)
+                FolderMapView(folderName: model.selectedFolderForViz!.lastPathComponent)
             } else {
                 EmptyResults()
             }

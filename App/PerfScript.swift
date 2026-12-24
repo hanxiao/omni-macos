@@ -167,7 +167,8 @@ enum PerfScript {
         case "similar": model.searchBySimilar(to: arg)
         case "select":
             if let i = Int(arg), model.results.indices.contains(i) { model.selectSingle(model.results[i].path) }
-        case "map": model.visualizeFolder(URL(fileURLWithPath: arg, isDirectory: true), umap: true)
+        case "map": model.showMap(of: URL(fileURLWithPath: arg, isDirectory: true))
+        case "mapview": NotificationCenter.default.post(name: .omniPerfMap, object: arg)   // FolderMapView.perf
         case "frame":   // frame:WxH[@clear]: the window's content size, centered. @clear: moved from under the
                         // pointer when it is over it, so a picture (`shotwin`) has no hover in it.
             let parts = arg.split(separator: "@")
@@ -586,6 +587,14 @@ enum PerfScript {
             NotificationCenter.default.post(name: .omniPerfShot, object: "zoom:" + arg)
         case "shotpan":     // a zoomed track moved by a fraction of its width
             NotificationCenter.default.post(name: .omniPerfShot, object: "pan:" + arg)
+        case "shotregion":   // shotregion:<x,y,w,h in shares>|none: select a part of the shown shot
+            NotificationCenter.default.post(name: .omniPerfShot, object: "region:" + arg)
+        case "shotmenu":   // the menu over what is selected of it, or over all of it
+            NotificationCenter.default.post(name: .omniPerfShot, object: "menu")
+        case "shotsimilar":   // that menu's Find Similar
+            NotificationCenter.default.post(name: .omniPerfShot, object: "similar")
+        case "shotpress":   // the pointer pressed on the shot (ScreenTimelineState.perfPress)
+            NotificationCenter.default.post(name: .omniPerfShot, object: "press:" + arg)
         case "shotdragfile": // the file a drag of the shown shot carries, written and timed
             NotificationCenter.default.post(name: .omniPerfShot, object: "dragfile")
         case "shotdelete":  // shot | session | day around the shown shot, without its confirmation

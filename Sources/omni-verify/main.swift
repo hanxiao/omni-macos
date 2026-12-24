@@ -3086,6 +3086,35 @@ if args.count >= 2 && args[1] == "projbench" {
     exit(0)
 }
 
+// The folder map's places and their names, printed, and its picture: omni-verify mapplaces <modelDir> <index clone> <folder>
+// <tag cache> [out.png]. The words are the tag cache's; the layout is the app's (UMAP, the default memory setting).
+if args.count >= 6 && args[1] == "mapplaces" {
+    let engine = try await OmniEngine(modelDir: URL(fileURLWithPath: args[2]))
+    let store = try VectorStore(dbURL: URL(fileURLWithPath: args[3]))
+    let data = store.vectorsUnderFolder(args[4], cap: 2_000_000, landmarkCap: 15_000, streaming: true)
+    let words = OmniTagger(cacheURL: URL(fileURLWithPath: args[5]), dim: data.dim)
+    var t = Date()
+    let fitted = await ProjectionEngine(engine: engine).project(data, refine: true)
+    let fit = -t.timeIntervalSinceNow
+    t = Date()
+    let map = FolderMap.make(fitted.points, vectors: data.vectors, dim: data.dim, words: words)
+    print(String(format: "mapplaces: %d files, fit %.0f ms, map %.0f ms, %d places, %d words", data.count, fit * 1000, -t.timeIntervalSinceNow * 1000,
+                 map.places.count, words?.labels.count ?? 0))
+    // What each step of a zoom asks, over the whole map and close by.
+    for zoom in [1.0, 3, 12] as [Float] {
+        let fit = min(1_100 / map.bounds.extent.x, 750 / map.bounds.extent.y) * zoom, reach = SIMD2<Float>(1_180, 800) / fit * 0.72
+        t = Date()
+        let d = map.detail(lo: map.bounds.center - reach, hi: map.bounds.center + reach, scale: fit, level: FolderMap.level(zoom: Double(zoom))) { _ in SIMD2(90, 74) }
+        print(String(format: "  detail at %.0fx: %.1f ms, %d names, %d pictures", zoom, -t.timeIntervalSinceNow * 1000, d.names.count, d.pictures.count))
+    }
+    if ProcessInfo.processInfo.environment["MAPPLACES_QUIET"] == "1" { exit(0) }   // someone's own folder: the times alone
+    for p in map.places.prefix(160) {
+        print(String(format: "%d %6d  %@   ", p.level, p.files, p.name.padding(toLength: 18, withPad: " ", startingAt: 0))
+              + p.middle.prefix(4).map { ((fitted.points[Int($0)].path as NSString).lastPathComponent) }.joined(separator: " | "))
+    }
+    if args.count >= 7 { try MapPicture.write(map, kinds: fitted.points.map(\.kind), to: URL(fileURLWithPath: args[6])) }
+    exit(0)
+}
 // Folder-map bench on a REAL index:
 //   omni-verify foldermapbench <modelDir> <dbPath> <folder> [capGB] [pca|umap] [totalCapOverride]
 // Runs exactly what the app runs when you click a folder - store.vectorsUnderFolder followed by
@@ -3328,79 +3357,6 @@ if args.count >= 5 && args[1] == "foldermapcachebench" {
     }
     store.close()
     exit(0)
-}
-
-// Overlap-removal bench: omni-verify gridbench [n] [dim]
-// Times DGrid on a real projection and CHECKS the guarantee: exactly one point per cell, no two
-// dots within a cell diagonal. Also reports how much the arrangement moved (cluster purity before
-// and after), because a grid that scrambles the clusters would be worthless however fast it is.
-if args.count >= 2 && args[1] == "gridbench" {
-    let n = (args.count >= 3 ? Int(args[2]) : nil) ?? 30_000
-    let dim = (args.count >= 4 ? Int(args[3]) : nil) ?? 768
-    var rng: UInt64 = 0x9E3779B97F4A7C15
-    func nextF() -> Float { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return Float(rng >> 40) / Float(1 << 24) }
-    func gauss() -> Float { let u1 = max(nextF(), 1e-7), u2 = nextF(); return sqrtf(-2 * logf(u1)) * cosf(2 * .pi * u2) }
-    let clusters = max(8, n / 500)
-    var centers = [Float](repeating: 0, count: clusters * dim)
-    for i in 0 ..< centers.count { centers[i] = gauss() }
-    var v = [Float](repeating: 0, count: n * dim)
-    var paths: [String] = []; var kinds: [String] = []
-    for i in 0 ..< n {
-        let c = i % clusters; var nrm: Float = 0
-        for k in 0 ..< dim { let x = centers[c * dim + k] + 0.4 * gauss(); v[i * dim + k] = x; nrm += x * x }
-        let inv = nrm > 0 ? 1 / nrm.squareRoot() : 0
-        for k in 0 ..< dim { v[i * dim + k] *= inv }
-        paths.append("/f\(i)"); kinds.append("text")
-    }
-    // Landmark split, so a 258k-point run costs what the APP pays rather than a quadratic layout
-    // over every point. gridify's cost is a function of the point count alone, but the layout has
-    // to finish first for the positions to be realistic.
-    let lm = (args.count >= 5 ? Int(args[4]) : nil) ?? Swift.min(n, 15_000)
-    let data = FolderVectors(paths: paths, kinds: kinds, vectors: v, dim: dim, landmarkCount: lm)
-    let pts = ProjectionEngine.layout(data, k: 15, epochs: 300)
-    var pos = [Float](repeating: 0, count: n * 2)
-    for (i, p) in pts.enumerated() { pos[2*i] = p.position.x; pos[2*i+1] = p.position.y }
-
-    // Square-ish grid with ~15% slack, so clusters keep a little breathing room.
-    let cells = Int(Double(n) * 1.15)
-    let cols = max(1, Int(Double(cells).squareRoot().rounded(.up))), rows = max(1, (cells + cols - 1) / cols)
-    _ = ProjectionEngine.gridify(pos, count: n, cols: cols, rows: rows)   // warm
-    let t = Date()
-    let g = ProjectionEngine.gridify(pos, count: n, cols: cols, rows: rows)
-    let ms = -t.timeIntervalSinceNow * 1000
-
-    // GUARANTEE: no two points share a cell.
-    var occupied = Set<Int64>(); var collisions = 0
-    var minX = Float.greatestFiniteMagnitude, maxX = -Float.greatestFiniteMagnitude
-    var minY = Float.greatestFiniteMagnitude, maxY = -Float.greatestFiniteMagnitude
-    for i in 0 ..< n {
-        minX = min(minX, g[2*i]); maxX = max(maxX, g[2*i])
-        minY = min(minY, g[2*i+1]); maxY = max(maxY, g[2*i+1])
-    }
-    let cw = (maxX - minX) / Float(max(1, cols - 1)), ch = (maxY - minY) / Float(max(1, rows - 1))
-    for i in 0 ..< n {
-        let c = Int64((g[2*i] - minX) / max(cw, 1e-9) + 0.5)
-        let r = Int64((g[2*i+1] - minY) / max(ch, 1e-9) + 0.5)
-        if !occupied.insert(r &* 100_000 &+ c).inserted { collisions += 1 }
-    }
-    func purity(_ p: [Float]) -> Double {
-        let kQ = 15
-        var sum = 0.0; var cnt = 0
-        for i in stride(from: 0, to: n, by: max(1, n / 400)) {
-            var d = [(Float, Int)](); d.reserveCapacity(n - 1)
-            let xi = p[2*i], yi = p[2*i+1]
-            for j in 0 ..< n where j != i { let dx = p[2*j] - xi, dy = p[2*j+1] - yi; d.append((dx*dx + dy*dy, j)) }
-            let mine = i % clusters
-            sum += Double(d.sorted { $0.0 < $1.0 }.prefix(kQ).filter { $0.1 % clusters == mine }.count) / Double(kQ)
-            cnt += 1
-        }
-        return sum / Double(max(1, cnt))
-    }
-    print("gridbench n=\(n) dim=\(dim) grid=\(cols)x\(rows) (\(cols*rows) cells for \(n) points)")
-    print(String(format: "  gridify           = %.1f ms", ms))
-    print("  cell collisions   = \(collisions)  \(collisions == 0 ? "(PASS: no two dots share a cell)" : "(FAIL)")")
-    print(String(format: "  cluster-purity@15 = %.3f before -> %.3f after", purity(pos), purity(g)))
-    exit(collisions == 0 ? 0 : 1)
 }
 
 if args.count >= 2 && args[1] == "searchbench" {
@@ -9083,146 +9039,6 @@ if args.count >= 3 && args[1] == "embedbreak" {
                      n, full, tok, tok / full * 100, full - tok, q))
     }
     exit(0)
-}
-
-// The folder map's per-point rebuild: omni-verify vizbuildbench [n]
-// Between the fit landing and the dots appearing, the view walks every point to derive a colour -
-// extension out of the path, FNV hash, HSB->RGB. That was measured at 60k points and the total-dot
-// cap has since been removed, so it now runs at 260k. The shade is a PURE function of (kind, ext),
-// and a real corpus has a few hundred distinct extensions, not one per file - so this times the
-// per-point form against a memoised one. vizShadeRGBA lives in the app target; it is replicated
-// here verbatim (it is pure, so the copy is exact) rather than moved just to be benchmarked.
-if args.count >= 2 && args[1] == "vizbuildbench" {
-    let n = (args.count >= 3 ? Int(args[2]) : nil) ?? 260_000
-    func hsb2rgb(_ h: Float, _ s: Float, _ b: Float) -> (Float, Float, Float) {
-        if s <= 0 { return (b, b, b) }
-        let h6 = (h - h.rounded(.down)) * 6
-        let i = Int(h6), f = h6 - Float(i)
-        let p = b * (1 - s), q = b * (1 - s * f), t = b * (1 - s * (1 - f))
-        switch i % 6 {
-        case 0: return (b, t, p)
-        case 1: return (q, b, p)
-        case 2: return (p, b, t)
-        case 3: return (p, q, b)
-        case 4: return (t, p, b)
-        default: return (b, p, q)
-        }
-    }
-    func shade(base: (h: Float, s: Float, b: Float), ext: String, alpha: Float) -> SIMD4<Float> {
-        var h = base.h, s = base.s, b = base.b
-        let e = ext.lowercased()
-        if !e.isEmpty {
-            var hash: UInt64 = 1469598103934665603
-            for byte in e.utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }
-            let t = Float(hash % 997) / 997.0
-            h = (h + (t - 0.5) * 0.04 + 1).truncatingRemainder(dividingBy: 1)
-            s = Swift.min(1, Swift.max(0.55, s * (0.80 + 0.28 * t)))
-            b = Swift.min(1, Swift.max(0.62, b * (0.84 + 0.24 * (1 - t))))
-        }
-        let (r, g, bl) = hsb2rgb(h, s, b)
-        return SIMD4<Float>(r, g, bl, alpha)
-    }
-    // Realistic path shapes: a long directory prefix and a small extension vocabulary.
-    let exts = ["txt", "md", "swift", "py", "json", "jsonl", "png", "jpg", "pdf", "html", "csv",
-                "tex", "log", "yaml", "sh", "mp4", "heic", "zip", "c", "h"]
-    let kinds = ["text", "image", "video", "audio", "scan"]
-    var paths: [String] = []; var pkind: [String] = []
-    paths.reserveCapacity(n); pkind.reserveCapacity(n)
-    for i in 0 ..< n {
-        // Deliberately includes the shapes NSString.pathExtension treats specially: a dotfile
-        // (".gitignore" has NO extension), a dotted DIRECTORY with an extensionless leaf, a
-        // trailing dot, and a double extension. A synthetic corpus of file<N>.<ext> would let a
-        // wrong hand-rolled scan pass.
-        switch i % 40 {
-        case 7:  paths.append("/Users/hanxiao/Documents/deeper/folder/.gitignore")
-        case 13: paths.append("/Users/hanxiao/Documents/v1.2.3/folder/README")
-        case 19: paths.append("/Users/hanxiao/Documents/deeper/folder/trailing.")
-        case 23: paths.append("/Users/hanxiao/Documents/deeper/folder/archive\(i).tar.gz")
-        case 29: paths.append("/Users/hanxiao/Documents/deeper/folder/noext\(i)")
-        default: paths.append("/Users/hanxiao/Documents/some/deeper/folder/structure/file\(i).\(exts[i % exts.count])")
-        }
-        pkind.append(kinds[i % kinds.count])
-    }
-    let base: [String: (h: Float, s: Float, b: Float)] = [
-        "text": (0.33, 0.7, 0.8), "image": (0.6, 0.7, 0.85), "video": (0.85, 0.7, 0.8),
-        "audio": (0.09, 0.8, 0.9), "scan": (0.05, 0.75, 0.75)]
-    let alpha: Float = 0.75
-
-    var out = [SIMD4<Float>](repeating: .zero, count: n)
-    var best = Double.infinity
-    for _ in 0 ..< 3 {
-        let t = Date()
-        for i in 0 ..< n {
-            let e = (paths[i] as NSString).pathExtension
-            out[i] = shade(base: base[pkind[i]] ?? (0, 0, 0.5), ext: e, alpha: alpha)
-        }
-        best = Swift.min(best, -t.timeIntervalSinceNow * 1000)
-    }
-    print(String(format: "vizbuildbench n=%d   per-point (NSString ext + shade) = %6.1f ms", n, best))
-
-    var out2 = [SIMD4<Float>](repeating: .zero, count: n)
-    var bestM = Double.infinity
-    var distinct = 0
-    for _ in 0 ..< 3 {
-        var memo: [Int64: SIMD4<Float>] = [:]
-        memo.reserveCapacity(512)
-        let t = Date()
-        for i in 0 ..< n {
-            // Extension without an NSString: scan the UTF-8 back to the dot, stopping at a slash.
-            let u = paths[i].utf8
-            var extStart = u.endIndex, seenDot = false
-            var idx = u.endIndex
-            while idx > u.startIndex {
-                let prev = u.index(before: idx)
-                let c = u[prev]
-                if c == UInt8(ascii: "/") { break }
-                if c == UInt8(ascii: ".") {
-                    // A dot that STARTS the last component is not an extension separator:
-                    // NSString gives ".gitignore" an empty pathExtension.
-                    if prev == u.startIndex || u[u.index(before: prev)] == UInt8(ascii: "/") { break }
-                    extStart = idx; seenDot = true; break
-                }
-                idx = prev
-            }
-            let ext = seenDot ? String(decoding: u[extStart...], as: UTF8.self) : ""
-            var key: Int64 = Int64(pkind[i].utf8.first ?? 0) &* 1_000_003
-            for b in ext.utf8 { key = (key ^ Int64(b)) &* 16777619 }
-            if let c = memo[key] { out2[i] = c; continue }
-            let c = shade(base: base[pkind[i]] ?? (0, 0, 0.5), ext: ext, alpha: alpha)
-            memo[key] = c
-            out2[i] = c
-        }
-        bestM = Swift.min(bestM, -t.timeIntervalSinceNow * 1000)
-        distinct = memo.count
-    }
-    // Third arm: keep the NSString extension, memoise only the shade. Says whether the win is in
-    // the bridging or in the repeated HSB maths - i.e. how invasive the app-side change has to be.
-    var out3 = [SIMD4<Float>](repeating: .zero, count: n)
-    var bestS = Double.infinity
-    for _ in 0 ..< 3 {
-        var memo: [String: SIMD4<Float>] = [:]
-        memo.reserveCapacity(512)
-        let t = Date()
-        for i in 0 ..< n {
-            let e = (paths[i] as NSString).pathExtension
-            let key = pkind[i] + "|" + e
-            if let c = memo[key] { out3[i] = c; continue }
-            let c = shade(base: base[pkind[i]] ?? (0, 0, 0.5), ext: e, alpha: alpha)
-            memo[key] = c
-            out3[i] = c
-        }
-        bestS = Swift.min(bestS, -t.timeIntervalSinceNow * 1000)
-    }
-    var diff3 = 0
-    for i in 0 ..< n where out[i] != out3[i] { diff3 += 1 }
-    print(String(format: "                     NSString ext + memo shade = %6.1f ms   %.1fx   mismatches=%d",
-                 bestS, best / bestS, diff3))
-
-    var diff = 0
-    for i in 0 ..< n where out[i] != out2[i] { diff += 1 }
-    print(String(format: "                     memoised by (kind, ext)   = %6.1f ms   %.1fx   distinct=%d   mismatches=%d",
-                 bestM, best / bestM, distinct, diff))
-    exit(diff == 0 ? 0 : 1)
 }
 
 // What does a 1-bit tier COST in recall? omni-verify bitrecall <modelDir> <dbPath> <folder> [nq]

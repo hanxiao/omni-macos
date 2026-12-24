@@ -115,7 +115,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,288 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,294 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -186,6 +186,9 @@ codebase were already measured there, and many were rejected.
   The main thread as agents fill today's History: `Tools/agenteval/history-probe.sh <app> <new
   scratch> [min] [clients]` (a sentinel every 20 s, the main thread sampled each minute). Current:
   2-5 s through 78,000 searches; before 2026-12-13, 211 s at 46,000 and then none.
+- The folder map's places, their names and its times (ui.md, "The folder map as a map"): `omni-verify mapplaces <model>
+  <index clone> <folder> <tag cache> [out.png]` (`MAPPLACES_QUIET=1`: times alone, on somebody's own folder); in the app the perf
+  script's `map:<folder>` and `mapview:<zoom|at|file|hover|spin|whole>`.
 - Open-vocabulary tags on the COCO photos (roadmap.md, "Image tags"): `omni-verify tagopen <model>
   /Volumes/han2tb/openclaw-backup/workspace/dataroom-image-tagging <out.json> "%@" [template...]`.
 - Kernel probes (index.md, "The kernel review"): `omni-verify towerops [windows] [win] [heads] [dim]`
@@ -532,7 +535,8 @@ codebase were already measured there, and many were rejected.
   the first-run screen and in Settings (short names, one download view, the size as two cards), and the
   review of 2026-12-22 (macOS 27's sidebar, one selection for every list, similar files that were called copies,
   dates as typed), and the transcription's edge under the toolbar on macOS 27, and one line for what is on one
-  level (`PathRow`, bars in their rows).
+  level (`PathRow`, bars in their rows), and the folder map as a map (land, places named by the model), and a part
+  of a screenshot as a picture with the file menu.
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's
@@ -571,7 +575,8 @@ codebase were already measured there, and many were rejected.
   `git log --format='%h %an %G?'` - expect G, not N.
 
 ## Style
-- Site (site/omni): keep the homepage Features section lean - exactly 4 cards. After an edit run
+- Site (site/omni): the hero is one short line, on the homepage and in the README (Han, 2026-12-23). Keep the
+  homepage Features section lean - exactly 4 cards. After an edit run
   `python3 Tools/site/build.py`, commit, push, `gh workflow run site.yml`. Its recordings of the app come from
   `Tools/readme/clips.sh`, never from a real index (ui.md, "hanxiao.io/omni").
 - No emojis, no em dashes. Lean commits and docs. License is Apache 2.0.
