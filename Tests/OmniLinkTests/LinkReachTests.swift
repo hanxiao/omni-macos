@@ -292,7 +292,7 @@ final class LinkReachTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(p.maySearch(here: true))
         XCTAssertFalse(p.maySearch(here: false), "off until its user says so")
         let reply = try JSONDecoder().decode(HelloReply.self, from: Data(#"{"name":"n","model":"m","version":"0.24.1","proto":1,"allowSearch":true,"allowFetch":true}"#.utf8))
-        XCTAssertNil(reply.addresses); XCTAssertNil(reply.hereOnly)
+        XCTAssertNil(reply.addresses); XCTAssertNil(reply.hereOnly); XCTAssertNil(reply.clipboard)
     }
 
     /// Connections that never finish their handshake do not pile up, and a linked Mac still gets in.

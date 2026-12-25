@@ -382,13 +382,15 @@ struct Sidebar: View {
             reconcileSelection()
         })
         .onChange(of: model.fileQuery) { _, _ in reconcileSelection() }
-        // Leaving a linked Mac's scope (its chip, another row, a folder here) drops its highlight.
+        // Leaving a linked Mac's scope (its chip, another row, a folder here) drops its highlight, and
+        // the place gone to there by anything but its row (the chip, the listing, a shot's Open) takes it.
         .onChange(of: model.linkedScope) { _, scope in
             switch selection {
             case .linkedMac(let id) where scope?.peer != id || scope?.folder != nil: deselectQuietly()
             case .linkedFolder(let id, let key) where scope?.peer != id || scope?.folder != key: deselectQuietly()
             default: break
             }
+            if scope != nil { reconcileSelection() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .omniPerfSidebarSelect)) { perfSelect($0.object) }
         .onReceive(NotificationCenter.default.publisher(for: .omniPerfLinkFold)) { note in
@@ -1449,6 +1451,10 @@ private struct LinkedMacRow: View {
                 Label("Allow Opening Files", systemImage: "doc")
             }
             .disabled(!peer.allowSearch)
+            Toggle(isOn: Binding(get: { peer.allowClipboard == true }, set: { link.setAllowClipboard(peer.id, $0) })) {
+                Label("Allow Clipboard History", systemImage: "list.clipboard")
+            }
+            .disabled(!peer.allowSearch)
             Toggle(isOn: Binding(get: { peer.allowElsewhere == true }, set: { link.setAllowElsewhere(peer.id, $0) })) {
                 Label("Allow from Other Networks", systemImage: "network")
             }
@@ -1469,7 +1475,7 @@ private struct LinkedFolderRow: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: source.kind == "photos" ? "photo.on.rectangle.angled" : "folder")
+            Image(systemName: source.symbol)
                 .sidebarIcon(selected, else: .secondary).frame(width: 16)
             Text(source.name).lineLimit(1).truncationMode(.middle)
                 .sidebarTint(selected, else: .primary)
@@ -1478,13 +1484,13 @@ private struct LinkedFolderRow: View {
                 Text(source.files.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
-        .help(source.key)
+        .help(source.isOwn ? "" : source.key)
         .contextMenu {
             Button { model.enterLinkedMac(peer, folder: source.key) } label: {
                 Label("Open", systemImage: "arrow.up.forward.app")
             }
             Button { model.enterLinkedMac(peer, folder: source.key); SearchFieldFocus.focus() } label: {
-                Label("Search in This Folder", systemImage: "magnifyingglass")
+                Label(source.isOwn ? "Search in \(source.name)" : "Search in This Folder", systemImage: "magnifyingglass")
             }
         }
     }

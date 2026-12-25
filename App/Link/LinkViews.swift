@@ -215,6 +215,7 @@ struct RemoteBrowser: View {
     @State private var selected: String?
     @State private var sort: BrowserSort = .name
     @State private var ascending = true
+    @State private var sortsClips = false
     /// Where the rows' last column ends, for `BrowserHeader`'s padding.
     @State private var rowCellsMaxX: CGFloat = 0
 
@@ -240,6 +241,13 @@ struct RemoteBrowser: View {
         }
     }
 
+    /// The source on screen, when it is one and not a folder inside one.
+    private var here: LinkWire.Source? { link.sources[scope.peer]?.first { $0.key == scope.folder } }
+    /// A row that is one of Omni's own places there.
+    private func place(_ c: LinkWire.Child) -> LinkWire.Source? {
+        c.folder ? link.sources[scope.peer]?.first { $0.key == c.path && $0.isOwn } : nil
+    }
+
     private func name(_ c: LinkWire.Child) -> String {
         c.folder ? displayName(c.path) : (c.path as NSString).lastPathComponent
     }
@@ -255,6 +263,8 @@ struct RemoteBrowser: View {
             } else if let p = link.peer(scope.peer), !p.theyAllowSearch {
                 CenteredStatus(symbol: CenteredStatus.moleSad, title: LinkedMacIcon.notSharing(link, p).title,
                                subtitle: LinkedMacIcon.notSharing(link, p).detail, showSpinner: false)
+            } else if here?.kind == "screenshots" {
+                ScreenTimeline(peer: scope.peer).id(scope.peer)
             } else if let failure {
                 CenteredStatus(symbol: CenteredStatus.moleSad, title: failure, subtitle: "", showSpinner: false)
             } else if loading && children.isEmpty {
@@ -271,25 +281,38 @@ struct RemoteBrowser: View {
                 }
             }
         }
-        .task(id: "\(scope.peer)|\(scope.folder ?? "")|\(link.isOnline(scope.peer))") { await load() }
+        .task(id: "\(scope.peer)|\(scope.folder ?? "")|\(here?.kind ?? "")|\(link.isOnline(scope.peer))") {
+            guard here?.kind != "screenshots" else { return }
+            // Newest first, as this Mac's own (FolderBrowser): a clip's name begins with its time.
+            let clips = here?.kind == "clipboard"
+            if clips != sortsClips { sort = .name; ascending = !clips; sortsClips = clips }
+            await load()
+            // What was just copied there is what one looks here for.
+            while clips, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                await load(quiet: true)
+                if !Task.isCancelled { await link.reloadSources(scope.peer) }   // its count in the sidebar
+            }
+        }
         .quickLookPreview(Binding(get: { model.previewURL },
                                   set: { if $0 != model.previewURL { model.previewURL = $0 } }))
     }
 
-    private func load() async {
-        loading = true
-        failure = nil
+    private func load(quiet: Bool = false) async {
+        guard !Task.isCancelled else { return }
+        if !quiet { loading = true; failure = nil }
         defer { if !Task.isCancelled { loading = false } }
         guard link.isOnline(scope.peer) else { children = []; return }
         if let folder = scope.folder {
             do {
                 let listed = try await link.list(scope.peer, folder: folder)
                 guard !Task.isCancelled else { return }
-                children = listed
+                if children != listed { children = listed }
+                if failure != nil { failure = nil }
             } catch {
                 // The user moved on: this load's end is not news. It landed after the new load had
                 // cleared `failure`, and left the title "cancelled" over the folder they went to.
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !quiet else { return }
                 failure = LinkController.describe(error)
             }
         } else {
@@ -312,7 +335,7 @@ struct RemoteBrowser: View {
     /// size, a file no file count.
     @ViewBuilder private func cell(_ col: BrowserColumn, _ c: LinkWire.Child) -> some View {
         switch col {
-        case .kind: Text(c.folder ? "Folder" : (FileKind(rawValue: c.kind)?.singular ?? "--"))
+        case .kind: Text(place(c) != nil ? "--" : c.folder ? "Folder" : (FileKind(rawValue: c.kind)?.singular ?? "--"))
         case .dateModified:
             Text(c.modified > 0 ? Date(timeIntervalSince1970: c.modified).formatted(date: .abbreviated, time: .shortened) : "--")
         case .size: Text(!c.folder && c.size > 0 ? ByteSize.file(c.size) : "--")
@@ -328,7 +351,7 @@ struct RemoteBrowser: View {
             HStack(spacing: 0) {
                 Group {
                     if c.folder {
-                        Image(systemName: c.kind == "photos" ? "photo.on.rectangle.angled" : "folder.fill")
+                        Image(systemName: place(c)?.symbol ?? (c.kind == "photos" ? "photo.on.rectangle.angled" : "folder.fill"))
                             .foregroundStyle(lit ? AnyShapeStyle(.white) : AnyShapeStyle(Color.accentColor))
                             .frame(width: BrowserMetrics.icon, height: BrowserMetrics.icon)
                     } else {
@@ -473,6 +496,20 @@ struct RemoteFetchStatus: View {
                     try? await Task.sleep(for: .milliseconds(150))
                 }
             }
+        }
+    }
+}
+
+extension LinkWire.Source {
+    /// One of Omni's own places on that Mac, not a folder or an album of its user's.
+    var isOwn: Bool { kind == "clipboard" || kind == "screenshots" }
+    /// As this Mac's own rows draw them.
+    var symbol: String {
+        switch kind {
+        case "photos": return "photo.on.rectangle.angled"
+        case "clipboard": return "list.clipboard"
+        case "screenshots": return "camera.viewfinder"
+        default: return "folder"
         }
     }
 }

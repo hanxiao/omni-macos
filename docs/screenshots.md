@@ -135,8 +135,9 @@ That is the chain an agent follows: query -> a screenshot -> its time -> the fil
   changed everywhere", and a listing has no score to cut a second Mac's files by. The answering Mac
   lists through the same `ServingBackend.list` (`LinkWire.SearchRequest.isListing`, reply
   `listed`); a Mac whose Omni is older says so ("its Omni is older and cannot list files by time").
-  Not linked: the timeline (a Mac's history is browsed on that Mac), and a linked Mac's Screenshots
-  folder as a place in the sidebar.
+  A linked Mac's Screenshots is also a place in the sidebar and opens its timeline (Han, 2026-12-24;
+  through 0.24.2 a Mac's history was browsed on that Mac only): link.md, "The clipboard and the
+  timeline of a linked Mac".
 - A listing is by LAST modification time: a file changed in the range and again later is listed
   at its later time and falls out of the range. The index keeps one date per file.
 

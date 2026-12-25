@@ -22,11 +22,14 @@ public struct LinkPeer: Codable, Sendable, Identifiable, Equatable {
     public var allowFetch: Bool
     /// May it do either from a network this Mac is not on? nil is no: a link from before the question.
     public var allowElsewhere: Bool?
+    /// May its window see this Mac's clipboard history? nil is no: a link from before the question.
+    public var allowClipboard: Bool?
     /// What it last said it grants this Mac.
     public var theyAllowSearch: Bool
     public var theyAllowFetch: Bool
     /// It shares with this Mac, but not from the network this Mac is on now.
     public var theyAllowHereOnly: Bool?
+    public var theyAllowClipboard: Bool?
     public var linkedAt: Date
 
     public init(id: String, publicKey: Data, name: String, model: String, host: String? = nil, port: UInt16? = nil,
@@ -50,6 +53,7 @@ public struct LinkPeer: Codable, Sendable, Identifiable, Equatable {
     /// What it may do on a connection from `here`, one of this Mac's own networks, or from elsewhere.
     func maySearch(here: Bool) -> Bool { allowSearch && (here || allowElsewhere == true) }
     func mayFetch(here: Bool) -> Bool { allowFetch && maySearch(here: here) }
+    func maySeeClipboard(here: Bool) -> Bool { allowClipboard == true && maySearch(here: here) }
 }
 
 /// The linked Macs, in one 0600 JSON file. Thread-safe; every write persists.

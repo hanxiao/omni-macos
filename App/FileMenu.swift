@@ -180,6 +180,9 @@ struct FileMenuItems<Passages: View>: View {
         }
         Divider()
         if let picture { Button { picture.copy() } label: { Label("Copy", systemImage: "doc.on.doc") }.keyboardShortcut("c", modifiers: .command) }
+        if LinkedPlaces.of(path)?.kind == "clipboard" {
+            Button { model.selectSingle(path); model.copyRemoteClip(path) } label: { Label("Copy", systemImage: "doc.on.doc") }
+        }
         // A linked Mac's file has no folder on this Mac to show, and no path here to copy.
         if picture != nil {
             if !path.isEmpty {

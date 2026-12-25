@@ -47,7 +47,7 @@ final class LinkController {
     /// text search can carry the vector this Mac already holds instead of making it embed again.
     private(set) var fusesText: [String: Bool] = [:]
     /// Each linked Mac's sources, as it last reported them.
-    private(set) var sources: [String: [LinkWire.Source]] = [:]
+    private(set) var sources: [String: [LinkWire.Source]] = [:] { didSet { LinkedPlaces.set(sources) } }
     /// Why Linked Macs cannot start, while they cannot (no index folder, a key file that will not
     /// read). The Link window says so; Link used to do nothing with no word why.
     private(set) var startFailure: String?
@@ -220,6 +220,12 @@ final class LinkController {
         let before = peers
         let wentOnline = p.map(\.id).filter { s[$0] == .online && states[$0] != .online }
         let granted = p.filter { q in q.theyAllowSearch && s[q.id] == .online && before.first { $0.id == q.id }?.theyAllowSearch == false }.map(\.id)
+        // Its clipboard history, given or taken back: another list of places, and no copy or answer kept from it.
+        let clipboard = p.filter { q in before.first { $0.id == q.id }.map { $0.theyAllowClipboard != q.theyAllowClipboard } ?? false }
+        for q in clipboard where q.theyAllowClipboard != true {
+            RemoteFiles.shared.forget(peer: q.id)
+            served.forgetReplies(peer: q.id)
+        }
         let moved = p.map(\.id).filter { id in
             guard s[id] == .online, let g = generations[id], let known = learnedGeneration[id] else { return false }
             return g != known
@@ -232,7 +238,7 @@ final class LinkController {
         if discoveryIssue != issue { discoveryIssue = issue }
         let port = node.port
         if self.port != port { self.port = port }
-        for id in Set(wentOnline + granted) { learn(id) }
+        for id in Set(wentOnline + granted + clipboard.map(\.id).filter { s[$0] == .online }) { learn(id) }
         for id in moved where learning[id] == nil { learn(id) }
         let left = Set(before.map(\.id)).subtracting(p.map(\.id))
         let gone = Set(mixable.keys).union(left).subtracting(p.map(\.id))
@@ -321,7 +327,7 @@ final class LinkController {
 
     private func loadSources(_ id: String) async throws {
         guard let node else { return }
-        let s = try await node.call(id, "sources", timeout: 10).decode(LinkWire.Sources.self)
+        let s = try await node.call(id, "sources", .json(LinkWire.SourcesRequest(own: true)), timeout: 10).decode(LinkWire.Sources.self)
         if sources[id] != s.sources { sources[id] = s.sources }
     }
 
@@ -459,7 +465,7 @@ final class LinkController {
         guard let node else { return }
         node.peers.update(id) { p in
             p.allowSearch = on
-            if !on { p.allowFetch = false }
+            if !on { p.allowFetch = false; p.allowClipboard = nil }
         }
         node.pushGrants(id)
         refresh()
@@ -469,6 +475,15 @@ final class LinkController {
     func setAllowFetch(_ id: String, _ on: Bool) {
         guard let node else { return }
         node.peers.update(id) { p in p.allowFetch = on && p.allowSearch }
+        node.pushGrants(id)
+        refresh()
+        reportUnsaved(node)
+    }
+
+    /// This Mac's clipboard history, in that Mac's window: its searches, and a place in its sidebar.
+    func setAllowClipboard(_ id: String, _ on: Bool) {
+        guard let node else { return }
+        node.peers.update(id) { p in p.allowClipboard = on && p.allowSearch ? true : nil }
         node.pushGrants(id)
         refresh()
         reportUnsaved(node)
@@ -524,7 +539,7 @@ final class LinkController {
 
     func similar(_ remote: String) async throws -> (hits: [SearchHit], vector: [Float]?) {
         guard let node, let (peer, path) = RemotePath.parse(remote) else { throw LinkError.refused("off") }
-        let r = try await node.call(peer, "similar", .json(LinkWire.PathRequest(path: path)), timeout: 30)
+        let r = try await node.call(peer, "similar", .json(LinkWire.PathRequest(path: path, clipboard: true)), timeout: 30)
             .decode(LinkWire.Similar.self)
         return (r.hits.map { $0.hit(peer: peer) }, r.vector)
     }
@@ -533,20 +548,21 @@ final class LinkController {
         guard let node, let (peer, path) = RemotePath.parse(remote) else { return [] }
         let v = mixable[peer] == true ? vector : nil
         guard let r = try? await node.call(peer, "passages",
-                                           .json(LinkWire.PathRequest(path: path, query: query, vector: v, media: mediaClaim[peer])), timeout: 30)
+                                           .json(LinkWire.PathRequest(path: path, query: query, vector: v, media: mediaClaim[peer], clipboard: true)), timeout: 30)
             .decode(LinkWire.Passages.self) else { return [] }
         return r.passages.map { ChunkHit.make(chunkIndex: $0.chunk, score: $0.score, snippet: $0.snippet, locator: $0.loc) }
     }
 
     func list(_ peer: String, folder: String) async throws -> [LinkWire.Child] {
         guard let node else { throw LinkError.refused("off") }
-        return try await node.call(peer, "list", .json(LinkWire.PathRequest(path: folder)), timeout: 30)
+        return try await node.call(peer, "list", .json(LinkWire.PathRequest(path: folder, clipboard: true)), timeout: 30)
             .decode(LinkWire.Listing.self).children
     }
 
     /// Where a linked Mac's file lives, for a result row: "Studio › ~/Documents/Taxes".
     func location(_ remote: String) -> String {
         guard let (peer, path) = RemotePath.parse(remote) else { return remote }
+        if let place = LinkedPlaces.of(remote) { return "\(name(of: peer)) \u{203A} \(place.name)" }
         var dir = (path as NSString).deletingLastPathComponent
         if PhotoLibrary.isPhotoPath(path) {
             dir = "Photos"
@@ -590,6 +606,22 @@ final class LinkServed: @unchecked Sendable {
     fileprivate var current: LinkNode? { lock.withLock { node } }
     var peers: [LinkPeer] { current?.peers.all ?? [] }
     func isOnline(_ id: String) -> Bool { current?.state(of: id) == .online }
+
+    /// A day of a linked Mac's screen history, and when the shot asked for by its path was taken.
+    func shots(_ peer: String, day: Date?, display: UInt32?, path: String?) async throws -> (listing: ShotListing, at: Double?) {
+        guard let node = current else { throw LinkError.refused("off") }
+        let ask = LinkWire.ShotsRequest(zone: TimeZone.current.identifier, day: day?.timeIntervalSince1970, display: display, path: path)
+        let reply = try await node.call(peer, "shots", .json(ask), timeout: 30).decode(LinkWire.ShotsReply.self)
+        guard let listing = reply.listing else { throw LinkError.protocolViolation("shots") }
+        return (listing, reply.at)
+    }
+
+    /// The picture of one of them, as it was sent.
+    func shot(_ peer: String, _ s: ScreenHistory.Shot) async throws -> Data {
+        guard let node = current else { throw LinkError.refused("off") }
+        let ask = LinkWire.ShotRequest(time: s.time, display: s.display, segment: s.segment, index: s.index)
+        return try await node.call(peer, "shot", .json(ask), timeout: 30).blob
+    }
 
     /// Search one linked Mac. A repeat of the same request within a few seconds is answered from
     /// the last reply: a live refresh of this Mac's results (its index changed, not the other's)

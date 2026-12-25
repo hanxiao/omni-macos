@@ -169,7 +169,7 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 ### Linked Macs
 
-**What are Linked Macs?** Federated search across your Macs. Link another Mac running Omni, and every search here also searches there, on that Mac's own index and GPU. Its results join yours as they arrive, and its folders appear in the sidebar under Linked Macs.
+**What are Linked Macs?** Federated search across your Macs. Link another Mac running Omni, and every search here also searches there, on that Mac's own index and GPU. Its results join yours as they arrive, and its folders, its Screenshots timeline and, where it allows it, its Clipboard appear in the sidebar under Linked Macs.
 
 **How do I link a Mac?** Choose File > Link a Mac... on both Macs. On one, pick the other Mac from the list and click Link; it shows a six-digit code, which you type on the other. A Mac on another network can be linked by its name or address, for example over Tailscale or another VPN you already use.
 
@@ -177,7 +177,7 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **Is the link private?** No server is involved. Macs find each other on the local network with Bonjour, or by address, and talk directly over TLS 1.3 with each other's keys pinned at pairing. The code proves nobody sat in the middle while you linked, and a Mac accepts a link only while its own Link a Mac window is open.
 
-**What can a linked Mac reach?** Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac, Allow Opening Files and Allow from Other Networks. Either way it reaches only files in this Mac's index, never the clipboard history or any other path. Files opened from a linked Mac arrive as read-only copies.
+**What can a linked Mac reach?** Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac, Allow Opening Files, Allow Clipboard History and Allow from Other Networks. Allow Clipboard History is off until you turn it on. Beyond that it reaches only what is in this Mac's index: its files and its screenshots. Files opened from a linked Mac arrive as read-only copies.
 
 **Do both Macs need the same model?** No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture works too: each Mac reads it with its own model.
 
@@ -229,11 +229,11 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **How much disk do screenshots use?** Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Files > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.
 
-**Can agents use my screenshots?** Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. Linked Macs find screenshots as they find other files.
+**Can agents use my screenshots?** Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. A search from a linked Mac finds them too.
 
 ### Clipboard history
 
-**What does Clipboard do?** When you turn it on, text and images you copy are kept as files and indexed, so you can search for something you copied last week. Click Clipboard in the sidebar to turn it on and to browse it. Items are kept for 30 days by default. What a password manager marks as secret is skipped, and neither agents nor linked Macs see any of it.
+**What does Clipboard do?** When you turn it on, text and images you copy are kept as files and indexed, so you can search for something you copied last week. Click Clipboard in the sidebar to turn it on and to browse it. Items are kept for 30 days by default. What a password manager marks as secret is skipped, and agents see none of it. A linked Mac shows it only when you turn on Allow Clipboard History for that Mac.
 
 ### Settings, model, and privacy
 

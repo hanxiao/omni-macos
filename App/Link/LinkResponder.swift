@@ -11,9 +11,12 @@ import UniformTypeIdentifiers
 ///
 /// ONLY WHAT THE INDEX HOLDS. Every path a request names is checked against this Mac's index before
 /// anything is read: a linked Mac can reach the files Omni indexed here and nothing else - not an
-/// arbitrary path, not a file in an excluded folder, and never the clipboard history, which no
-/// served surface returns (AppModel.unsharedFolders). The screenshots Omni took here are files of
-/// the index like any other, and a linked Mac finds them as this Mac's own surfaces do.
+/// arbitrary path, not a file in an excluded folder. The screenshots Omni took here are files of the
+/// index like any other, and a linked Mac finds them as this Mac's own surfaces do; one that may open
+/// files sees the whole timeline too (`shots`, `shot`).
+///
+/// THE CLIPBOARD HISTORY NEEDS BOTH: "Allow Clipboard History" for that Mac here, and a request that says
+/// it is from a window (`clipboard`). No agent is given it, here or there (AppModel.unsharedFolders).
 final class LinkResponder: LinkService, @unchecked Sendable {
     private let lock = NSLock()
     private var engine: OmniEngine?
@@ -37,6 +40,8 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         var sources: [LinkWire.Source] = []
         var folders: [String] = []
         var photos: [PhotoLibrary.Source] = []
+        var clipboard: LinkWire.Source?
+        var screenshots: LinkWire.Source?
     }
 
     private let facts = RecentValue<Facts> { await MainActor.run { LinkResponder.readFacts() } }
@@ -51,12 +56,31 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         let photos = m.photoSources.map {
             LinkWire.Source(key: $0.key, name: $0.title, kind: "photos", files: m.folderFileCounts[$0.key] ?? 0)
         }
-        return Facts(files: m.indexedFiles, sources: folders + photos, folders: roots.map(\.path), photos: m.photoSources)
+        let shots = AppModel.screenshotsDirectory.path
+        return Facts(files: m.indexedFiles, sources: folders + photos, folders: roots.map(\.path), photos: m.photoSources,
+                     clipboard: m.clipboardHasClips ? .init(key: clip, name: "Clipboard", kind: "clipboard", files: m.folderFileCounts[clip] ?? 0) : nil,
+                     screenshots: m.screenshotsHasShots ? .init(key: shots, name: "Screenshots", kind: "screenshots", files: m.folderFileCounts[shots] ?? 0) : nil)
     }
 
     @MainActor func attach(engine: OmniEngine, store: VectorStore, modelName: String) {
         facts.seed(Self.readFacts())
         lock.withLock { self.engine = engine; self.store = store; self.modelName = modelName; generation += 1 }
+    }
+
+    /// What a linked Mac's sidebar lists of this one moved: a folder added, the first clip or screenshot, and at
+    /// a launch the counts and Omni's own places, which arrive after the engine. Asked in between, this Mac
+    /// answered with less than it has, and the other kept that until the link next dropped.
+    private var places: [String] = []
+    @MainActor func placesMayHaveMoved() {
+        let f = Self.readFacts()
+        let now = ([f.clipboard, f.screenshots].compactMap { $0 } + f.sources).map { $0.key + ($0.files > 0 ? " +" : "") }
+        let moved = lock.withLock { () -> Bool in
+            guard places != now else { return false }
+            places = now
+            generation += 1
+            return true
+        }
+        if moved { facts.seed(f) }
     }
 
     func detach() { lock.withLock { engine = nil; store = nil; generation += 1 } }
@@ -90,16 +114,27 @@ final class LinkResponder: LinkService, @unchecked Sendable {
     func serve(_ method: String, _ msg: LinkMessage, peer: LinkPeer) async throws -> LinkMessage {
         switch method {
         case "space": return try await space(for: peer.id)
-        case "search": return try await search(msg.decode(LinkWire.SearchRequest.self), picture: msg.blob, peer: peer.id)
-        case "similar": return try await similar(msg.decode(LinkWire.PathRequest.self))
-        case "passages": return try await passages(msg.decode(LinkWire.PathRequest.self))
-        case "thumb": return try await thumb(msg.decode(LinkWire.PathRequest.self))
-        case "fetch": return try await fetch(msg.decode(LinkWire.PathRequest.self))
-        case "sources": return try await sources()
-        case "list": return try await list(msg.decode(LinkWire.PathRequest.self))
+        case "search": return try await search(msg.decode(LinkWire.SearchRequest.self), picture: msg.blob, peer: peer)
+        case "similar": return try await similar(path(msg, peer))
+        case "passages": return try await passages(path(msg, peer))
+        case "thumb": return try await thumb(path(msg, peer))
+        case "fetch": return try await fetch(path(msg, peer))
+        case "sources": return try await sources(own: (try? msg.decode(LinkWire.SourcesRequest.self))?.own == true, peer)
+        case "list": return try await list(path(msg, peer))
+        case "shots": return try await shots(msg.decode(LinkWire.ShotsRequest.self))
+        case "shot": return try await shot(msg.decode(LinkWire.ShotRequest.self))
         default: throw LinkError.refused("Unknown request.")
         }
     }
+
+    /// The request, its `clipboard` true only where this Mac allows it too.
+    private func path(_ msg: LinkMessage, _ peer: LinkPeer) throws -> LinkWire.PathRequest {
+        var req = try msg.decode(LinkWire.PathRequest.self)
+        req.clipboard = Self.sees(req.clipboard, peer)
+        return req
+    }
+
+    private static func sees(_ asked: Bool?, _ peer: LinkPeer) -> Bool { asked == true && peer.allowClipboard == true }
 
     // MARK: - Requests
 
@@ -126,14 +161,14 @@ final class LinkResponder: LinkService, @unchecked Sendable {
     /// wants (AppModel.resetRemote), so they end here before they reach this Mac's GPU. The newest used
     /// to win whoever asked: an agent's three searches sent together came back with one Mac's
     /// results and two "superseded", and took the window's own from under it.
-    private func search(_ req: LinkWire.SearchRequest, picture: Data, peer: String) async throws -> LinkMessage {
+    private func search(_ req: LinkWire.SearchRequest, picture: Data, peer: LinkPeer) async throws -> LinkMessage {
         if AppModel.servedIndexObsolete.isOn { throw LinkError.refused("Omni on that Mac is rebuilding its index for its current model.") }
         let (engine, store, _) = try backend()
-        await lanes.enter(peer)
-        defer { Task { await lanes.leave(peer) } }
+        await lanes.enter(peer.id)
+        defer { Task { await lanes.leave(peer.id) } }
         guard !Task.isCancelled else { throw LinkError.refused("superseded") }
         var f = req.filter.searchFilter
-        f.excludeFolders += AppModel.unsharedFolders
+        if !Self.sees(req.clipboard, peer) { f.excludeFolders += AppModel.unsharedFolders }
         let filter = f
         let topK = max(1, min(req.topK, VectorStore.shippedTopK))
         let exclude = Set(req.exclude ?? [])
@@ -197,10 +232,10 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         let (_, store, _) = try backend()
         let path = Self.local(req.path)
         let (hits, vec): ([SearchHit], [Float]?) = try await offPool {
-            try self.servable(path, store)
+            try self.servable(req, store)
             guard let v = store.fileVector(path) else { return ([], nil) }
             var f = SearchFilter()
-            f.excludeFolders = AppModel.unsharedFolders
+            if req.clipboard != true { f.excludeFolders = AppModel.unsharedFolders }
             return (store.search(v, filter: f, topK: VectorStore.shippedTopK + 1).filter { $0.path != path }, v)
         }
         return try .json(LinkWire.Similar(hits: hits.map(LinkWire.Hit.init), vector: vec))
@@ -210,7 +245,7 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         let (engine, store, _) = try backend()
         let path = Self.local(req.path)
         let found: [ChunkHit] = try await offPool {
-            try self.servable(path, store)
+            try self.servable(req, store)
             let vec: [Float]
             if let v = req.vector, v.count == engine.dim { vec = v }
             else if let q = req.query, !q.isEmpty { vec = engine.embedQuery(q) }
@@ -225,7 +260,7 @@ final class LinkResponder: LinkService, @unchecked Sendable {
     private func thumb(_ req: LinkWire.PathRequest) async throws -> LinkMessage {
         let (_, store, _) = try backend()
         let path = Self.local(req.path)
-        try await offPool { try self.servable(path, store) }
+        try await offPool { try self.servable(req, store) }
         let px = max(32, min(req.px ?? 256, 1024))
         guard let cg = await Thumbnail.render(path: path, maxPixel: px, side: CGFloat(px) / 2, scale: 2),
               let jpeg = Self.jpeg(cg) else { return LinkMessage() }
@@ -244,7 +279,7 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         let linkName = ScreenShots.isLink(req.path)
             ? req.path.dropFirst(ScreenHistory.linkScheme.count + 1).replacingOccurrences(of: "/", with: "-") + ".heic" : nil
         return try await offPool {
-            try self.servable(path, store)
+            try self.servable(req, store)
             // CONTENT THAT IS ONLY IN ICLOUD IS NOT WAITED FOR HERE. The Mac asking gives up after 30 s,
             // and a download held one of the four places served requests run in for as long as it took.
             // It goes on by itself, and the next try finds the file.
@@ -270,19 +305,51 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         }
     }
 
-    private func sources() async throws -> LinkMessage {
+    /// Omni's own places first, as the sidebar has them.
+    private func sources(own: Bool, _ peer: LinkPeer) async throws -> LinkMessage {
         _ = try backend()
-        return try .json(LinkWire.Sources(sources: await facts.get().sources))
+        let known = await facts.get()
+        let places = own ? [Self.sees(true, peer) ? known.clipboard : nil, peer.allowFetch ? known.screenshots : nil].compactMap { $0 } : []
+        return try .json(LinkWire.Sources(sources: places + known.sources))
+    }
+
+    /// A day of this Mac's screen history, for that Mac's timeline.
+    private func shots(_ req: LinkWire.ShotsRequest) async throws -> LinkMessage {
+        _ = try backend()
+        return try await offPool {
+            var calendar = Calendar.current
+            if let zone = TimeZone(identifier: req.zone) { calendar.timeZone = zone }
+            let history = AppModel.screenHistory
+            let target = req.path.flatMap { history.shot(atPath: $0) }
+            let day = target.map { calendar.startOfDay(for: Date(timeIntervalSince1970: $0.time)) } ?? req.day.map(Date.init(timeIntervalSince1970:))
+            let listing = ShotListing.read(history, day: day, display: target?.display ?? req.display, calendar: calendar)
+            return try .json(LinkWire.ShotsReply(listing, at: target?.time))
+        }
+    }
+
+    /// One shot's frame, all of its pixels. LOOKED UP, not opened by what the request names: its segment is a
+    /// file name off the wire.
+    private func shot(_ req: LinkWire.ShotRequest) async throws -> LinkMessage {
+        _ = try backend()
+        return try await offPool {
+            let history = AppModel.screenHistory
+            guard let shot = history.shots(from: req.time, to: req.time)
+                .first(where: { $0.display == req.display && $0.segment == req.segment && $0.index == req.index }),
+                let pixels = history.pixels(shot), let jpeg = ScreenCodec.cgImage(pixels).flatMap({ Self.jpeg($0) })
+            else { throw LinkError.refused("The screenshot is gone.") }
+            return LinkMessage(body: Data(), blob: jpeg)
+        }
     }
 
     /// A folder's indexed children, or a Photos source's assets. Only inside this Mac's sources.
     private func list(_ req: LinkWire.PathRequest) async throws -> LinkMessage {
         let (_, store, _) = try backend()
         let folder = req.path
-        guard !AppModel.isUnshared(folder) else { throw LinkError.refused("Not shared.") }
+        let clips = AppModel.isUnshared(folder)
+        guard !clips || req.clipboard == true else { throw LinkError.refused("Not shared.") }
         let known = await facts.get()
         let photo = known.photos.first { $0.key == folder }
-        guard photo != nil || known.folders.contains(where: { folder == $0 || folder.hasPrefix($0 + "/") }) else {
+        guard photo != nil || clips || known.folders.contains(where: { folder == $0 || folder.hasPrefix($0 + "/") }) else {
             throw LinkError.refused("Not a shared folder.")
         }
         if let photo {
@@ -309,11 +376,12 @@ final class LinkResponder: LinkService, @unchecked Sendable {
         ScreenShots.isLink(asked) ? ScreenShots.path(forLink: asked) ?? asked : asked
     }
 
-    /// Throws unless `path` is a file this Mac's index holds, outside the clipboard history. It
-    /// reads the store, so it runs on the served work queue, not on the pool thread of the
-    /// request's task.
-    private func servable(_ path: String, _ store: VectorStore) throws {
-        guard path.hasPrefix("/") || PhotoLibrary.isPhotoPath(path), !AppModel.isUnshared(path),
+    /// Throws unless the request is for a file this Mac's index holds, and one of the clipboard history
+    /// only where that is allowed (`path`). It reads the store, so it runs on the served work queue, not
+    /// on the pool thread of the request's task.
+    private func servable(_ req: LinkWire.PathRequest, _ store: VectorStore) throws {
+        let path = Self.local(req.path)
+        guard path.hasPrefix("/") || PhotoLibrary.isPhotoPath(path), req.clipboard == true || !AppModel.isUnshared(path),
               store.fileStatus(paths: [path])[path] != nil
         else { throw LinkError.refused("Not in that Mac's index.") }
     }

@@ -345,6 +345,38 @@ final class ScreenHistoryTests: XCTestCase {
         XCTAssertEqual(reopened.path(forLink: "omni://screenshots/20270115080000"), bPath)
     }
 
+    /// A linked Mac's timeline is in that Mac's days: one shot late in the evening here is the next day's there.
+    func testDaysAreTheAskersOwn() throws {
+        let noon = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 - 86_400 + 12 * 3600
+        XCTAssertNotNil(history.record(frame(page: 1), time: noon, display: 1, app: "A", title: "one", settled: false))
+        history.stop()
+        for zone in ["Pacific/Kiritimati", "America/Los_Angeles", "Asia/Kolkata"] {
+            var calendar = Calendar.current
+            calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            XCTAssertEqual(history.days(calendar: calendar), [calendar.startOfDay(for: Date(timeIntervalSince1970: noon))], zone)
+        }
+    }
+
+    /// A picture that came over the link is drawn as a frame: the right way up, its colours where they were.
+    func testAPictureBecomesAFrame() throws {
+        let sent = frame(page: 3, typed: 6)
+        let image = try XCTUnwrap(ScreenCodec.cgImage(sent)), data = NSMutableData()
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
+        let got = try XCTUnwrap(ScreenCodec.pixels(try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))))
+        XCTAssertEqual(CVPixelBufferGetWidth(got), width); XCTAssertEqual(CVPixelBufferGetHeight(got), height)
+        XCTAssertNotNil(CVPixelBufferGetIOSurface(got), "the timeline hands the surface to a layer")
+        func bytes(_ b: CVPixelBuffer) -> [Int] {
+            CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+            let p = CVPixelBufferGetBaseAddress(b)!.assumingMemoryBound(to: UInt8.self), row = CVPixelBufferGetBytesPerRow(b)
+            return (0 ..< height).flatMap { y in (0 ..< width).map { Int(p[y * row + $0 * 4 + 1]) } }
+        }
+        let x = bytes(sent), y = bytes(got)
+        XCTAssertLessThan(Double(zip(x, y).reduce(0) { $0 + abs($1.0 - $1.1) }) / Double(x.count), 6)
+    }
+
     /// A shot that leaves the app is the file 0.20.2 kept for every indexed shot.
     func testAShotLeavesAsAScreenCaptureFileDatedAtTheShot() throws {
         let big = frame(page: 1, width: 2560, height: 1440)

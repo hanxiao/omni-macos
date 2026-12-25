@@ -114,6 +114,9 @@ enum LinkWire {
         var media: String?
         /// Paths (on the answering Mac) never to return: the file a Find Similar started from.
         var exclude: [String]?
+        /// From the window, which may show the answering Mac's clipboard history when that Mac allows it. An
+        /// agent's search never says so, and neither does an Omni from before the question.
+        var clipboard: Bool?
         /// Neither a query nor a vector, and a time range in the filter: a listing (`SearchReply.listed`).
         var isListing: Bool { (query ?? "").isEmpty && vector == nil && (filter.since != nil || filter.until != nil) }
     }
@@ -164,6 +167,74 @@ enum LinkWire {
         var vector: [Float]?
         /// As SearchRequest.media.
         var media: String?
+        /// As SearchRequest.clipboard.
+        var clipboard: Bool?
+    }
+
+    /// One day of the answering Mac's screen history, for the timeline (ShotListing).
+    struct ShotsRequest: Codable, Sendable {
+        /// The asking Mac's time zone: its days are the ones listed.
+        var zone: String
+        var day: Double?
+        var display: UInt32?
+        /// Open at this shot, by its path in the answering Mac's index: its day, its display.
+        var path: String?
+    }
+
+    /// In columns, each name once: a day is thousands of shots of a few windows.
+    struct ShotsReply: Codable, Sendable {
+        var days: [Double]
+        var day: Double?
+        var displays: [UInt32]
+        var display: UInt32?
+        /// When the shot asked for by its path was taken.
+        var at: Double?
+        var names: [String] = []
+        var times: [Double] = []
+        var apps: [Int] = []
+        var titles: [Int] = []
+        var segments: [Int] = []
+        var index: [Int] = []
+        /// Which of the shots are in the index, by place.
+        var indexed: [Int] = []
+
+        init(_ l: ShotListing, at: Double?) {
+            days = l.days.map(\.timeIntervalSince1970); day = l.day?.timeIntervalSince1970
+            displays = l.displays; display = l.display; self.at = at
+            var known: [String: Int] = [:]
+            func name(_ s: String) -> Int {
+                if let i = known[s] { return i }
+                known[s] = names.count
+                names.append(s)
+                return names.count - 1
+            }
+            for (i, s) in l.shots.enumerated() {
+                times.append(s.time); apps.append(name(s.app)); titles.append(name(s.title))
+                segments.append(name(s.segment)); index.append(s.index)
+                if s.indexed { indexed.append(i) }
+            }
+        }
+
+        /// nil when the columns do not make a listing: it came from another Mac.
+        var listing: ShotListing? {
+            let n = times.count
+            guard [apps, titles, segments, index].allSatisfy({ $0.count == n }), n == 0 || display != nil,
+                  [apps, titles, segments].allSatisfy({ $0.allSatisfy(names.indices.contains) }) else { return nil }
+            let marked = Set(indexed)
+            return ShotListing(days: days.map(Date.init(timeIntervalSince1970:)), day: day.map(Date.init(timeIntervalSince1970:)),
+                               displays: displays, display: display, shots: (0 ..< n).map { i in
+                ScreenHistory.Shot(time: times[i], display: display ?? 0, indexed: marked.contains(i), app: names[apps[i]],
+                                   title: names[titles[i]], segment: names[segments[i]], index: index[i])
+            })
+        }
+    }
+
+    /// One shot's picture, as listed.
+    struct ShotRequest: Codable, Sendable {
+        var time: Double
+        var display: UInt32
+        var segment: String
+        var index: Int
     }
 
     struct FileInfo: Codable, Sendable {
@@ -175,12 +246,16 @@ enum LinkWire {
     struct Source: Codable, Sendable, Hashable, Identifiable {
         var key: String
         var name: String
-        var kind: String     // "folder" | "photos"
+        var kind: String     // "folder" | "photos" | "clipboard" | "screenshots"
         var files: Int
         var id: String { key }
     }
 
     struct Sources: Codable, Sendable { var sources: [Source] }
+
+    /// `own`: Omni's own places too, the clipboard history (where allowed) and the screenshots. An Omni that
+    /// does not ask would draw them as folders it cannot open.
+    struct SourcesRequest: Codable, Sendable { var own: Bool? }
 
     struct Child: Codable, Sendable, Hashable {
         var path: String

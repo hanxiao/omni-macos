@@ -28,7 +28,7 @@ public final class LinkNode: @unchecked Sendable {
     public static let serviceType = "_omni-link._tcp"
     public static let defaultPort: UInt16 = 51298
     /// Methods that hand out file contents, and so need the "open files" grant on top of search.
-    public static let fetchMethods: Set<String> = ["fetch"]
+    public static let fetchMethods: Set<String> = ["fetch", "shots", "shot"]
     /// Liveness: a ping every `pingInterval` s, and a Mac that does not answer within `pingTimeout`
     /// is dropped. Variables so the tests can run them in a second rather than half a minute.
     nonisolated(unsafe) static var pingInterval: Double = 15
@@ -577,6 +577,7 @@ public final class LinkNode: @unchecked Sendable {
             p.theyAllowSearch = hello.allowSearch
             p.theyAllowFetch = hello.allowFetch
             p.theyAllowHereOnly = hello.hereOnly
+            p.theyAllowClipboard = hello.clipboard
             if let a = LinkAddress(ch.connection.currentPath?.remoteEndpoint) { p.host = a.host; p.port = a.port }
             p.reported = LinkNetwork.accepted(hello.addresses) ?? p.reported
         }
@@ -621,6 +622,7 @@ public final class LinkNode: @unchecked Sendable {
             let before = peers.peer(id)
             let after = peers.update(id) { p in
                 p.theyAllowSearch = r.allowSearch; p.theyAllowFetch = r.allowFetch; p.theyAllowHereOnly = r.hereOnly
+                p.theyAllowClipboard = r.clipboard
                 p.reported = LinkNetwork.accepted(r.addresses) ?? p.reported
             }
             let moved = c.serviceGeneration != r.generation
@@ -667,7 +669,8 @@ public final class LinkNode: @unchecked Sendable {
     /// which an Omni from before `hereOnly` shows as not sharing.
     private func grants(_ peer: LinkPeer, _ ch: LinkChannel) -> Grants {
         Grants(allowSearch: peer.maySearch(here: ch.here), allowFetch: peer.mayFetch(here: ch.here),
-               hereOnly: peer.allowSearch && !peer.maySearch(here: ch.here) ? true : nil)
+               hereOnly: peer.allowSearch && !peer.maySearch(here: ch.here) ? true : nil,
+               clipboard: peer.maySeeClipboard(here: ch.here) ? true : nil)
     }
 
     /// Bring `conn` to ready and wrap it, or throw. TLS 1.3 lets the client report ready before
@@ -823,10 +826,10 @@ public final class LinkNode: @unchecked Sendable {
                 let g = self.grants(peer, ch)
                 return try .json(HelloReply(name: c.name, model: c.model, version: c.version, proto: 1,
                                             allowSearch: g.allowSearch, allowFetch: g.allowFetch, hereOnly: g.hereOnly,
-                                            addresses: addresses))
+                                            clipboard: g.clipboard, addresses: addresses))
             case "ping":
                 let g = self.grants(peer, ch)
-                return try .json(PingReply(allowSearch: g.allowSearch, allowFetch: g.allowFetch, hereOnly: g.hereOnly,
+                return try .json(PingReply(allowSearch: g.allowSearch, allowFetch: g.allowFetch, hereOnly: g.hereOnly, clipboard: g.clipboard,
                                            generation: self.service.serviceGeneration,
                                            addresses: self.queue.sync { self.addressesLocked() }))
             case "grants":
@@ -834,6 +837,7 @@ public final class LinkNode: @unchecked Sendable {
                 let g = try msg.decode(Grants.self)
                 self.peers.update(id) { p in
                     p.theyAllowSearch = g.allowSearch; p.theyAllowFetch = g.allowFetch; p.theyAllowHereOnly = g.hereOnly
+                    p.theyAllowClipboard = g.clipboard
                 }
                 self.queue.async { self.notify() }
                 return LinkMessage()
@@ -1075,13 +1079,15 @@ struct HelloReply: Codable {
     var name: String; var model: String; var version: String; var proto: Int
     var allowSearch: Bool; var allowFetch: Bool
     var hereOnly: Bool?
+    var clipboard: Bool?
     var addresses: [LinkAddress]?
 }
 /// What the asking Mac may do from where it is. `hereOnly`: nothing, and it could on this Mac's network.
-struct Grants: Codable { var allowSearch: Bool; var allowFetch: Bool; var hereOnly: Bool? }
+struct Grants: Codable { var allowSearch: Bool; var allowFetch: Bool; var hereOnly: Bool?; var clipboard: Bool? }
 struct PingReply: Codable {
     var allowSearch: Bool; var allowFetch: Bool
     var hereOnly: Bool?
+    var clipboard: Bool?
     var generation: Int
     var addresses: [LinkAddress]?
 }

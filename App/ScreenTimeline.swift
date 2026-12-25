@@ -4,6 +4,35 @@ import CoreVideo
 import QuartzCore
 import OmniKit
 
+/// One day of a screen history on one display, as the timeline lists it: this Mac's, or a linked Mac's as
+/// that Mac read it (LinkResponder.shots).
+struct ShotListing: Sendable {
+    /// The local days that have shots, oldest first.
+    var days: [Date] = []
+    var day: Date?
+    /// The displays that have shots in `day`, and the one listed.
+    var displays: [UInt32] = []
+    var display: UInt32?
+    var shots: [ScreenHistory.Shot] = []
+
+    /// BLOCKING: reads the segments' tables. No day: the newest. No display: the one with the most shots.
+    static func read(_ history: ScreenHistory, day: Date?, display: UInt32?, calendar: Calendar = .current) -> ShotListing {
+        var out = ShotListing()
+        out.days = history.days(calendar: calendar)
+        // A day that is gone (deleted, or past retention) gives way to the one after it.
+        out.day = day.flatMap { d in out.days.contains(d) ? d : out.days.first { $0 > d } } ?? out.days.last
+        guard let d = out.day, let next = calendar.date(byAdding: .day, value: 1, to: d) else { return out }
+        let all = history.shots(from: d.timeIntervalSince1970, to: next.timeIntervalSince1970 - 0.001)
+        var counts: [UInt32: Int] = [:]
+        for s in all { counts[s.display, default: 0] += 1 }
+        out.displays = counts.keys.sorted()
+        out.display = display.flatMap { counts[$0] == nil ? nil : $0 }
+            ?? counts.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key
+        out.shots = all.filter { $0.display == out.display }
+        return out
+    }
+}
+
 /// What the Screenshots place shows: one day of the screen history as points on a track, and the
 /// shot under the playhead.
 ///
@@ -34,7 +63,17 @@ final class ScreenTimelineState {
     /// The stretch of the day the track shows when it is zoomed in; nil is the whole day.
     private(set) var window: ClosedRange<Double>?
 
-    @ObservationIgnored private let history: ScreenHistory
+    /// Whose history it is: this Mac's, or a linked Mac's, asked over the link and looked at only.
+    enum Source: Sendable { case here(ScreenHistory), linked(String, LinkServed) }
+    @ObservationIgnored private let source: Source
+    var linked: Bool { if case .linked = source { true } else { false } }
+    private var history: ScreenHistory? { if case .here(let h) = source { h } else { nil } }
+    /// Why a linked Mac's history could not be read, while there is nothing to show.
+    private(set) var failure: String?
+    /// The shot asked for has been on its way from a linked Mac long enough to say so.
+    private(set) var waiting = false
+    /// A linked Mac's pictures as they came, so a step back does not cross the network again.
+    @ObservationIgnored private let received = ReceivedShots()
     @ObservationIgnored private weak var surface: ShotSurfaceView?
     /// Held while it is on screen, so the decoder's pool does not hand its surface out again.
     /// By id AND time: after a delete rewrites a segment, the same id is another shot.
@@ -48,8 +87,8 @@ final class ScreenTimelineState {
     /// Listings and decodes, one at a time and off the main thread.
     private nonisolated static let queue = DispatchQueue(label: "omni.screen.timeline", qos: .userInitiated)
 
-    init(history: ScreenHistory) {
-        self.history = history
+    init(_ source: Source) {
+        self.source = source
         Self.current = self
     }
 
@@ -124,14 +163,6 @@ final class ScreenTimelineState {
 
     // MARK: Listing
 
-    private struct Listing: Sendable {
-        var days: [Date] = []
-        var day: Date?
-        var displays: [UInt32] = []
-        var display: UInt32?
-        var shots: [ScreenHistory.Shot] = []
-    }
-
     /// Read the history again. The day and the shot stay where they are while they still exist; a
     /// timeline standing on the newest shot follows the next one in.
     func reload(day requested: Date? = nil, display requestedDisplay: UInt32? = nil) {
@@ -143,45 +174,62 @@ final class ScreenTimelineState {
             && (selected == nil || selected == shots.count - 1)
         // Another display opens at the moment the playhead is on.
         let keep = requested == nil ? shot : nil
-        Self.list(history, day: follows ? nil : wantDay, display: wantDisplay) { [weak self] listing in
+        Self.list(source, day: follows ? nil : wantDay, display: wantDisplay) { [weak self] listing, _, failure in
             guard let self, self.generation == generation else { return }
-            self.apply(listing, keep: follows ? nil : keep)
+            self.apply(listing, keep: follows ? nil : keep?.time, failure: failure)
         }
     }
+
+    /// A linked Mac says nothing when it takes a shot: its timeline, at the newest one, looks for the next.
+    func lookForNewer() { if linked, day == days.last, selected == nil || selected == shots.count - 1 { reload() } }
 
     /// Open at a shot: its day, its display, the playhead on it.
     func go(to target: ScreenHistory.Shot) {
         generation += 1
         let generation = generation
         let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: target.time))
-        Self.list(history, day: day, display: target.display) { [weak self] listing in
+        Self.list(source, day: day, display: target.display) { [weak self] listing, _, failure in
             guard let self, self.generation == generation else { return }
-            self.apply(listing, keep: target)
+            self.apply(listing, keep: target.time, failure: failure)
         }
     }
 
-    private nonisolated static func list(_ history: ScreenHistory, day: Date?, display: UInt32?,
-                                         done: @escaping @MainActor @Sendable (Listing) -> Void) {
-        queue.async {
-            var out = Listing()
-            out.days = history.days()
-            // A day that is gone (deleted, or past retention) gives way to the one after it.
-            out.day = day.flatMap { d in out.days.contains(d) ? d : out.days.first { $0 > d } } ?? out.days.last
-            if let d = out.day, let next = Calendar.current.date(byAdding: .day, value: 1, to: d) {
-                let all = history.shots(from: d.timeIntervalSince1970, to: next.timeIntervalSince1970 - 0.001)
-                var counts: [UInt32: Int] = [:]
-                for s in all { counts[s.display, default: 0] += 1 }
-                out.displays = counts.keys.sorted()
-                out.display = display.flatMap { counts[$0] == nil ? nil : $0 }
-                    ?? counts.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key
-                out.shots = all.filter { $0.display == out.display }
+    /// The same on a linked Mac's timeline, by the shot's path there: that Mac knows its day and display.
+    func go(toPath path: String) {
+        generation += 1
+        let generation = generation
+        Self.list(source, day: nil, display: nil, path: path) { [weak self] listing, at, failure in
+            guard let self, self.generation == generation else { return }
+            self.apply(listing, keep: at, failure: failure)
+        }
+    }
+
+    /// `done`: the listing, when the shot at `path` was taken, and why there is none.
+    private nonisolated static func list(_ source: Source, day: Date?, display: UInt32?, path: String? = nil,
+                                         done: @escaping @MainActor @Sendable (ShotListing?, Double?, String?) -> Void) {
+        switch source {
+        case .here(let history):
+            queue.async {
+                let listing = ShotListing.read(history, day: day, display: display)
+                DispatchQueue.main.async { MainActor.assumeIsolated { done(listing, nil, nil) } }
             }
-            let listing = out
-            DispatchQueue.main.async { MainActor.assumeIsolated { done(listing) } }
+        case .linked(let peer, let link):
+            Task.detached(priority: .userInitiated) {
+                do {
+                    let found = try await link.shots(peer, day: day, display: display, path: path)
+                    await done(found.listing, found.at, nil)
+                } catch {
+                    await done(nil, nil, LinkController.describe(error))
+                }
+            }
         }
     }
 
-    private func apply(_ listing: Listing, keep: ScreenHistory.Shot?) {
+    /// No listing: what is on screen stays, and with nothing there the reason is shown.
+    private func apply(_ listing: ShotListing?, keep: Double?, failure why: String?) {
+        let reason = loaded ? nil : why
+        if failure != reason { failure = reason }
+        guard let listing else { return }
         if days != listing.days { days = listing.days }
         if day != listing.day || display != listing.display { showWholeDay() }
         if day != listing.day { day = listing.day }
@@ -194,8 +242,8 @@ final class ScreenTimelineState {
         // segment. One that is gone leaves the playhead on its nearest neighbour.
         var index = shots.isEmpty ? nil : shots.count - 1
         if let keep, !shots.isEmpty {
-            var i = min(firstIndex(atOrAfter: keep.time), shots.count - 1)
-            if i > 0, keep.time - shots[i - 1].time < shots[i].time - keep.time { i -= 1 }
+            var i = min(firstIndex(atOrAfter: keep), shots.count - 1)
+            if i > 0, keep - shots[i - 1].time < shots[i].time - keep { i -= 1 }
             index = i
         }
         if selected != index { selected = index }
@@ -266,10 +314,18 @@ final class ScreenTimelineState {
         wanted = nil
         guard shown?.id != shot.id || shown?.time != shot.time else { return }
         decoding = true
-        Self.decode(shot, from: history) { [weak self] box, ms in
+        let slow = linked ? Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled, let self, !self.waiting { self.waiting = true }
+        } : nil
+        Self.decode(shot, from: source, received) { [weak self] box, ms in
+            slow?.cancel()
             guard let self else { return }
+            if self.waiting { self.waiting = false }
             self.decoding = false
             self.decodeTimes.append(ms)
+            // Another shot's picture under this one's time says something was on screen that was not.
+            if box.pixels == nil, self.linked, self.wanted == nil { self.shown = nil; self.select(region: nil); self.surface?.show(nil, time: 0) }
             if let pixels = box.pixels, !self.shots.isEmpty {
                 self.shown = (shot.id, shot.time, pixels)
                 self.select(region: nil)   // it was a part of the shot before
@@ -290,13 +346,37 @@ final class ScreenTimelineState {
 
     private struct PixelBox: @unchecked Sendable { let pixels: CVPixelBuffer? }
 
-    private nonisolated static func decode(_ shot: ScreenHistory.Shot, from history: ScreenHistory,
+    /// A linked Mac's pictures, up to 64 MB of them.
+    private final class ReceivedShots: @unchecked Sendable {
+        private let cache = NSCache<NSString, NSData>()
+        init() { cache.totalCostLimit = 64 << 20 }
+        private func key(_ s: ScreenHistory.Shot) -> NSString { "\(s.id) \(s.time)" as NSString }
+        subscript(_ s: ScreenHistory.Shot) -> Data? { cache.object(forKey: key(s)) as Data? }
+        func keep(_ d: Data, _ s: ScreenHistory.Shot) { cache.setObject(d as NSData, forKey: key(s), cost: d.count) }
+    }
+
+    private nonisolated static func decode(_ shot: ScreenHistory.Shot, from source: Source, _ received: ReceivedShots,
                                            done: @escaping @MainActor @Sendable (PixelBox, Double) -> Void) {
-        queue.async {
-            let t0 = CACurrentMediaTime()
-            let box = PixelBox(pixels: history.pixels(shot))
-            let ms = (CACurrentMediaTime() - t0) * 1000
-            DispatchQueue.main.async { MainActor.assumeIsolated { done(box, ms) } }
+        let t0 = CACurrentMediaTime()
+        @Sendable func finish(_ pixels: @escaping @Sendable () -> CVPixelBuffer?) {
+            queue.async {
+                let box = PixelBox(pixels: pixels())
+                let ms = (CACurrentMediaTime() - t0) * 1000
+                DispatchQueue.main.async { MainActor.assumeIsolated { done(box, ms) } }
+            }
+        }
+        switch source {
+        case .here(let history): finish { history.pixels(shot) }
+        case .linked(let peer, let link):
+            Task.detached(priority: .userInitiated) {
+                var data = received[shot]
+                if data == nil, let sent = try? await link.shot(peer, shot) { received.keep(sent, shot); data = sent }
+                let jpeg = data
+                finish {
+                    jpeg.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+                        .flatMap(ScreenCodec.pixels)
+                }
+            }
         }
     }
 
@@ -327,8 +407,8 @@ final class ScreenTimelineState {
         }
     }
 
-    /// Where the index holds the shown shot, when it does.
-    func pathOfShown() -> String? { shot.flatMap { history.path(of: $0) } }
+    /// Where the index holds the shown shot, when it does. A linked Mac's goes as the picture it came as.
+    func pathOfShown() -> String? { shot.flatMap { history?.path(of: $0) } }
 
     // MARK: Deleting
 
@@ -346,9 +426,8 @@ final class ScreenTimelineState {
     /// session (the stretch of work around it, shots no more than five minutes apart) and a day
     /// go on every display: what was on the other screen then is part of the same work.
     func deletion(_ scope: DeleteScope, done: @escaping @MainActor @Sendable (Deletion?) -> Void) {
-        guard let shot, let day else { done(nil); return }
+        guard let shot, let day, let history else { done(nil); return }
         if scope == .shot { done(Deletion(scope: scope, from: shot.time, to: shot.time, display: shot.display, shots: 1)); return }
-        let history = history
         Self.queue.async {
             var found: Deletion?
             if scope == .session, let s = history.session(around: shot.time) {
@@ -763,6 +842,8 @@ private struct ShotSurface: NSViewRepresentable {
 /// The Screenshots place with no query: the shot, and under it the day as a track.
 struct ScreenTimeline: View {
     @Environment(AppModel.self) private var model: AppModel
+    /// A linked Mac's, by its id; nil is this Mac's.
+    var peer: String? = nil
     /// Made on first appearance, never as the property's initial value (ui.md, "Renders per step").
     @State private var state: ScreenTimelineState?
 
@@ -772,11 +853,14 @@ struct ScreenTimeline: View {
             if let state {
                 if state.loaded, state.shots.isEmpty {
                     CenteredStatus(symbol: CenteredStatus.moleEmpty, title: "No screenshots yet",
-                                   subtitle: model.screenshotsEnabled ? "Omni takes one when you use the Mac." : "")
+                                   subtitle: peer == nil && model.screenshotsEnabled ? "Omni takes one when you use the Mac." : "")
+                } else if let failure = state.failure {
+                    CenteredStatus(symbol: CenteredStatus.moleSad, title: failure, subtitle: "", showSpinner: false,
+                                   action: ("Try Again", { state.reload() }))
                 } else {
                     ShotPane(state: state)
                         .safeAreaInset(edge: .bottom, spacing: 0) { TimelineBar(state: state) }
-                        .background(TimelineKeys(state: state) { ScreenshotsDelete.confirm(model, state, .shot) })
+                        .background(TimelineKeys(state: state) { if peer == nil { ScreenshotsDelete.confirm(model, state, .shot) } })
                 }
             } else {
                 Color.clear
@@ -784,12 +868,16 @@ struct ScreenTimeline: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
-            if state == nil { state = ScreenTimelineState(history: AppModel.screenHistory) }
-            if let shot = model.takeScreenshotTarget() { state?.go(to: shot) } else { state?.reload() }
+            if state == nil { state = ScreenTimelineState(peer.map { .linked($0, model.link.served) } ?? .here(AppModel.screenHistory)) }
+            if !goToTarget() { state?.reload() }
         }
-        .onChange(of: model.screenshotsRevision) { _, _ in state?.reload() }
-        .onChange(of: model.screenshotTargetTick) { _, _ in
-            if let shot = model.takeScreenshotTarget() { state?.go(to: shot) }
+        .onChange(of: model.screenshotsRevision) { _, _ in if peer == nil { state?.reload() } }
+        .onChange(of: model.screenshotTargetTick) { _, _ in _ = goToTarget() }
+        .task {
+            while peer != nil, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                if !Task.isCancelled { state?.lookForNewer() }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .omniPerfShot)) { note in
             guard let state, let text = note.object as? String else { return }
@@ -828,6 +916,19 @@ struct ScreenTimeline: View {
             }
         }
     }
+
+    /// The shot the timeline was opened at, if it was.
+    private func goToTarget() -> Bool {
+        if peer != nil {
+            guard let path = model.linkedShotTarget else { return false }
+            model.linkedShotTarget = nil
+            state?.go(toPath: path)
+            return true
+        }
+        guard let shot = model.takeScreenshotTarget() else { return false }
+        state?.go(to: shot)
+        return true
+    }
 }
 
 /// The shot, fitted, with the corners and the lift of a Quick Look preview.
@@ -840,6 +941,7 @@ private struct ShotPane: View {
             .aspectRatio(state.pixelSize, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
+            .overlay { if state.linked { ShotWait(state: state) } }
             .shadow(color: .black.opacity(0.18), radius: 14, y: 5)
             .padding(.horizontal, 20)
             .padding(.top, 12)
@@ -850,6 +952,14 @@ private struct ShotPane: View {
             .accessibilityElement()
             .accessibilityLabel("Screenshot")
             .modifier(SpokenShot(state: state))
+    }
+}
+
+/// A linked Mac's shot that is taking its time. A view of its own: `waiting` read in the pane's body would run it.
+private struct ShotWait: View {
+    let state: ScreenTimelineState
+    var body: some View {
+        if state.waiting { ProgressView().controlSize(.small).padding(10).glassChip(interactive: false) }
     }
 }
 
@@ -872,9 +982,9 @@ private struct ShotMenu: View {
 
     var body: some View {
         if let shot = state.shot {
-            let path = state.region == nil && shot.indexed ? state.pathOfShown() : nil
+            let path = state.region == nil && shot.indexed ? state.pathOfShown() : nil   // a linked Mac's: a picture
             FileMenuItems(path: path ?? "", kind: FileKind.image.rawValue, picture: .init(file: { state.picture() }, copy: { state.copyPicture() }))
-            if state.region == nil {
+            if state.region == nil, !state.linked {
                 Divider()
                 Menu {
                     Button("This Screenshot\u{2026}") { ScreenshotsDelete.confirm(model, state, .shot) }

@@ -41,6 +41,11 @@ public final class ScreenHistory: @unchecked Sendable {
         /// that has no path: one not indexed, or one whose picture is still a file (`migrateStills`).
         public var number: Int = 0
         public var id: String { "\(segment)#\(index)" }
+
+        public init(time: Double, display: UInt32, indexed: Bool, app: String, title: String, segment: String, index: Int, number: Int = 0) {
+            (self.time, self.display, self.indexed, self.app, self.title) = (time, display, indexed, app, title)
+            (self.segment, self.index, self.number) = (segment, index, number)
+        }
     }
 
     /// One stretch of work: shots with no gap longer than `ScreenHistory.sessionGap` between them.
@@ -609,9 +614,9 @@ public final class ScreenHistory: @unchecked Sendable {
         return out.sorted { $0.time < $1.time }
     }
 
-    /// The local days that have shots, oldest first, as the start of each day.
-    public func days() -> [Date] {
-        let calendar = Calendar.current
+    /// The local days that have shots, oldest first, as the start of each day. `calendar`: a linked Mac's
+    /// timeline is in that Mac's time zone.
+    public func days(calendar: Calendar = .current) -> [Date] {
         var seen = Set<Date>()
         for ref in refs() { seen.insert(calendar.startOfDay(for: Date(timeIntervalSince1970: ref.start))) }
         return seen.sorted()

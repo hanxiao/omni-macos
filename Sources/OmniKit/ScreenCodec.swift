@@ -219,6 +219,21 @@ public enum ScreenCodec {
         return pb
     }
 
+    /// A picture as a frame: a linked Mac's shot, which came as a JPEG, for what draws and exports frames.
+    public static func pixels(_ image: CGImage) -> CVPixelBuffer? {
+        guard let buffer = makePixelBuffer(width: image.width, height: image.height),
+              let space = image.colorSpace.flatMap({ $0.model == .rgb ? $0 : nil }) ?? CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, space, .shouldPropagate)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: image.width, height: image.height,
+                                  bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: space,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return buffer
+    }
+
     /// How a shot's picture file is written. NOT ON THE HARDWARE ENCODER: ImageIO's HEIC starts a
     /// hardware HEVC session per picture, and each start costs the video its reference - the shot
     /// after every indexed one came out a key frame (48 keys in 150 shots where 5 were due, the

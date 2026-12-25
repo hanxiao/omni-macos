@@ -60,7 +60,7 @@ final class RemoteFiles: @unchecked Sendable {
     func thumbnail(_ remote: String, maxPixel: Int) async -> CGImage? {
         guard let (peer, path) = RemotePath.parse(remote), let node = current else { return nil }
         do {
-            let reply = try await node.call(peer, "thumb", .json(LinkWire.PathRequest(path: path, px: maxPixel)), timeout: 15)
+            let reply = try await node.call(peer, "thumb", .json(LinkWire.PathRequest(path: path, px: maxPixel, clipboard: true)), timeout: 15)
             guard !reply.blob.isEmpty, let src = CGImageSourceCreateWithData(reply.blob as CFData, nil) else { return nil }
             return CGImageSourceCreateImageAtIndex(src, 0, nil)
         } catch {
@@ -71,18 +71,20 @@ final class RemoteFiles: @unchecked Sendable {
     // MARK: - Files
 
     /// A local copy of `remote`, fetched if the cache does not hold the current version. One fetch
-    /// per file at a time; a second caller waits for the first.
-    func fetch(_ remote: String) async throws -> URL {
+    /// per file at a time; a second caller waits for the first. `served`: for an agent, which is refused a
+    /// clip by the other Mac, so it never waits on a window's fetch, which is not.
+    func fetch(_ remote: String, served: Bool = false) async throws -> URL {
+        let key = served ? "\u{1}" + remote : remote
         let f: Fetch = lock.withLock {
-            let f = inflight[remote] ?? Fetch(Task<URL, Error> { try await self.download(remote) })
-            inflight[remote] = f
+            let f = inflight[key] ?? Fetch(Task<URL, Error> { try await self.download(remote, served: served) })
+            inflight[key] = f
             f.waiters += 1
             return f
         }
         defer {
             lock.withLock {
                 f.waiters -= 1
-                if f.waiters == 0, inflight[remote] === f { inflight[remote] = nil; progress[remote] = nil }
+                if f.waiters == 0, inflight[key] === f { inflight[key] = nil; progress[remote] = nil }
             }
         }
         return try await f.task.value
@@ -122,11 +124,11 @@ final class RemoteFiles: @unchecked Sendable {
     /// How many times a download starts again for a file that changed under it, before saying so.
     static let attemptsForAChangingFile = 3
 
-    private func download(_ remote: String) async throws -> URL {
+    private func download(_ remote: String, served: Bool) async throws -> URL {
         var attempts = 0
         while true {
             do {
-                return try await downloadOnce(remote)
+                return try await downloadOnce(remote, clipboard: served ? nil : true)
             } catch FileChanged.underTheFetch {
                 attempts += 1
                 lock.withLock { progress[remote] = 0 }
@@ -140,10 +142,10 @@ final class RemoteFiles: @unchecked Sendable {
 
     private enum FileChanged: Error { case underTheFetch }
 
-    private func downloadOnce(_ remote: String) async throws -> URL {
+    private func downloadOnce(_ remote: String, clipboard: Bool?) async throws -> URL {
         guard let (peer, path) = RemotePath.parse(remote) else { throw LinkError.refused("not a linked Mac's file") }
         guard let node = current else { throw LinkError.refused("Linked Macs is off") }
-        let infoMsg = try await node.call(peer, "fetch", .json(LinkWire.PathRequest(path: path, length: 0)), timeout: 30)
+        let infoMsg = try await node.call(peer, "fetch", .json(LinkWire.PathRequest(path: path, length: 0, clipboard: clipboard)), timeout: 30)
         let info = try infoMsg.decode(LinkWire.FileInfo.self)
         let dest = cacheURL(remote, name: info.name)
         let fm = FileManager.default
@@ -170,7 +172,7 @@ final class RemoteFiles: @unchecked Sendable {
                     next += 1
                     group.addTask {
                         let r = try await node.call(peer, "fetch",
-                                                    .json(LinkWire.PathRequest(path: path, offset: Int64(i) * slice, length: Int(slice))),
+                                                    .json(LinkWire.PathRequest(path: path, offset: Int64(i) * slice, length: Int(slice), clipboard: clipboard)),
                                                     timeout: 60)
                         return (i, r.blob, try? r.decode(LinkWire.FileInfo.self))
                     }

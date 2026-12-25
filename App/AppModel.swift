@@ -1013,6 +1013,7 @@ final class AppModel {
     func copySelectedFiles() {
         let paths = selectionOrdered
         guard !paths.isEmpty else { return }
+        if paths.count == 1, LinkedPlaces.of(paths[0])?.kind == "clipboard" { copyRemoteClip(paths[0]); return }
         let text = paths.map(ScreenShots.served).joined(separator: "\n")
         let shots = paths.filter(ResultPath.isShot)
         guard !shots.isEmpty else {
@@ -1681,7 +1682,11 @@ final class AppModel {
         let history = Self.screenHistory
         Task.detached(priority: .utility) {
             let has = !history.isEmpty
-            await MainActor.run { if self.screenshotsHasShots != has { self.screenshotsHasShots = has } }
+            await MainActor.run {
+                guard self.screenshotsHasShots != has else { return }
+                self.screenshotsHasShots = has
+                self.link.responder.placesMayHaveMoved()
+            }
         }
     }
 
@@ -1809,7 +1814,9 @@ final class AppModel {
     /// The shot the timeline is to open at, held until the timeline takes it.
     @ObservationIgnored private var screenshotTarget: ScreenHistory.Shot?
     /// Moves when a target is set: a timeline already on screen goes there.
-    private(set) var screenshotTargetTick = 0
+    var screenshotTargetTick = 0
+    /// The same for a linked Mac's timeline: the shot's path there.
+    @ObservationIgnored var linkedShotTarget: String?
 
     func takeScreenshotTarget() -> ScreenHistory.Shot? {
         defer { screenshotTarget = nil }
@@ -6511,6 +6518,7 @@ final class AppModel {
                 let clipMoved = self.folderFileCounts[clipKey] != folders[clipKey]
                 self.assign(\.folderFileCounts, folders)
                 if clipMoved { self.recountClipboard() }
+                self.link.responder.placesMayHaveMoved()
                 self.refreshDeniedRoots()
                 self.assign(\.dbPath, path)
                 self.assign(\.dbSizeBytes, size)

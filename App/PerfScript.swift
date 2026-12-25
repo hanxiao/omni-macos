@@ -366,6 +366,21 @@ enum PerfScript {
             if let i = Int(parts[0]), model.link.peers.indices.contains(i) {
                 model.link.setAllowElsewhere(model.link.peers[i].id, parts.count > 1 && parts[1] == "on")
             }
+        case "linkclipboard":   // linked Mac n's "Allow Clipboard History": n:on | n:off
+            let parts = arg.split(separator: ":").map(String.init)
+            if let i = Int(parts[0]), model.link.peers.indices.contains(i) {
+                model.link.setAllowClipboard(model.link.peers[i].id, parts.count > 1 && parts[1] == "on")
+            }
+        case "linkplace":   // Omni's own place on linked Mac n, as its row opens it: n:clipboard | n:screenshots
+            let parts = arg.split(separator: ":").map(String.init)
+            if let i = Int(parts[0]), model.link.peers.indices.contains(i), parts.count > 1 {
+                let p = model.link.peers[i].id, key = model.link.sources[p]?.first { $0.kind == parts[1] }?.key
+                omniPerfLog("linkplace \(parts[1]) \(key == nil ? "not there" : "opened")")
+                if let key { model.enterLinkedMac(p, folder: key) }
+            }
+        case "linkcopyclip":   // that menu's Copy, on result n that is a linked Mac's clip: first | n
+            let clips = model.results.filter { LinkedPlaces.of($0.path)?.kind == "clipboard" }
+            if let hit = arg == "first" ? clips.first : Int(arg).flatMap({ clips.indices.contains($0) ? clips[$0] : nil }) { model.copyRemoteClip(hit.path) }
         case "linkreopen":  // what the end of an index move does to the link
             model.link.reopenAfterIndexMove()
         case "linkopen":    // what a click on a linked Mac's result does, with the open reported: first | n

@@ -17,7 +17,8 @@ be persisted somewhere anyway. Files are that storage.
   (what password managers set), and copies made inside Omni.
 - Retention 30 days by default; 7 / 30 / 90 days / forever in Settings.
 - App only. Clipboard files are excluded from served search (HTTP and MCP) and from
-  `list_sources`.
+  `list_sources`. A linked Mac's window sees them where this Mac allows it ("Allow Clipboard History",
+  Han, 2026-12-24; link.md, "The clipboard and the timeline of a linked Mac"); its agents never do.
 
 ## Parts
 

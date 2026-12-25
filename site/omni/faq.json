@@ -190,7 +190,7 @@
    "items": [
     {
      "q": "What are Linked Macs?",
-     "a": "Federated search across your Macs. Link another Mac running Omni, and every search here also searches there, on that Mac's own index and GPU. Its results join yours as they arrive, and its folders appear in the sidebar under Linked Macs."
+     "a": "Federated search across your Macs. Link another Mac running Omni, and every search here also searches there, on that Mac's own index and GPU. Its results join yours as they arrive, and its folders, its Screenshots timeline and, where it allows it, its Clipboard appear in the sidebar under Linked Macs."
     },
     {
      "q": "How do I link a Mac?",
@@ -206,7 +206,7 @@
     },
     {
      "q": "What can a linked Mac reach?",
-     "a": "Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac, Allow Opening Files and Allow from Other Networks. Either way it reaches only files in this Mac's index, never the clipboard history or any other path. Files opened from a linked Mac arrive as read-only copies."
+     "a": "Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac, Allow Opening Files, Allow Clipboard History and Allow from Other Networks. Allow Clipboard History is off until you turn it on. Beyond that it reaches only what is in this Mac's index: its files and its screenshots. Files opened from a linked Mac arrive as read-only copies."
     },
     {
      "q": "Do both Macs need the same model?",
@@ -330,7 +330,7 @@
     },
     {
      "q": "Can agents use my screenshots?",
-     "a": "Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. Linked Macs find screenshots as they find other files.",
+     "a": "Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. A search from a linked Mac finds them too.",
      "shortcut": ""
     }
    ]
@@ -340,7 +340,7 @@
    "items": [
     {
      "q": "What does Clipboard do?",
-     "a": "When you turn it on, text and images you copy are kept as files and indexed, so you can search for something you copied last week. Click Clipboard in the sidebar to turn it on and to browse it. Items are kept for 30 days by default. What a password manager marks as secret is skipped, and neither agents nor linked Macs see any of it.",
+     "a": "When you turn it on, text and images you copy are kept as files and indexed, so you can search for something you copied last week. Click Clipboard in the sidebar to turn it on and to browse it. Items are kept for 30 days by default. What a password manager marks as secret is skipped, and agents see none of it. A linked Mac shows it only when you turn on Allow Clipboard History for that Mac.",
      "shortcut": ""
     }
    ]

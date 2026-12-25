@@ -9,8 +9,8 @@ the user types (a VPN they already run: Tailscale, WireGuard, an office VPN).
 
 - Opening a remote hit (Open, Quick Look, drag-out) FETCHES the file from B on demand, behind a
   per-link switch on B ("Let <A> open files"). Linking therefore grants read access to what B
-  indexes - and only to that: B serves a path only if its index holds it, never the clipboard
-  history, never an arbitrary path.
+  indexes - and only to that: B serves a path only if its index holds it, never an arbitrary path,
+  and the clipboard history only behind a switch of its own (2026-12-24, last section).
 - Same network (Bonjour) plus link-by-address. No relay, no rendezvous server.
 - Ranking: B's hits are mixed into A's list when both indexes are in the same vector space (B's
   stored space probe against A's, cosine >= 0.999, same dimension); otherwise they are a separate
@@ -239,3 +239,42 @@ Run: tests for each, over this Mac's Wi-Fi addresses with the real rule; two ren
 their own windows, this build and 0.24.1 in all four pairings at home, and three from elsewhere, the switch on
 and off. Both ends were on one Mac: `-omni.link.elsewhere YES` stands for the other network (it can only
 withhold), since a Mac does not reach its own tunnel's address. Not run over a real VPN between two Macs.
+
+RUN BETWEEN TWO REAL MACS (2026-12-24, 0.24.2): a Mac Studio and a MacBook Air on two networks, over SSH with a port
+forwarded each way (`-L 51298:localhost:51298 -R 51297:localhost:51297`, the MacBook on `omni.link.port` 51297). Ten searches from the Studio through `omni search --macs`: answers from the MacBook in 435 ms
+p50 (121 for the Studio alone), the slowest 2.7 s for a search never asked before, 0.25 s when repeated. A text file came
+in 0.07 s, a picture and a PDF in 0.2, a screenshot in 0.4. SSH's connections come from the Mac itself, so to
+`LinkNetwork.isHere` this is one network: it did not exercise Allow from Other Networks.
+
+## The clipboard and the timeline of a linked Mac (Han, 2026-12-24)
+
+"clipboard and screen recording ... are quite important for linked macs". Both had been left out on purpose: a linked
+Mac's shots were found by search and opened as pictures, with no place and no timeline; its clips were refused outright.
+
+THE CLIPBOARD IS A GRANT OF ITS OWN, "Allow Clipboard History", off for every link until its user turns it on (it holds
+what was never meant to be a file), and gone with Allow Searching This Mac. AND THE REQUEST HAS TO SAY IT IS A WINDOW'S
+(`clipboard: true` in `SearchRequest` and `PathRequest`): the answering Mac cannot tell a window from an agent, and no
+agent is given the clipboard on either Mac. `omni search`, MCP and `get_linked_file` never say it, so an agent is refused
+a clip by its path even after the window fetched it; an older Omni never says it either. `RemoteFiles.fetch(served:)`
+keeps an agent from joining the window's fetch of the same clip. Taken back, the copies fetched from that Mac are removed.
+
+THE TIMELINE IS THE SAME VIEW ON ANOTHER SOURCE (`ScreenTimelineState.Source`): `shots` lists a day (the days are the
+asking Mac's own, by its time zone; names once each, 775 bytes for 15 shots), `shot` sends one frame as a JPEG at full size
+(238 KB at 2560 x 1600). Both need Allow Opening Files. A `shot` is looked up by time in the history and compared with
+what was asked: its segment is a file name off the wire, and is never opened as one. Looked at only: no delete, and the
+menu acts on the picture, not on a path that is on the other Mac. At the newest shot it looks for a newer one every 15 s.
+Over loopback a step is 11 ms p50 against 5 for this Mac's own; pictures already sent are kept (64 MB, in memory).
+
+`sources` lists the two only to a Mac that asks for them (`own`): an older Omni would draw them as folders it cannot
+open. `LinkedPlaces` lets a row know what it is, so a linked shot is named, described and opened as this Mac's own are,
+and a clip has Copy, which puts what it holds on this Mac's clipboard.
+
+A LINKED MAC WAS NEVER TOLD OF A NEW PLACE. The sources were read once a connection, so a folder added later was missing
+in the other Mac's sidebar until the link dropped, and a Mac asked just after its launch had answered without its clips
+and shots. `placesMayHaveMoved` moves the service generation when the list does, and the other Mac asks again at its next
+ping (15 s).
+
+Run: two renamed copies through their own windows (every step above; the other Mac frozen with its timeline open and
+back), this build with 0.24.2 in both directions, and `linktool` against the real app for what must be refused: every
+method on a clip without the grant, without the flag, and `shot` with made-up segments, places and times. NOT RUN BETWEEN
+TWO REAL MACS YET: it needs this build on both.

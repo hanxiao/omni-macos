@@ -281,6 +281,37 @@ final class LinkNodeTests: XCTestCase, @unchecked Sendable {
         until("A sees B's grants") { a.node.peers.peer(b.id)?.theyAllowSearch == false }
     }
 
+    /// The clipboard history is a grant of its own, off after linking, told to the other Mac, and gone with search.
+    func testTheClipboardIsAGrantOfItsOwn() async throws {
+        let a = try Node("A"), b = try Node("B")
+        _ = try await pair(a, b)
+        until("online") { a.node.state(of: b.id) == .online }
+        XCTAssertNil(b.node.peers.peer(a.id)?.allowClipboard, "linking does not give it")
+        XCTAssertNil(a.node.peers.peer(b.id)?.theyAllowClipboard)
+        b.node.peers.update(a.id) { $0.allowClipboard = true }
+        b.node.pushGrants(a.id)
+        until("A is told") { a.node.peers.peer(b.id)?.theyAllowClipboard == true }
+        // Without search there is no clipboard either, whatever the switch was left at.
+        b.node.peers.update(a.id) { $0.allowSearch = false }
+        b.node.pushGrants(a.id)
+        until("A is told") { a.node.peers.peer(b.id)?.theyAllowSearch == false }
+        XCTAssertNil(a.node.peers.peer(b.id)?.theyAllowClipboard)
+        XCTAssertEqual(b.node.peers.peer(a.id)?.maySeeClipboard(here: true), false)
+    }
+
+    /// The screen history's timeline shows files' contents: without "open files" there is none.
+    func testTheTimelineNeedsOpeningFiles() async throws {
+        let a = try Node("A"), b = try Node("B")
+        _ = try await pair(a, b)
+        until("online") { a.node.state(of: b.id) == .online }
+        b.node.peers.update(a.id) { $0.allowFetch = false }
+        for method in ["shots", "shot"] {
+            do { _ = try await a.node.call(b.id, method, timeout: 5); XCTFail("\(method) is off") } catch LinkError.remote(let t) {
+                XCTAssertTrue(t.contains("is off"), t)
+            }
+        }
+    }
+
     func testOfflineFailsAtOnceAndTimeoutBounds() async throws {
         let a = try Node("A"), b = try Node("B")
         _ = try await pair(a, b)

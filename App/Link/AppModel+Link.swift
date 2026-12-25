@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import OmniKit
 import OmniLink
+import os
 
 /// Linked Macs in the window (docs/notes/link.md): a search also goes to every linked Mac that
 /// lets this one search it, and their hits join this Mac's as they arrive.
@@ -45,7 +46,7 @@ extension AppModel {
             let v = mixable && link.fusesText[peer.id] == true ? vector : nil
             let req = LinkWire.SearchRequest(query: text, vector: v,
                                              filter: LinkWire.Filter(filter, folders: folders),
-                                             topK: Self.searchTopK)
+                                             topK: Self.searchTopK, clipboard: true)
             launchRemote(peer.id, token: token) { [link] in
                 try await link.search(req, peer: peer.id, timeout: Self.remoteSearchTimeout)
                     .filter { !filter.rejectsByExtension($0.path) }
@@ -67,7 +68,7 @@ extension AppModel {
         guard route != .nothing else { return }
         let ask = LinkWire.SearchRequest(query: nil, vector: mixable ? vector : nil, filter: LinkWire.Filter(filter, folders: folders),
                                          topK: Self.searchTopK, similar: file.similar ? true : nil, media: link.mediaClaim[peer],
-                                         exclude: here.map { [$0] })
+                                         exclude: here.map { [$0] }, clipboard: true)
         launchRemote(peer, token: token) { [link] in
             var req = ask, bytes = Data()
             if route == .picture {
@@ -218,11 +219,32 @@ extension AppModel {
         RemoteFiles.shared.cancel(remote)
     }
 
+    /// A shot opens the timeline at its moment, as one of this Mac's does.
     func openRemote(_ remote: String) {
+        if let place = LinkedPlaces.of(remote), place.kind == "screenshots", let (peer, path) = RemotePath.parse(remote),
+           link.peer(peer)?.theyAllowFetch == true, link.isOnline(peer) {
+            linkedShotTarget = path
+            clearSearch()
+            enterLinkedMac(peer, folder: place.key)
+            screenshotTargetTick &+= 1
+            return
+        }
         let h = searchHit(for: remote)
         withRemoteCopy(remote) { url in
             if let h { OpenAtHit.open(url.path, locator: h.locator, snippet: h.snippet) }
             else { NSWorkspace.shared.openAsync(url) }
+        }
+    }
+
+    /// What a linked Mac's clip holds, onto this Mac's clipboard: its text, or its picture.
+    func copyRemoteClip(_ remote: String) {
+        withRemoteCopy(remote) { url in
+            Task { @MainActor in
+                let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+                guard let data else { NSSound.beep(); return }
+                if url.pathExtension.lowercased() == "png" { OmniPasteboard.copyImage(png: data) }
+                else { OmniPasteboard.copy(String(decoding: data, as: UTF8.self)) }
+            }
         }
     }
 
@@ -316,10 +338,31 @@ extension LinkServed {
         guard isOnline(p.id) else { return (nil, "\(p.name) is offline") }
         guard p.theyAllowFetch else { return (nil, "\(p.name) does not allow opening its files") }
         do {
-            return (try await RemoteFiles.shared.fetch(RemotePath.make(peer: p.id, path: path)).path, nil)
+            return (try await RemoteFiles.shared.fetch(RemotePath.make(peer: p.id, path: path), served: true).path, nil)
         } catch {
             return (nil, LinkController.describe(error))
         }
+    }
+}
+
+/// Omni's own places on the linked Macs, by the keys of what is in them: a row there is named, placed and
+/// opened as one of this Mac's is. Read from row bodies: a lock and a prefix compare, and nothing at all
+/// for a path on this Mac.
+enum LinkedPlaces {
+    struct Place: Sendable, Equatable { var key: String; var name: String; var kind: String }
+    private static let state = OSAllocatedUnfairLock(initialState: [(prefix: String, place: Place)]())
+
+    static func set(_ sources: [String: [LinkWire.Source]]) {
+        let all = sources.flatMap { peer, list in
+            list.filter { $0.kind == "clipboard" || $0.kind == "screenshots" }
+                .map { (RemotePath.make(peer: peer, path: $0.key) + "/", Place(key: $0.key, name: $0.name, kind: $0.kind)) }
+        }
+        state.withLock { $0 = all }
+    }
+
+    static func of(_ path: String) -> Place? {
+        guard RemotePath.isRemote(path) else { return nil }
+        return state.withLock { $0.first { path.hasPrefix($0.prefix) }?.place }
     }
 }
 
@@ -329,6 +372,8 @@ enum ResultPath {
     static func isRemote(_ p: String) -> Bool { RemotePath.isRemote(p) }
     /// A shot of the screen history: a frame of its video, with a path in the index and no file.
     static func isShot(_ p: String) -> Bool { ScreenShots.isShotPath(p) }
+    /// The same, or a linked Mac's: what a row is named and described as.
+    static func showsShot(_ p: String) -> Bool { isShot(p) || LinkedPlaces.of(p)?.kind == "screenshots" }
     /// Not a file on this Mac's disk: a Photos asset, a linked Mac's file or a shot.
     static func isVirtual(_ p: String) -> Bool { PhotoLibrary.isPhotoPath(p) || RemotePath.isRemote(p) || isShot(p) }
 
@@ -340,7 +385,7 @@ enum ResultPath {
     /// for a shot; a list left open over midnight then gives yesterday's shots their date.
     static func name(_ p: String, modified: Double, today: Date) -> String {
         let file = (p as NSString).lastPathComponent
-        guard isShot(p), file.utf8.count > 20 else { return file }
+        guard showsShot(p), file.utf8.count > 20 else { return file }
         var subject = String((file as NSString).deletingPathExtension.dropFirst(20))   // "2026-11-16 00.12.34 "
         if let dash = subject.range(of: " - ") { subject = String(subject[dash.upperBound...]) }
         let date = Date(timeIntervalSince1970: modified)
