@@ -151,11 +151,14 @@ final class LinkController {
         do {
             let identity = try LinkIdentity.loadOrCreate(at: dir.appendingPathComponent("identity"))
             let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
-            let n = LinkNode(identity: identity, peers: store,
-                             config: .init(name: name, model: model, version: version, port: Self.configuredPort,
-                                           bonjour: UserDefaults.standard.object(forKey: "omni.link.bonjour") == nil
-                                               || UserDefaults.standard.bool(forKey: "omni.link.bonjour")),
-                             service: responder)
+            var config = LinkNode.Config(name: name, model: model, version: version, port: Self.configuredPort,
+                                         bonjour: UserDefaults.standard.object(forKey: "omni.link.bonjour") == nil
+                                             || UserDefaults.standard.bool(forKey: "omni.link.bonjour"))
+            // TEST: every other Mac is on another network, which two copies on one Mac never are.
+            if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["omni.link.elsewhere"] as? String == "YES" {
+                config.isHere = { _ in false }
+            }
+            let n = LinkNode(identity: identity, peers: store, config: config, service: responder)
             n.onChange = { [weak self] in Task { @MainActor in self?.scheduleRefresh() } }
             n.onLog = { line in if omniPerfEnabled { omniPerfLog("link \(line)") } }
             n.onPairingRequest = { [weak self] req in Task { @MainActor in self?.present(req) } }
@@ -466,6 +469,15 @@ final class LinkController {
     func setAllowFetch(_ id: String, _ on: Bool) {
         guard let node else { return }
         node.peers.update(id) { p in p.allowFetch = on && p.allowSearch }
+        node.pushGrants(id)
+        refresh()
+        reportUnsaved(node)
+    }
+
+    /// Search and open files from a network this Mac is not on, as far as those two are on.
+    func setAllowElsewhere(_ id: String, _ on: Bool) {
+        guard let node else { return }
+        node.peers.update(id) { p in p.allowElsewhere = on }
         node.pushGrants(id)
         refresh()
         reportUnsaved(node)

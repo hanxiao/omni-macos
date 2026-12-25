@@ -150,6 +150,32 @@ enum PerfScript {
                 omniPerfLog("menushow \(arg)")
                 top.popUp(positioning: nil, at: NSPoint(x: 240, y: view.isFlipped ? 60 : view.bounds.maxY - 60), in: view)
             }
+        case "sidebarmenu": // the right-click menu of the first sidebar row that has an item so titled, open over the
+                            // window, to a PNG, then closed: sidebarmenu:<item title>|<path>
+            let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.toolbar != nil }),
+                  let outline = firstView(of: NSOutlineView.self, in: w.contentView) else { omniPerfLog("sidebarmenu: no sidebar"); break }
+            for row in 0 ..< outline.numberOfRows {
+                let r = outline.rect(ofRow: row), at = outline.convert(NSPoint(x: r.minX + 60, y: r.midY), to: nil)
+                guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
+                      let menu = outline.menu(for: e) else { continue }
+                menu.update()
+                guard menu.items.contains(where: { $0.title == parts[0] }) else { continue }
+                omniPerfLog("sidebarmenu row=\(row) " + menu.items.map { $0.isSeparatorItem ? "-" : "\($0.state == .on ? "[x] " : "")\($0.title)\($0.isEnabled ? "" : " (off)")" }.joined(separator: " | "))
+                let picture = Timer(timeInterval: 1, repeats: false) { _ in
+                    MainActor.assumeIsolated {
+                        if let m = NSApp.windows.first(where: { $0.isVisible && $0.level == .popUpMenu }), let image = windowServerPicture(w, under: m) {
+                            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+                            omniPerfLog("sidebarmenu picture \(image.width)x\(image.height)")
+                        } else { omniPerfLog("sidebarmenu: no picture, windows \(NSApp.windows.filter(\.isVisible).map { "\($0.className):\($0.level.rawValue)" })") }
+                    }
+                }
+                RunLoop.main.add(picture, forMode: .common)
+                menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2, inModes: [.eventTracking, .common])
+                NSMenu.popUpContextMenu(menu, with: e, for: outline)
+                break
+            }
         case "share": SelectionShare.present(model.selectedURLsOrdered)   // what File > Share does
         case "cliptest":   // the clipboard history must never record Omni's own file copies
             let pb = NSPasteboard(name: .init("io.hanxiao.omni.cliptest"))
@@ -335,6 +361,11 @@ enum PerfScript {
                 model.link.setAllowSearch(model.link.peers[i].id, parts.count > 1 && parts[1] == "on")
                 model.link.setAllowFetch(model.link.peers[i].id, parts.count > 1 && parts[1] == "on")
             }
+        case "linkelsewhere":   // linked Mac n's "Allow from Other Networks": n:on | n:off
+            let parts = arg.split(separator: ":").map(String.init)
+            if let i = Int(parts[0]), model.link.peers.indices.contains(i) {
+                model.link.setAllowElsewhere(model.link.peers[i].id, parts.count > 1 && parts[1] == "on")
+            }
         case "linkreopen":  // what the end of an index move does to the link
             model.link.reopenAfterIndexMove()
         case "linkopen":    // what a click on a linked Mac's result does, with the open reported: first | n
@@ -351,7 +382,7 @@ enum PerfScript {
                          "remoteError=\(model.remoteError ?? "-")", "remoteOpening=\(model.remoteOpening ?? "-")",
                          "scope=\(model.linkedScope?.peer ?? "-")", "scopeFailure=\(model.link.scopeFailure ?? "-")"]
             for p in model.link.peers {
-                parts.append("\(p.name):\(model.link.state(p.id)) theyAllow=\(p.theyAllowSearch) allow=\(p.allowSearch) mixable=\(model.link.mixable[p.id].map(String.init) ?? "nil") media=\(model.link.sharesMedia[p.id].map(String.init) ?? "nil") fuses=\(model.link.fusesText[p.id].map(String.init) ?? "nil") sources=\(model.link.sources[p.id]?.count ?? -1)")
+                parts.append("\(p.name):\(model.link.state(p.id)) theyAllow=\(p.theyAllowSearch)\(p.theyAllowHereOnly == true ? "(same network only)" : "") allow=\(p.allowSearch) elsewhere=\(p.allowElsewhere == true) at=\(p.host ?? "-") mixable=\(model.link.mixable[p.id].map(String.init) ?? "nil") media=\(model.link.sharesMedia[p.id].map(String.init) ?? "nil") fuses=\(model.link.fusesText[p.id].map(String.init) ?? "nil") sources=\(model.link.sources[p.id]?.count ?? -1)")
             }
             omniPerfLog("linkstate " + parts.joined(separator: " | "))
         case "modelswitch":  // <small|nano>:<dir>: a model switch, the isolated run's model argument moved with it (process-local)

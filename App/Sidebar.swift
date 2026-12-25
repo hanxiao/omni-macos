@@ -1449,6 +1449,10 @@ private struct LinkedMacRow: View {
                 Label("Allow Opening Files", systemImage: "doc")
             }
             .disabled(!peer.allowSearch)
+            Toggle(isOn: Binding(get: { peer.allowElsewhere == true }, set: { link.setAllowElsewhere(peer.id, $0) })) {
+                Label("Allow from Other Networks", systemImage: "network")
+            }
+            .disabled(!peer.allowSearch)
             Divider()
             Button(role: .destructive, action: unlink) {
                 Label("Unlink\u{2026}", systemImage: "trash")

@@ -115,7 +115,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,298 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,311 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -548,7 +548,8 @@ codebase were already measured there, and many were rejected.
   picture: `shotwin:sheet`).
 - `link.md` - Linked Macs: pairing, the TLS link, search across Macs, the measurements and the
   security checks against a real app, and a picture each Mac embeds with its own model (what goes to
-  which Omni, older ones too, run pair by pair).
+  which Omni, older ones too, run pair by pair), and on more than one network (the addresses kept, what an
+  unknown Mac gets, Allow from Other Networks; `-omni.link.elsewhere YES` in a test).
 - Also: `docs/OCR.md` (the OCR port's design and numbers), `docs/DECISION.md` (jina-decision-v1: the
   port, its quantization, speed, the Neural Engine, serving), `docs/schema-v5.md`, `docs/clipboard.md`,
   `docs/CLI.md` (the command line, its socket, and why `omni` never `open`s a running app).

@@ -31,9 +31,23 @@ public final class LinkChannel: @unchecked Sendable {
     /// Biggest frame either end accepts. A file is fetched in slices well under this, so a peer
     /// that declares more is broken or hostile, and the connection is dropped before buffering it.
     static let maxFrame = 24 << 20
+    /// The same from a Mac this one does not know: pairing's frames are a few hundred bytes. It could
+    /// have 24 MB held for it, on each of sixteen connections.
+    static let maxStrangerFrame = 16 << 10
+
+    /// What a Mac this one does not know gets on one connection.
+    struct Allowance {
+        /// Requests answered; the connection closes after the last.
+        var answers: Int
+    }
 
     public let connection: NWConnection
     public let peerKey: Data
+    /// The other end is on a network this Mac is on. One connection keeps its ends, so this is asked once.
+    let here: Bool
+    /// nil for a linked Mac.
+    private var allowance: Allowance?
+    private var frameLimit: Int { allowance == nil ? Self.maxFrame : Self.maxStrangerFrame }
     public var peerID: String { LinkIdentity.id(of: peerKey) }
     let queue: DispatchQueue
     private var handler: Handler
@@ -51,10 +65,13 @@ public final class LinkChannel: @unchecked Sendable {
         var e: String? = nil     // error text, on an error
     }
 
-    init(connection: NWConnection, peerKey: Data, queue: DispatchQueue, handler: @escaping Handler) {
+    init(connection: NWConnection, peerKey: Data, queue: DispatchQueue, here: Bool = false, allowance: Allowance? = nil,
+         handler: @escaping Handler) {
         self.connection = connection
         self.peerKey = peerKey
         self.queue = queue
+        self.here = here
+        self.allowance = allowance
         self.handler = handler
     }
 
@@ -124,20 +141,20 @@ public final class LinkChannel: @unchecked Sendable {
 
     // MARK: - On the queue
 
-    private func send(_ h: Header, _ msg: LinkMessage) {
+    private func send(_ h: Header, _ msg: LinkMessage, last: Bool = false) {
         guard !closed, let hd = try? JSONEncoder().encode(h) else { return }
         var frame = Data(capacity: 12 + hd.count + msg.body.count + msg.blob.count)
         let rest = 4 + hd.count + 4 + msg.body.count + msg.blob.count
         frame.append(be32(rest)); frame.append(be32(hd.count)); frame.append(hd)
         frame.append(be32(msg.body.count)); frame.append(msg.body); frame.append(msg.blob)
         connection.send(content: frame, completion: .contentProcessed { [weak self] err in
-            guard let err, let self else { return }
+            guard let self, last || err != nil else { return }
             self.queue.async { self.shutdown(err) }
         })
     }
 
     private func receive() {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, complete, err in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: min(1 << 20, frameLimit)) { [weak self] data, _, complete, err in
             guard let self else { return }
             if let data, !data.isEmpty { self.buffer.append(data); self.drain() }
             if let err { self.shutdown(err); return }
@@ -149,7 +166,7 @@ public final class LinkChannel: @unchecked Sendable {
     private func drain() {
         while buffer.count >= 4 {
             let rest = Int(u32(buffer, buffer.startIndex))
-            guard rest >= 8, rest <= Self.maxFrame else { shutdown(LinkError.protocolViolation("frame of \(rest) bytes")); return }
+            guard rest >= 8, rest <= frameLimit else { shutdown(LinkError.protocolViolation("frame of \(rest) bytes")); return }
             guard buffer.count >= 4 + rest else { return }
             let s = buffer.startIndex + 4
             let hlen = Int(u32(buffer, s))
@@ -174,6 +191,11 @@ public final class LinkChannel: @unchecked Sendable {
         case "q":
             let method = h.m ?? ""
             let handler = self.handler
+            let left = allowance?.answers
+            // Asked again with its last answer on the way.
+            if left == 0 { return }
+            if let left { allowance?.answers = left - 1 }
+            let last = left == 1
             serving[h.id] = Task { [weak self] in
                 let reply: Result<LinkMessage, Error>
                 do { reply = .success(try await handler(method, msg)) } catch { reply = .failure(error) }
@@ -181,10 +203,10 @@ public final class LinkChannel: @unchecked Sendable {
                 self.queue.async {
                     guard self.serving.removeValue(forKey: h.id) != nil else { return }   // cancelled
                     switch reply {
-                    case .success(let m): self.send(Header(id: h.id, t: "r"), m)
+                    case .success(let m): self.send(Header(id: h.id, t: "r"), m, last: last)
                     case .failure(let e):
                         let text = (e as? LinkError).map(\.description) ?? String(describing: e)
-                        self.send(Header(id: h.id, t: "e", e: text), LinkMessage())
+                        self.send(Header(id: h.id, t: "e", e: text), LinkMessage(), last: last)
                     }
                 }
             }

@@ -11,23 +11,45 @@ public struct LinkPeer: Codable, Sendable, Identifiable, Equatable {
     /// Where it was last reached, for when Bonjour cannot see it (another network over a VPN).
     public var host: String?
     public var port: UInt16?
+    /// The address the user typed to link it, as typed. ONLY THE LAST ONE USED TO BE KEPT, so two Macs
+    /// linked over a VPN that then met at home lost each other when they parted.
+    public var typed: LinkAddress?
+    /// The addresses it says it has, the last time it was reached. nil: an Omni from before it said.
+    public var reported: [LinkAddress]?
     /// May it search this Mac?
     public var allowSearch: Bool
     /// May it open (fetch) the files this Mac's index holds?
     public var allowFetch: Bool
+    /// May it do either from a network this Mac is not on? nil is no: a link from before the question.
+    public var allowElsewhere: Bool?
     /// What it last said it grants this Mac.
     public var theyAllowSearch: Bool
     public var theyAllowFetch: Bool
+    /// It shares with this Mac, but not from the network this Mac is on now.
+    public var theyAllowHereOnly: Bool?
     public var linkedAt: Date
 
     public init(id: String, publicKey: Data, name: String, model: String, host: String? = nil, port: UInt16? = nil,
-                allowSearch: Bool, allowFetch: Bool, theyAllowSearch: Bool, theyAllowFetch: Bool, linkedAt: Date = Date()) {
+                typed: LinkAddress? = nil, allowSearch: Bool, allowFetch: Bool, allowElsewhere: Bool? = nil,
+                theyAllowSearch: Bool, theyAllowFetch: Bool, linkedAt: Date = Date()) {
         self.id = id; self.publicKey = publicKey; self.name = name; self.model = model
-        self.host = host; self.port = port
-        self.allowSearch = allowSearch; self.allowFetch = allowFetch
+        self.host = host; self.port = port; self.typed = typed
+        self.allowSearch = allowSearch; self.allowFetch = allowFetch; self.allowElsewhere = allowElsewhere
         self.theyAllowSearch = theyAllowSearch; self.theyAllowFetch = theyAllowFetch
         self.linkedAt = linkedAt
     }
+
+    /// Everywhere it may be, the last that worked first.
+    var addresses: [LinkAddress] {
+        var out: [LinkAddress] = []
+        if let host, let port { out.append(LinkAddress(host: host, port: port)) }
+        for a in [typed].compactMap({ $0 }) + (reported ?? []) where !out.contains(a) { out.append(a) }
+        return out
+    }
+
+    /// What it may do on a connection from `here`, one of this Mac's own networks, or from elsewhere.
+    func maySearch(here: Bool) -> Bool { allowSearch && (here || allowElsewhere == true) }
+    func mayFetch(here: Bool) -> Bool { allowFetch && maySearch(here: here) }
 }
 
 /// The linked Macs, in one 0600 JSON file. Thread-safe; every write persists.

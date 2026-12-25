@@ -200,3 +200,42 @@ refused one that was not the newest: right for typing, and wrong for an agent th
 itself (`resetRemote`, the link's "c" frame), so the lane only keeps the order now. Two real apps, thirty
 rounds of three searches at once: 0.22.1 with 0.22.1 60 of 90 with the other Mac's results, now 90 of 90, and
 90 of 90 with 0.22.1 asking.
+
+## On more than one network (Han, 2026-12-24)
+
+No relay and no server, still: a VPN the user runs (Tailscale) joins the Macs. Three things were wrong for that.
+
+THE ADDRESS THAT WORKED LAST WAS THE ONLY ONE KEPT. Two Macs linked by a VPN's address that then met at home
+kept the home address, and lost each other when they parted. `LinkPeer.addresses` is the last that worked, the
+one the user typed (as typed: a name stays a name) and the ones that Mac says it has (`reported`: in the hello,
+its reply and every ping's, so a VPN that comes up later is known within 15 s). So a link made at home by
+Bonjour works over the VPN with no address ever typed. `reach` starts them 250 ms apart, this network's first,
+and takes the first that answers with the pinned key; a stranger at an old address gets a TLS hello and
+nothing else, not even this Mac's certificate. Reported addresses are IP literals only, no loopback or
+link-local, 16 at most: a linked Mac says where this one will connect. `NWPathMonitor` dials what is offline
+when this Mac's network changes, since no Bonjour announces a Mac on another one.
+
+A MAC THIS ONE DOES NOT KNOW GETS ONE SHORT ANSWER. With the Link window closed it was told this Mac's name,
+kept its connection 30 s, and had 24 MB buffered for it on each of 16 connections: 0.24.1's footprint rose by
+about 150 MB in a run against the real app, this build's by 4. Now: frames of 16 KB at most, one answer and
+the connection closes (16 answers with the window open; pairing takes two), and 32 unfinished handshakes at
+most. It is not refused in the handshake, which would be less still, because an Omni that was unlinked while
+away hears it from that one answer ("Unlinked on ..."), older ones too.
+A CANCELLED CONNECTION KEEPS ITS SOCKET WHILE ANYTHING HOLDS THE OBJECT, if its handshake was not done
+(`cancel` and `forceCancel` alike; closed at once when released). The 15 s timer that was to close such
+connections held each of them until it fired, so a cap that cancelled them closed nothing: it holds them weakly.
+
+WHAT A LINKED MAC MAY DO FROM ELSEWHERE IS ITS OWN GRANT, "Allow from Other Networks", off for links made
+before and at home: a stolen laptop could search and open the home Mac's files from anywhere until someone unlinked
+it. On for a link made from elsewhere, by whoever typed its code. `LinkNetwork.isHere` decides per connection: this Mac, or
+an address inside the network of one of its interfaces, never one through a tunnel (point-to-point: utun, ppp),
+and no when it cannot tell. The grants a Mac is told are the ones it can use from where it is, so an older Omni
+reads "not sharing"; `hereOnly` says why to a new one. A Mac that shares only at home and was reached over the
+VPN is dialled again at its nearby address once Bonjour sees it (`preferNearby`).
+What it cannot see: a router that hides where a connection came from (a Tailscale subnet router does, by
+default) makes it one from this network. Two subnets of one office are two networks.
+
+Run: tests for each, over this Mac's Wi-Fi addresses with the real rule; two renamed copies linked through
+their own windows, this build and 0.24.1 in all four pairings at home, and three from elsewhere, the switch on
+and off. Both ends were on one Mac: `-omni.link.elsewhere YES` stands for the other network (it can only
+withhold), since a Mac does not reach its own tunnel's address. Not run over a real VPN between two Macs.

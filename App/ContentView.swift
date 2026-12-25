@@ -797,6 +797,9 @@ private struct EmptyResults: View {
         } else if let scope = model.linkedScope, !model.link.isOnline(scope.peer) {
             CenteredStatus(symbol: CenteredStatus.moleSleep, title: "\(model.link.name(of: scope.peer)) is offline",
                            subtitle: "", showSpinner: false, action: ("Try Again", { model.link.retry(scope.peer) }))
+        } else if let scope = model.linkedScope, let p = model.link.peer(scope.peer), !p.theyAllowSearch {
+            CenteredStatus(symbol: CenteredStatus.moleSad, title: LinkedMacIcon.notSharing(model.link, p).title,
+                           subtitle: LinkedMacIcon.notSharing(model.link, p).detail, showSpinner: false)
         } else if let scope = model.linkedScope, let why = model.link.scopeFailure, !model.isResolving {
             CenteredStatus(symbol: CenteredStatus.moleSad, title: "Couldn\u{2019}t search \(model.link.name(of: scope.peer))",
                            subtitle: why, showSpinner: false)

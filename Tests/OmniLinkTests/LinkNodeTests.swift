@@ -27,11 +27,12 @@ final class Node: @unchecked Sendable {
     let service = TestService()
     let dir: URL
     let requests = Locked<[IncomingPairing]>([])
-    init(_ name: String, bonjour: Bool = true) throws {
+    init(_ name: String, bonjour: Bool = true, _ configure: (inout LinkNode.Config) -> Void = { _ in }) throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("link-\(name)-\(UUID().uuidString)")
         let id = try LinkIdentity.loadOrCreate(at: dir.appendingPathComponent("identity"))
-        node = LinkNode(identity: id, peers: LinkPeerStore(url: dir.appendingPathComponent("peers.json")),
-                        config: .init(name: name, model: "Mac15,14", version: "test", port: 0, bonjour: bonjour), service: service)
+        var config = LinkNode.Config(name: name, model: "Mac15,14", version: "test", port: 0, bonjour: bonjour)
+        configure(&config)
+        node = LinkNode(identity: id, peers: LinkPeerStore(url: dir.appendingPathComponent("peers.json")), config: config, service: service)
         let r = requests
         node.onPairingRequest = { req in r.set(r.get() + [req]) }
     }

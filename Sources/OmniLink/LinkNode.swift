@@ -40,8 +40,16 @@ public final class LinkNode: @unchecked Sendable {
     nonisolated(unsafe) static var pairingBeginTimeout: Double = 30
     /// A key this Mac does not know, not pairing, keeps its connection this long. Anyone on the LAN
     /// can make one, so they are also capped: the oldest gives way to a new one past `maxStrangers`.
-    nonisolated(unsafe) static var strangerTimeout: Double = 30
+    nonisolated(unsafe) static var strangerTimeout: Double = 10
     nonisolated(unsafe) static var maxStrangers = 16
+    /// Requests it is answered while the Link window is open (pairing takes two). With the window
+    /// closed it is one: what an Omni that was unlinked while away needs to hear.
+    static let strangerAnswers = 16
+    /// Connections part-way through their handshake, the oldest giving way.
+    nonisolated(unsafe) static var maxHandshakes = 32
+    /// Between one address of a linked Mac's and the next, all of them tried at once from there
+    /// (RFC 8305's delay): one that does not answer costs this, not its timeout.
+    static let addressStagger: Double = 0.25
     /// How often a row that says Unlinked asks again. Trust can come back with no pairing on this
     /// side (the other Mac's file restored), and that Mac may not be able to dial this one.
     nonisolated(unsafe) static var unlinkedRetry: Double = 300
@@ -69,6 +77,10 @@ public final class LinkNode: @unchecked Sendable {
         /// Advertise and browse with Bonjour. Off, a Mac is reached by address only (an isolated
         /// test instance on loopback, which local network privacy does not cover).
         public var bonjour: Bool
+        /// Whether an address is on this Mac's network, and what this Mac's own are (the tests, on one
+        /// Mac, say so instead).
+        public var isHere: @Sendable (NWEndpoint?) -> Bool = { LinkNetwork.isHere($0) }
+        var ownAddresses: @Sendable () -> [String] = { LinkNetwork.own() }
         public init(name: String, model: String, version: String, port: UInt16 = LinkNode.defaultPort, bonjour: Bool = true) {
             self.name = name; self.model = model; self.version = version; self.port = port; self.bonjour = bonjour
         }
@@ -100,6 +112,10 @@ public final class LinkNode: @unchecked Sendable {
     private var incoming: [ObjectIdentifier: LinkChannel] = [:]
     /// Connections from a key this Mac does not know, and since when.
     private var strangers: [ObjectIdentifier: Date] = [:]
+    /// Connections whose handshake is not done, oldest first.
+    private var handshakes: [NWConnection] = []
+    /// Tells when this Mac's networks change: a Mac on another network is not announced by Bonjour.
+    private var paths: NWPathMonitor?
     /// The channel holding the one pairing slot. Whose it is, not just that it is taken: a close used
     /// to free the slot whoever held it by then.
     private var pairingOwner: ObjectIdentifier?
@@ -111,7 +127,9 @@ public final class LinkNode: @unchecked Sendable {
     private final class PeerConn {
         var state: PeerState = .offline
         var channel: LinkChannel?
-        var attempt: NWConnection?
+        var attempt: Task<Void, Never>?
+        /// Its nearby address was tried by itself, for a Mac that shares only on its own network.
+        var triedNearby = false
         var backoff: Double = 2
         var retry: DispatchWorkItem?
         var ping: DispatchSourceTimer?
@@ -170,6 +188,8 @@ public final class LinkNode: @unchecked Sendable {
         queue.async { [self] in
             guard windowOpen != open else { return }
             windowOpen = open
+            // What came while the window was open and is not pairing has no more business here.
+            if !open { for id in strangers.keys where id != pairingOwner { incoming[id]?.close() } }
             reconcileLocked()
             advertise()
             notify()
@@ -252,11 +272,11 @@ public final class LinkNode: @unchecked Sendable {
         let result = try await ch.call("pair.reveal", .json(PairReveal(nonce: nonce)), timeout: IncomingPairing.lifetime + 10)
             .decode(PairResult.self)
         guard result.ok else { throw LinkError.refused(result.reason ?? "Wrong code.") }
-        var host: String?, port: UInt16?
-        if case .hostPort(let h, let p) = endpoint { host = "\(h)"; port = p.rawValue }
+        let typed = LinkAddress(endpoint)   // nil for a Mac picked from the list
+        // Linked from another network, that is where it is meant to work.
         let peer = LinkPeer(id: LinkIdentity.id(of: serverKey), publicKey: serverKey, name: begin.name,
-                            model: begin.model, host: host, port: port,
-                            allowSearch: alsoShare, allowFetch: alsoShare,
+                            model: begin.model, host: typed?.host, port: typed?.port, typed: typed,
+                            allowSearch: alsoShare, allowFetch: alsoShare, allowElsewhere: ch.here ? nil : alsoShare,
                             theyAllowSearch: true, theyAllowFetch: true)
         guard !queue.sync(execute: { retired }) else { throw LinkError.closed }
         try peers.put(peer)
@@ -307,16 +327,28 @@ public final class LinkNode: @unchecked Sendable {
         running = true
         startListener(port: config.port)
         if config.bonjour { startBrowser() }
+        let monitor = NWPathMonitor()
+        paths = monitor
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in   // on `queue`
+            guard let self, let monitor, self.paths === monitor, path.status == .satisfied else { return }
+            // Another network: no Bonjour says that a Mac can be reached from here, so ask, rather than
+            // at the end of a minute's backoff.
+            for (id, c) in self.conns where c.state == .offline { c.backoff = 2; self.dial(id) }
+        }
+        monitor.start(queue: queue)
     }
 
     private func stopLocked() {
         running = false
+        paths?.cancel(); paths = nil
         listener?.cancel(); listener = nil; listening = nil
         browser?.cancel(); browser = nil
         discovered = [:]
         for id in conns.keys { dropConn(id) }
         for ch in incoming.values { ch.close() }
         incoming = [:]
+        for c in handshakes { c.cancel() }
+        handshakes = []
         notify()
     }
 
@@ -381,6 +413,7 @@ public final class LinkNode: @unchecked Sendable {
             self.discovered = next
             // A linked Mac that just appeared is dialled now, not at the end of its backoff.
             for id in appeared where self.conns[id]?.state == .offline || self.conns[id]?.state == .unlinked { self.revive(id) }
+            for id in appeared { self.conns[id]?.triedNearby = false; self.preferNearby(id) }
             self.notify()
         }
         b.stateUpdateHandler = { [weak self] s in
@@ -414,36 +447,40 @@ public final class LinkNode: @unchecked Sendable {
 
     // MARK: - Outgoing: one connection per linked Mac
 
-    private func dial(_ id: String) {
+    /// `nearby`: only where Bonjour sees it, which is on this network.
+    private func dial(_ id: String, nearby: Bool = false) {
         guard running, let peer = peers.peer(id) else { return }
         let c = conns[id] ?? { let n = PeerConn(); conns[id] = n; return n }()
         guard c.state == .offline else { return }
         c.retry?.cancel(); c.retry = nil
-        let endpoint: NWEndpoint
-        if let d = discovered[id] {
-            endpoint = d.endpoint
-        } else if let h = peer.host, let p = peer.port, let port = NWEndpoint.Port(rawValue: p) {
-            endpoint = .hostPort(host: NWEndpoint.Host(h), port: port)
-        } else {
-            return   // nowhere to dial until Bonjour sees it
+        var endpoints: [NWEndpoint] = []
+        if let d = discovered[id] { endpoints.append(d.endpoint) }
+        if !nearby {
+            // This network's first: what that Mac allows can hang on where it is reached from.
+            let known = peer.addresses.compactMap(\.endpoint)
+            let isHere = config.isHere
+            endpoints += known.filter(isHere) + known.filter { !isHere($0) }
         }
+        guard !endpoints.isEmpty else { return }   // nowhere to dial until Bonjour sees it
         c.state = .connecting
         c.generation += 1
         let gen = c.generation
         notify()
         let key = peer.publicKey
-        let conn = NWConnection(to: endpoint, using: LinkTLS.parameters(identity: identity, queue: queue) { $0 == key })
-        c.attempt = conn
-        Task { [weak self] in
+        c.attempt = Task { [weak self, endpoints] in
             guard let self else { return }
             do {
-                let ch = try await self.connect(conn, timeout: Self.connectTimeout)
-                let hello = try await ch.call("hello", .json(self.queue.sync { self.helloLocked() }), timeout: 10).decode(HelloReply.self)
-                self.queue.async { self.connected(id, gen: gen, channel: ch, hello: hello, conn: conn) }
+                let ch = try await self.reach(endpoints, key: key)
+                do {
+                    let hello = try await ch.call("hello", .json(self.queue.sync { self.helloLocked() }), timeout: 10).decode(HelloReply.self)
+                    self.queue.async { self.connected(id, gen: gen, channel: ch, hello: hello) }
+                } catch {
+                    ch.close()
+                    throw error
+                }
             } catch {
                 self.queue.async {
-                    guard let c = self.conns[id], c.generation == gen else { conn.cancel(); return }
-                    conn.cancel()
+                    guard let c = self.conns[id], c.generation == gen else { return }
                     c.attempt = nil
                     if case LinkError.remote(let text) = error, text == Self.notLinked {
                         c.state = .unlinked
@@ -459,6 +496,47 @@ public final class LinkNode: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// The first of `endpoints` where a Mac with `key` answers. They start one after another,
+    /// `addressStagger` apart, and run together from there, so an address that is no longer that Mac's
+    /// (another network's, a VPN that is off) does not hold up the one that is.
+    private func reach(_ endpoints: [NWEndpoint], key: Data) async throws -> LinkChannel {
+        try await withThrowingTaskGroup(of: Result<LinkChannel, Error>.self) { group in
+            for (i, endpoint) in endpoints.enumerated() {
+                group.addTask {
+                    if i > 0 { try? await Task.sleep(for: .seconds(Double(i) * Self.addressStagger)) }
+                    if Task.isCancelled { return .failure(LinkError.cancelled) }
+                    let conn = NWConnection(to: endpoint, using: LinkTLS.parameters(identity: self.identity, queue: self.queue) { $0 == key })
+                    do { return .success(try await self.connect(conn, timeout: Self.connectTimeout)) } catch { return .failure(error) }
+                }
+            }
+            var won: LinkChannel?, why: Error?
+            for try await r in group {
+                switch r {
+                case .success(let ch):
+                    if won == nil { won = ch; group.cancelAll() } else { ch.close() }
+                case .failure(let e):
+                    if why == nil { why = e }
+                }
+            }
+            if let won { return won }
+            throw why ?? LinkError.closed
+        }
+    }
+
+    /// A Mac that shares only on its own network was reached another way (the VPN's address answered
+    /// first, or it came home with the VPN's connection still up), and Bonjour sees it here: reach it here.
+    private func preferNearby(_ id: String) {
+        guard let c = conns[id], c.state == .online, let ch = c.channel, !ch.here, !c.triedNearby,
+              discovered[id] != nil, peers.peer(id)?.theyAllowHereOnly == true else { return }
+        c.triedNearby = true
+        c.generation += 1       // its close is not the link's
+        c.ping?.cancel(); c.ping = nil
+        c.channel = nil
+        c.state = .offline
+        ch.close()
+        dial(id, nearby: true)
     }
 
     /// A new pairing replaces whatever the old link had come to. `.unlinked` outlived it, because a
@@ -487,7 +565,7 @@ public final class LinkNode: @unchecked Sendable {
         dial(id)
     }
 
-    private func connected(_ id: String, gen: Int, channel ch: LinkChannel, hello: HelloReply, conn: NWConnection) {
+    private func connected(_ id: String, gen: Int, channel ch: LinkChannel, hello: HelloReply) {
         guard let c = conns[id], c.generation == gen, running else { ch.close(); return }
         c.attempt = nil
         c.channel = ch
@@ -498,10 +576,9 @@ public final class LinkNode: @unchecked Sendable {
             p.model = hello.model
             p.theyAllowSearch = hello.allowSearch
             p.theyAllowFetch = hello.allowFetch
-            if case .hostPort(let h, let port)? = conn.currentPath?.remoteEndpoint {
-                p.host = "\(h)"   // with its interface scope, which a link-local address needs
-                p.port = port.rawValue
-            }
+            p.theyAllowHereOnly = hello.hereOnly
+            if let a = LinkAddress(ch.connection.currentPath?.remoteEndpoint) { p.host = a.host; p.port = a.port }
+            p.reported = LinkNetwork.accepted(hello.addresses) ?? p.reported
         }
         ch.setHandler(handler(forLinked: id, channel: ch))
         ch.onClose { [weak self] _ in
@@ -529,8 +606,9 @@ public final class LinkNode: @unchecked Sendable {
         }
         t.resume()
         c.ping = t
-        log("\(id): online")
+        log("\(id): online\(ch.here ? "" : ", from another network")")
         notify()
+        preferNearby(id)
     }
 
     /// A ping's reply is also what that Mac grants now and its service generation, so a grants push
@@ -541,7 +619,10 @@ public final class LinkNode: @unchecked Sendable {
         queue.async { [self] in
             guard let c = conns[id], c.generation == gen else { return }
             let before = peers.peer(id)
-            let after = peers.update(id) { p in p.theyAllowSearch = r.allowSearch; p.theyAllowFetch = r.allowFetch }
+            let after = peers.update(id) { p in
+                p.theyAllowSearch = r.allowSearch; p.theyAllowFetch = r.allowFetch; p.theyAllowHereOnly = r.hereOnly
+                p.reported = LinkNetwork.accepted(r.addresses) ?? p.reported
+            }
             let moved = c.serviceGeneration != r.generation
             c.serviceGeneration = r.generation
             if moved || before != after { notify() }
@@ -573,7 +654,20 @@ public final class LinkNode: @unchecked Sendable {
     }
 
     private func helloLocked() -> Hello {
-        Hello(name: config.name, model: config.model, version: config.version, proto: 1, port: listening)
+        Hello(name: config.name, model: config.model, version: config.version, proto: 1, port: listening, addresses: addressesLocked())
+    }
+
+    /// This Mac's addresses, as a linked Mac is told them.
+    private func addressesLocked() -> [LinkAddress] {
+        guard let port = listening else { return [] }
+        return config.ownAddresses().map { LinkAddress(host: $0, port: port) }
+    }
+
+    /// What `peer` may do on this connection, as it is told: a grant it cannot use from there is none,
+    /// which an Omni from before `hereOnly` shows as not sharing.
+    private func grants(_ peer: LinkPeer, _ ch: LinkChannel) -> Grants {
+        Grants(allowSearch: peer.maySearch(here: ch.here), allowFetch: peer.mayFetch(here: ch.here),
+               hereOnly: peer.allowSearch && !peer.maySearch(here: ch.here) ? true : nil)
     }
 
     /// Bring `conn` to ready and wrap it, or throw. TLS 1.3 lets the client report ready before
@@ -581,10 +675,11 @@ public final class LinkNode: @unchecked Sendable {
     func connect(_ conn: NWConnection, timeout: Double) async throws -> LinkChannel {
         let q = queue
         if Task.isCancelled { throw LinkError.cancelled }
+        let isHere = q.sync { config.isHere }
         let ch: LinkChannel
         do {
             ch = try await withTaskCancellationHandler {
-                try await bringUp(conn, timeout: timeout, q)
+                try await bringUp(conn, timeout: timeout, q, isHere)
             } onCancel: {
                 conn.cancel()
             }
@@ -595,7 +690,8 @@ public final class LinkNode: @unchecked Sendable {
         return ch
     }
 
-    private func bringUp(_ conn: NWConnection, timeout: Double, _ q: DispatchQueue) async throws -> LinkChannel {
+    private func bringUp(_ conn: NWConnection, timeout: Double, _ q: DispatchQueue,
+                         _ isHere: @escaping @Sendable (NWEndpoint?) -> Bool) async throws -> LinkChannel {
         try await withCheckedThrowingContinuation { cont in
             let done = Locked(false)
             @Sendable func finish(_ r: Result<LinkChannel, Error>) {
@@ -607,7 +703,8 @@ public final class LinkNode: @unchecked Sendable {
                 switch state {
                 case .ready:
                     guard let key = LinkTLS.peerKey(conn) else { finish(.failure(LinkError.protocolViolation("no peer key"))); return }
-                    finish(.success(LinkChannel(connection: conn, peerKey: key, queue: q) { _, _ in
+                    finish(.success(LinkChannel(connection: conn, peerKey: key, queue: q,
+                                                here: isHere(conn.currentPath?.remoteEndpoint)) { _, _ in
                         throw LinkError.refused("not serving on this connection")
                     }))
                 case .failed(let e): finish(.failure(e))
@@ -618,9 +715,9 @@ public final class LinkNode: @unchecked Sendable {
             }
             // Only a connection that has NOT come up is cut: this used to cancel unconditionally, so
             // every link died `timeout` seconds after it connected.
-            q.asyncAfter(deadline: .now() + timeout) {
+            q.asyncAfter(deadline: .now() + timeout) { [weak conn] in
                 guard !done.get() else { return }
-                conn.cancel()
+                conn?.cancel()
                 finish(.failure(LinkError.timeout))
             }
             conn.start(queue: q)
@@ -635,11 +732,16 @@ public final class LinkNode: @unchecked Sendable {
             guard let self else { return }
             switch state {
             case .ready:
+                self.handshakes.removeAll { $0 === conn }
                 guard let key = LinkTLS.peerKey(conn) else { conn.cancel(); return }
-                let ch = LinkChannel(connection: conn, peerKey: key, queue: self.queue) { _, _ in throw LinkError.closed }
+                let known = self.peers.peer(key: key)
+                let answers = self.windowOpen ? Self.strangerAnswers : 1
+                let ch = LinkChannel(connection: conn, peerKey: key, queue: self.queue,
+                                     here: self.config.isHere(conn.currentPath?.remoteEndpoint ?? conn.endpoint),
+                                     allowance: known == nil ? .init(answers: answers) : nil) { _, _ in throw LinkError.closed }
                 let oid = ObjectIdentifier(ch)
                 self.incoming[oid] = ch
-                if let peer = self.peers.peer(key: key) {
+                if let peer = known {
                     // A Mac this one still trusts can pair again: it may have unlinked this one
                     // while this one was away, and a new code replaces the old link.
                     let linked = self.handler(forLinked: peer.id, channel: ch), pairing = self.pairingHandler(ch)
@@ -658,15 +760,19 @@ public final class LinkNode: @unchecked Sendable {
                 }
                 ch.start()
             case .failed, .cancelled:
-                break
+                self.handshakes.removeAll { $0 === conn }
             case .waiting:
                 conn.cancel()
             default: break
             }
         }
-        // A client that connects and never finishes its handshake does not hold the socket.
-        queue.asyncAfter(deadline: .now() + 15) {
-            if conn.state != .ready { conn.cancel() }
+        // A client that connects and never finishes its handshake does not hold the socket, and many of
+        // them do not hold many.
+        if handshakes.count >= Self.maxHandshakes { handshakes.removeFirst().cancel() }
+        handshakes.append(conn)
+        // Weakly: a cancelled connection still in its handshake keeps its socket until it is let go of.
+        queue.asyncAfter(deadline: .now() + 15) { [weak conn] in
+            if let conn, conn.state != .ready { conn.cancel() }
         }
         conn.start(queue: queue)
     }
@@ -694,33 +800,41 @@ public final class LinkNode: @unchecked Sendable {
     }
 
     static let notLinked = "not linked"
+    static let windowClosed = "Open Link a Mac on that Mac first."
 
     private func handler(forLinked id: String, channel ch: LinkChannel) -> LinkChannel.Handler {
         { [weak self, weak ch] method, msg in
-            guard let self else { throw LinkError.closed }
-            guard let peer = self.peers.peer(id), peer.publicKey == ch?.peerKey else { throw LinkError.remote(Self.notLinked) }
+            guard let self, let ch else { throw LinkError.closed }
+            guard let peer = self.peers.peer(id), peer.publicKey == ch.peerKey else { throw LinkError.remote(Self.notLinked) }
             switch method {
             case "hello":
                 let h = try msg.decode(Hello.self)
-                let remote = ch?.connection.currentPath?.remoteEndpoint
+                let remote = LinkAddress(ch.connection.currentPath?.remoteEndpoint)
                 self.peers.update(id) { p in
                     p.name = h.name; p.model = h.model
-                    if let port = h.port, case .hostPort(let host, _)? = remote { p.host = "\(host)"; p.port = port }
+                    if let port = h.port, let remote { p.host = remote.host; p.port = port }
+                    p.reported = LinkNetwork.accepted(h.addresses) ?? p.reported
                 }
                 // A Mac that paired by coming to this one is only now reachable from here: dial it back.
                 // Also from Unlinked: a Mac that says hello trusts this one (its file came back).
                 self.queue.async { self.revive(id) }
                 self.queue.async { self.notify() }
-                let c = self.queue.sync { self.config }
+                let (c, addresses) = self.queue.sync { (self.config, self.addressesLocked()) }
+                let g = self.grants(peer, ch)
                 return try .json(HelloReply(name: c.name, model: c.model, version: c.version, proto: 1,
-                                            allowSearch: peer.allowSearch, allowFetch: peer.allowFetch))
+                                            allowSearch: g.allowSearch, allowFetch: g.allowFetch, hereOnly: g.hereOnly,
+                                            addresses: addresses))
             case "ping":
-                return try .json(PingReply(allowSearch: peer.allowSearch, allowFetch: peer.allowFetch,
-                                           generation: self.service.serviceGeneration))
+                let g = self.grants(peer, ch)
+                return try .json(PingReply(allowSearch: g.allowSearch, allowFetch: g.allowFetch, hereOnly: g.hereOnly,
+                                           generation: self.service.serviceGeneration,
+                                           addresses: self.queue.sync { self.addressesLocked() }))
             case "grants":
                 // The other Mac changed what it lets this one do.
                 let g = try msg.decode(Grants.self)
-                self.peers.update(id) { p in p.theyAllowSearch = g.allowSearch; p.theyAllowFetch = g.allowFetch }
+                self.peers.update(id) { p in
+                    p.theyAllowSearch = g.allowSearch; p.theyAllowFetch = g.allowFetch; p.theyAllowHereOnly = g.hereOnly
+                }
                 self.queue.async { self.notify() }
                 return LinkMessage()
             case "unlink":
@@ -735,7 +849,8 @@ public final class LinkNode: @unchecked Sendable {
                 return LinkMessage()
             default:
                 guard peer.allowSearch else { throw LinkError.refused("Not sharing with \(peer.name).") }
-                if Self.fetchMethods.contains(method), !peer.allowFetch {
+                guard peer.maySearch(here: ch.here) else { throw LinkError.refused("Not sharing with \(peer.name) from another network.") }
+                if Self.fetchMethods.contains(method), !peer.mayFetch(here: ch.here) {
                     throw LinkError.refused("Opening files is off.")
                 }
                 return try await self.service.serve(method, msg, peer: peer)
@@ -750,7 +865,8 @@ public final class LinkNode: @unchecked Sendable {
             incoming.values.first { $0.peerKey == p.publicKey && !$0.isClosedOnQueue } ?? conns[id]?.channel
         }
         guard let ch else { return }
-        Task { _ = try? await ch.call("grants", .json(Grants(allowSearch: p.allowSearch, allowFetch: p.allowFetch)), timeout: 5) }
+        let g = grants(p, ch)
+        Task { _ = try? await ch.call("grants", .json(g), timeout: 5) }
     }
 
     // MARK: - Pairing, server side
@@ -785,7 +901,8 @@ public final class LinkNode: @unchecked Sendable {
                 let b = try msg.decode(PairBegin.self)
                 let nonce = LinkPairing.nonce()
                 let c: Config = try self.queue.sync {
-                    if !self.windowOpen { throw LinkError.refused("Open Link a Mac on \(self.config.name) first.") }
+                    // Without this Mac's name: anyone who can connect is told this.
+                    if !self.windowOpen { throw LinkError.refused(Self.windowClosed) }
                     if self.pairingOwner != nil || self.outgoingPairings > 0 {
                         throw LinkError.refused("\(self.config.name) is busy linking another Mac.")
                     }
@@ -820,7 +937,7 @@ public final class LinkNode: @unchecked Sendable {
                 // The window again: nobody pops a sheet on a Mac that is not pairing, and a client
                 // that began while it was open could otherwise do so at any later time.
                 let (open, myName) = self.queue.sync { (self.windowOpen, self.config.name) }
-                guard open else { throw refuse(.refused("Open Link a Mac on \(myName) first.")) }
+                guard open else { throw refuse(.refused(Self.windowClosed)) }
                 guard let exporter = LinkTLS.exporter(ch.connection) else { throw refuse(.protocolViolation("no exporter")) }
                 let code = LinkPairing.code(exporter: exporter, clientKey: ch.peerKey, serverKey: self.identity.publicKey,
                                             clientNonce: r.nonce, serverNonce: nonce)
@@ -832,7 +949,7 @@ public final class LinkNode: @unchecked Sendable {
                 switch outcome {
                 case .linked:
                     let peer = LinkPeer(id: LinkIdentity.id(of: ch.peerKey), publicKey: ch.peerKey, name: b.name, model: b.model,
-                                        allowSearch: true, allowFetch: true,
+                                        allowSearch: true, allowFetch: true, allowElsewhere: ch.here ? nil : true,   // as in `pair`
                                         theyAllowSearch: b.share, theyAllowFetch: b.share)
                     guard !self.queue.sync(execute: { self.retired }) else { return try .json(PairResult(ok: false, reason: "Pairing failed.")) }
                     do {
@@ -950,13 +1067,24 @@ struct Hello: Codable {
     var name: String; var model: String; var version: String; var proto: Int
     /// The port this Mac listens on, so the other one can dial back without Bonjour (a VPN).
     var port: UInt16?
+    /// Where else this Mac can be dialled. Optional, as every field since 0.24.1 is: an older Omni sends
+    /// none and reads past it.
+    var addresses: [LinkAddress]?
 }
 struct HelloReply: Codable {
     var name: String; var model: String; var version: String; var proto: Int
     var allowSearch: Bool; var allowFetch: Bool
+    var hereOnly: Bool?
+    var addresses: [LinkAddress]?
 }
-struct Grants: Codable { var allowSearch: Bool; var allowFetch: Bool }
-struct PingReply: Codable { var allowSearch: Bool; var allowFetch: Bool; var generation: Int }
+/// What the asking Mac may do from where it is. `hereOnly`: nothing, and it could on this Mac's network.
+struct Grants: Codable { var allowSearch: Bool; var allowFetch: Bool; var hereOnly: Bool? }
+struct PingReply: Codable {
+    var allowSearch: Bool; var allowFetch: Bool
+    var hereOnly: Bool?
+    var generation: Int
+    var addresses: [LinkAddress]?
+}
 
 final class Locked<T>: @unchecked Sendable {
     private var v: T

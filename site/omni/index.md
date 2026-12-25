@@ -173,9 +173,11 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **How do I link a Mac?** Choose File > Link a Mac... on both Macs. On one, pick the other Mac from the list and click Link; it shows a six-digit code, which you type on the other. A Mac on another network can be linked by its name or address, for example over Tailscale or another VPN you already use.
 
+**Do linked Macs work on different networks?** Yes, when a VPN such as Tailscale joins them. Omni keeps every address of a linked Mac, so two Macs linked at home find each other over the VPN too. What a Mac shares from another network is off until you allow it: right-click the other Mac in the sidebar and choose Allow from Other Networks. It is on from the start for Macs you link over the VPN.
+
 **Is the link private?** No server is involved. Macs find each other on the local network with Bonjour, or by address, and talk directly over TLS 1.3 with each other's keys pinned at pairing. The code proves nobody sat in the middle while you linked, and a Mac accepts a link only while its own Link a Mac window is open.
 
-**What can a linked Mac reach?** Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac and Allow Opening Files. Either way it reaches only files in this Mac's index, never the clipboard history or any other path. Files opened from a linked Mac arrive as read-only copies.
+**What can a linked Mac reach?** Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac, Allow Opening Files and Allow from Other Networks. Either way it reaches only files in this Mac's index, never the clipboard history or any other path. Files opened from a linked Mac arrive as read-only copies.
 
 **Do both Macs need the same model?** No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture works too: each Mac reads it with its own model.
 

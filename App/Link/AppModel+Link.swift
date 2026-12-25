@@ -272,11 +272,12 @@ extension LinkServed {
         await withTaskGroup(of: LinkedSearchAnswer.self) { group in
             for p in peers {
                 let online = isOnline(p.id), shared = p.theyAllowSearch
+                let closed = p.theyAllowHereOnly == true ? "shares its files only on the same network" : "does not share its files with this Mac"
                 let req = LinkWire.SearchRequest(query: q.isEmpty ? nil : q, vector: nil, filter: LinkWire.Filter(filter, folders: nil),
                                                  topK: topK, exclude: nil)
                 group.addTask {
                     guard online else { return LinkedSearchAnswer(mac: p.name, hits: [], note: "offline") }
-                    guard shared else { return LinkedSearchAnswer(mac: p.name, hits: [], note: "does not share its files with this Mac") }
+                    guard shared else { return LinkedSearchAnswer(mac: p.name, hits: [], note: closed) }
                     do {
                         let reply = try await self.search(req, peer: p.id, timeout: Self.servedRemoteTimeout)
                         // An Omni from before listings answers one with nothing, which is not "no file".

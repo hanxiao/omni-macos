@@ -252,9 +252,9 @@ struct RemoteBrowser: View {
             } else if !link.isOnline(scope.peer) {
                 CenteredStatus(symbol: CenteredStatus.moleSleep, title: "\(macName) is offline", subtitle: "",
                                showSpinner: false, action: ("Try Again", { link.retry(scope.peer) }))
-            } else if link.peer(scope.peer)?.theyAllowSearch == false {
-                CenteredStatus(symbol: CenteredStatus.moleSad, title: "\(macName) isn\u{2019}t sharing with this Mac",
-                               subtitle: "", showSpinner: false)
+            } else if let p = link.peer(scope.peer), !p.theyAllowSearch {
+                CenteredStatus(symbol: CenteredStatus.moleSad, title: LinkedMacIcon.notSharing(link, p).title,
+                               subtitle: LinkedMacIcon.notSharing(link, p).detail, showSpinner: false)
             } else if let failure {
                 CenteredStatus(symbol: CenteredStatus.moleSad, title: failure, subtitle: "", showSpinner: false)
             } else if loading && children.isEmpty {
@@ -482,9 +482,18 @@ enum LinkedMacIcon {
         model.contains("Book") ? "laptopcomputer" : "desktopcomputer"
     }
 
+    /// Why a connected Mac shows nothing, and what turns it on there.
+    @MainActor static func notSharing(_ link: LinkController, _ p: LinkPeer) -> (title: String, detail: String) {
+        guard p.theyAllowHereOnly == true else { return ("\(p.name) isn\u{2019}t sharing with this Mac", "") }
+        return ("\(p.name) shares only on the same network",
+                "On \(p.name), right-click \(link.name) and choose Allow from Other Networks.")
+    }
+
     @MainActor static func status(_ link: LinkController, _ p: LinkPeer) -> String {
         switch link.state(p.id) {
-        case .online: return p.theyAllowSearch ? "Connected" : "Not sharing with this Mac"
+        case .online:
+            guard !p.theyAllowSearch else { return "Connected" }
+            return p.theyAllowHereOnly == true ? "Shares only on the same network" : "Not sharing with this Mac"
         case .connecting: return "Connecting\u{2026}"
         case .offline: return "Offline"
         case .unlinked: return "Unlinked on \(p.name)"
