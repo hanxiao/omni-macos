@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "omni": {
+      "command": "/Applications/Omni.app/Contents/Helpers/omni",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

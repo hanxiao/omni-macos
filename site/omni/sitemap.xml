@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://hanxiao.io/omni/</loc></url>
-  <url><loc>https://hanxiao.io/omni/help/</loc></url>
-  <url><loc>https://hanxiao.io/omni/benchmarks/</loc></url>
+  <url><loc>https://hanxiao.io/omni/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/benchmarks/</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/find-photos-by-description-mac/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/search-files-on-another-mac/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/search-inside-videos-mac/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/search-scanned-pdfs-mac/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/search-screenshots-mac/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/guides/spotlight-cannot-find-file/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/help/</loc><lastmod>2026-12-26</lastmod></url>
 </urlset>

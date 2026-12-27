@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Find an old screenshot on a Mac by what was on it</title>
+  <meta name="description" content="A desktop full of files called Screenshot 2026-11-03 at 14.02.11. How to find one by the words or the picture on it, and how to go back to what was on your screen last week." />
+  <link rel="canonical" href="https://hanxiao.io/omni/guides/search-screenshots-mac/" />
+  <link rel="alternate" type="text/markdown" href="https://hanxiao.io/omni/guides/search-screenshots-mac.md" title="This page as Markdown" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Omni" />
+  <meta property="og:title" content="Find an old screenshot on a Mac by what was on it" />
+  <meta property="og:description" content="A desktop full of files called Screenshot 2026-11-03 at 14.02.11. How to find one by the words or the picture on it, and how to go back to what was on your screen last week." />
+  <meta property="og:url" content="https://hanxiao.io/omni/guides/search-screenshots-mac/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../../assets/site.css?v=c65a70ed" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Omni", "item": "https://hanxiao.io/omni/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://hanxiao.io/omni/guides/"}, {"@type": "ListItem", "position": 3, "name": "Find an old screenshot", "item": "https://hanxiao.io/omni/guides/search-screenshots-mac/"}]}, {"@type": "TechArticle", "headline": "Find an old screenshot", "description": "A desktop full of files called Screenshot 2026-11-03 at 14.02.11. How to find one by the words or the picture on it, and how to go back to what was on your screen last week.", "url": "https://hanxiao.io/omni/guides/search-screenshots-mac/", "mainEntityOfPage": "https://hanxiao.io/omni/guides/search-screenshots-mac/", "datePublished": "2026-12-26", "dateModified": "2026-12-26", "inLanguage": "en", "image": "https://hanxiao.io/omni/assets/clips/timeline-light.webp", "author": {"@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/"}, "about": {"@type": "SoftwareApplication", "@id": "https://hanxiao.io/omni/#app", "name": "Omni", "operatingSystem": "macOS 14 or later", "applicationCategory": "UtilitiesApplication", "url": "https://hanxiao.io/omni/"}}, {"@type": "HowTo", "name": "Find an old screenshot", "description": "A desktop full of files called Screenshot 2026-11-03 at 14.02.11. How to find one by the words or the picture on it, and how to go back to what was on your screen last week.", "tool": {"@type": "HowToTool", "name": "Omni"}, "step": [{"@type": "HowToStep", "position": 1, "text": "Install it with brew install omni and add the folder your screenshots land in, usually Desktop."}, {"@type": "HowToStep", "position": 2, "text": "Search for the words or for the picture: “certificate expired error”, “bar chart with one red bar”. Omni reads the text on every screenshot and also looks at it as a picture."}, {"@type": "HowToStep", "position": 3, "text": "Add after:2w or in:Desktop if there are too many."}, {"@type": "HowToStep", "position": 4, "text": "To take the text out, right-click and choose Transcribe."}]}]}</script>
+</head>
+<body>
+  <header class="bar" id="bar"><div class="wrap">
+    <a class="brand" href="../../"><img src="../../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+    <nav aria-label="Pages"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <a class="btn go small" href="../../#download">Download</a>
+  </div></header>
+  <main class="wrap doc guide">
+<p class="crumbs"><a href="../../">Omni</a> <span aria-hidden="true">/</span> <a href="../">Guides</a></p>
+<h1>Find an old screenshot</h1>
+<p class="intro">Every screenshot is called after the second it was taken. What you remember is what was on it: an error message, a chart, somebody’s address.</p>
+<div class="cols"><ul class="toc"><li><a href="#what-macos-does">What macOS does</a></li><li><a href="#search-the-ones-you-have-with-omni">Search the ones you have, with Omni</a></li><li><a href="#go-back-to-a-screen-you-never-saved">Go back to a screen you never saved</a></li><li><a href="#how-much-room-it-takes">How much room it takes</a></li><li><a href="#what-it-gets-wrong">What it gets wrong</a></li></ul><div class="text">
+<h2 id="what-macos-does">What macOS does</h2>
+<p>Spotlight and Photos can <a href="https://www.apple.com/newsroom/2022/10/macos-ventura-is-now-available/">search by the text inside images</a>, so a screenshot with a rare word on it often turns up when you type that word. Photos also lists the screenshots of your library by media type.</p>
+<p>It needs the exact word. A screenshot of a chart, a map or a design has few.</p>
+<h2 id="search-the-ones-you-have-with-omni">Search the ones you have, with Omni</h2>
+<ol><li>Install it with <code>brew install omni</code> and add the folder your screenshots land in, usually Desktop.</li><li>Search for the words or for the picture: “certificate expired error”, “bar chart with one red bar”. Omni reads the text on every screenshot and also looks at it as a picture.</li><li>Add <code>after:2w</code> or <code>in:Desktop</code> if there are too many.</li><li>To take the text out, right-click and choose Transcribe.</li></ol>
+<h2 id="go-back-to-a-screen-you-never-saved">Go back to a screen you never saved</h2>
+<p>Omni can also keep a record of your screen. It is off until you turn it on: click Screenshots in the sidebar.</p>
+<figure><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/clips/timeline-dark.webp?v=53acbbc2"><img src="../../assets/clips/timeline-light.webp?v=3abc5484" width="2240" height="1400" loading="eager" style="--at:48%" alt="One day on the timeline. The dots are the stretches the Mac was in use, and the playhead stands on 10:17."></picture><figcaption>One day on the timeline. The dots are the stretches the Mac was in use, and the playhead stands on 10:17.</figcaption></figure>
+<p>It takes a picture every five seconds while you type, click or scroll, and stores nothing when the screen has not changed. You can scrub through the day, or search it like any other picture. Drag over a part of a shot to search by that part, copy it or transcribe it.</p>
+<p>It all stays on the Mac and is kept for 30 days, unless you choose 7, 90 or forever. Leave apps out under Settings &gt; Files &gt; Screenshots; a password manager is the first to add. Nothing is recorded while the screen is locked.</p>
+<h2 id="how-much-room-it-takes">How much room it takes</h2>
+<p>Shots are stored as video, so one where little changed is a few kilobytes. It depends on the display far more than on the hours: with a 4K display in daily use a month settles at several gigabytes. The same settings page shows the space in use.</p>
+<h2 id="what-it-gets-wrong">What it gets wrong</h2>
+<ul><li>Small text is read well enough to find the shot, but letters can be dropped. Read the picture, not the excerpt.</li><li>If you type only a code, such as an order number, the files that contain it come first. In a sentence it is searched by meaning.</li></ul>
+<p class="fine">Last changed December 26, 2026. Something wrong here? <a href="https://github.com/hanxiao/omni-macos/issues">Tell us</a>.</p>
+<nav class="others" aria-label="Other guides"><h2>Other guides</h2><ul><li><a href="../spotlight-cannot-find-file/">When Spotlight can’t find a file</a> How to repair Spotlight, and what to use when you forgot the words.</li><li><a href="../find-photos-by-description-mac/">Find a photo by describing it</a> Pictures in any folder, or in your Photos library, by what they show.</li><li><a href="../search-inside-videos-mac/">Find a moment in a video</a> Scenes in videos and things said in recordings, at their time.</li><li><a href="../search-scanned-pdfs-mac/">Search scanned PDFs</a> Find a page in a folder of scans, and turn it into text.</li><li><a href="../search-mac-files-from-claude-codex-cursor/">Let your agent search your files</a> One local search for Claude, Codex, Cursor and scripts.</li><li><a href="../search-files-on-another-mac/">Search your other Mac</a> One search over this Mac and the ones you link with it.</li></ul></nav>
+</div></div>
+  </main>
+  <footer class="wrap foot"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="../../llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
+  <script src="../../assets/site.js?v=33964468" defer></script>
+</body>
+</html>

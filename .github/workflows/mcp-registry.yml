@@ -1,0 +1,75 @@
+name: MCP Registry
+
+# Publishes the latest release's .mcpb to the official MCP Registry (registry.modelcontextprotocol.io) as
+# io.github.hanxiao/omni. The registry holds the entry, the release holds the file; clients check the file against the
+# hash. GitHub vouches for who is asking (OIDC), so there is no token to keep.
+# By hand for the first time: gh workflow run mcp-registry.yml -f publish=true. With `publish` off it only checks.
+# release.yml calls it after each release once the repository variable MCP_REGISTRY is `on`.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish (off: check the entry and stop)'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.44
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # The version and the hash of the file that is really there, not the ones in the checkout: the release commits its
+      # version after this has started, and the hash is only known once the package is built.
+      - name: Fill in the entry from the release
+        run: |
+          set -euo pipefail
+          VERSION=$(gh release view --json tagName --jq .tagName); VERSION=${VERSION#v}
+          gh release download "v$VERSION" --pattern "omni-mcp-$VERSION.mcpb" --dir /tmp
+          python3 - "$VERSION" "$(sha256sum "/tmp/omni-mcp-$VERSION.mcpb" | cut -d' ' -f1)" <<'PY'
+          import json, sys
+          version, sha = sys.argv[1:]
+          entry = json.load(open("server.json"))
+          entry["version"] = version
+          (package,) = entry["packages"]
+          package.update(version=version, fileSha256=sha,
+                         identifier=f"https://github.com/hanxiao/omni-macos/releases/download/v{version}/omni-mcp-{version}.mcpb")
+          json.dump(entry, open("server.json", "w"), indent=2, ensure_ascii=False)
+          print(json.dumps(entry, indent=2, ensure_ascii=False))
+          PY
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --remote-name-all "$base/$archive" "$base/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
+          tar xzf "$archive" mcp-publisher
+
+      - name: Check the entry
+        run: ./mcp-publisher validate
+
+      - name: Publish
+        if: inputs.publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

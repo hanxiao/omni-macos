@@ -18,4 +18,17 @@ sed -i '' -E -e "s#Omni-[0-9.]+\.dmg#Omni-$V.dmg#g" -e "s#v[0-9]+\.[0-9]+\.[0-9]
 for want in "class=\"dl-ver\">v$V<" "href=\"Omni-$V.dmg\"" "class=\"dl-md5\">$MD5<" "\"softwareVersion\": \"$V\""; do
   grep -qF "$want" "$DIR/index.html" || { echo "stamp.sh: the page has no place for $want" >&2; exit 1; }
 done
+# In the site's own repository, the index agents find skills by (/.well-known/agent-skills, Cloudflare's discovery draft
+# 0.2). It names the skill's hash, so it can only be written where the skill is published.
+if [ -e "$DIR/../.nojekyll" ] && [ -e "$DIR/SKILL.md" ]; then
+  mkdir -p "$DIR/../.well-known/agent-skills"
+  python3 - "$DIR/SKILL.md" "$DIR/../.well-known/agent-skills/index.json" <<'PY'
+import hashlib, json, re, sys
+text = open(sys.argv[1], "rb").read()
+says = lambda k: re.search(rf"^{k}: (.*)$", text.decode(), flags=re.M)[1]
+json.dump({"$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json", "skills": [{
+    "name": says("name"), "type": "skill-md", "description": says("description"), "url": "https://hanxiao.io/omni/SKILL.md",
+    "digest": "sha256:" + hashlib.sha256(text).hexdigest()}]}, open(sys.argv[2], "w"), indent=2, ensure_ascii=False)
+PY
+fi
 echo "stamped v$V (md5 $MD5, $DAY)"

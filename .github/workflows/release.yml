@@ -46,6 +46,7 @@ jobs:
           fi
           sed -i '' -E "s/(MARKETING_VERSION: *)\"[^\"]+\"/\1\"${NEW}\"/" project.yml
           echo "bumped $CUR -> $NEW"
+          ./Scripts/agent-files.sh --version "$NEW"   # the plugin and the registry entry carry the app's version
           echo "version=$NEW" >> "$GITHUB_OUTPUT"
           echo "tag=v$NEW" >> "$GITHUB_OUTPUT"
 
@@ -126,7 +127,7 @@ jobs:
         run: |
           git config user.name "Han Xiao"
           git config user.email "han.xiao@jina.ai"
-          git add project.yml
+          git add project.yml server.json plugins/omni/plugin.json plugins/omni/.claude-plugin/plugin.json
           # Tolerate an unchanged version, so the workflow is RETRYABLE. A run that fails after
           # this step - publishing is a network call to the GitHub API, and a transient TLS
           # failure took one down - leaves the bump already committed on main. Re-running the same
@@ -162,7 +163,7 @@ jobs:
             echo ""
             echo "## Requirements"
             echo "- Apple Silicon Mac (M1 or later), macOS 14+."
-            echo "- First launch downloads the on-device search model (~1.9 GB), then runs offline."
+            echo "- First launch downloads the on-device search model (~0.4 GB), then runs offline."
           } > /tmp/release-notes.md
           gh release create "${{ steps.ver.outputs.tag }}" \
             "dist/Omni-${{ steps.ver.outputs.version }}.dmg" \
@@ -208,7 +209,7 @@ jobs:
             "$VERSION" "$VERSION" "$MD5" > /tmp/site/omni/latest.json
           # The version, every download address, the MD5 and the date, on the page and in its Markdown.
           Tools/site/stamp.sh /tmp/site/omni "$VERSION" "$MD5"
-          ( cd /tmp/site && git add -A omni && (git diff --cached --quiet || (git commit -m "omni: ${VER} (md5 ${MD5})" && git push)) )
+          ( cd /tmp/site && git add -A omni .well-known/agent-skills && (git diff --cached --quiet || (git commit -m "omni: ${VER} (md5 ${MD5})" && git push)) )
           echo "updated hanxiao.io/omni to ${VER}, dmg Omni-${VERSION}.dmg md5 ${MD5}"
 
       - name: Purge Cloudflare cache for /omni
@@ -250,7 +251,7 @@ jobs:
           # asset carries its content hash (Tools/site/build.py) and needs no purge.
           curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE_ID}/purge_cache" \
             -H "Authorization: Bearer ${CF_API_TOKEN}" -H "Content-Type: application/json" \
-            --data "{\"files\":[\"https://hanxiao.io/omni/\",\"https://hanxiao.io/omni/index.html\",\"https://hanxiao.io/omni/${DMG_NAME}\",\"https://hanxiao.io/omni/latest.json\",\"https://hanxiao.io/omni/faq.json\",\"https://hanxiao.io/omni/llms.txt\",\"https://hanxiao.io/omni/index.md\",\"https://hanxiao.io/omni/help/\",\"https://hanxiao.io/omni/benchmarks/\",\"https://hanxiao.io/omni/assets/icon.png\"]}" \
+            --data "{\"files\":[\"https://hanxiao.io/omni/\",\"https://hanxiao.io/omni/index.html\",\"https://hanxiao.io/omni/${DMG_NAME}\",\"https://hanxiao.io/omni/latest.json\",\"https://hanxiao.io/omni/faq.json\",\"https://hanxiao.io/omni/llms.txt\",\"https://hanxiao.io/omni/index.md\",\"https://hanxiao.io/omni/SKILL.md\",\"https://hanxiao.io/.well-known/agent-skills/index.json\",\"https://hanxiao.io/omni/sitemap.xml\",\"https://hanxiao.io/omni/guides/\",\"https://hanxiao.io/omni/help/\",\"https://hanxiao.io/omni/benchmarks/\",\"https://hanxiao.io/omni/assets/icon.png\"]}" \
             && echo "purged Cloudflare cache for /omni" || echo "Cloudflare purge failed (non-fatal)"
 
       # Self-hosted hygiene: the cert import adds a temp build.keychain to the user search list -
@@ -260,3 +261,12 @@ jobs:
         run: |
           security list-keychains -d user -s login.keychain-db || true
           security delete-keychain build.keychain 2>/dev/null || true
+
+  # The MCP Registry's entry for this release. Off until the repository variable MCP_REGISTRY is `on`.
+  registry:
+    needs: release
+    if: vars.MCP_REGISTRY == 'on'
+    permissions:
+      id-token: write
+      contents: read
+    uses: ./.github/workflows/mcp-registry.yml

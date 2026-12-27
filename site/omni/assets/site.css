@@ -226,10 +226,29 @@ kbd { padding: 1px 6px; border-radius: 6px; background: var(--bg-2); box-shadow:
 .sheet thead th { vertical-align: bottom; font-weight: 600; } .sheet small { display: block; font-weight: 400; color: var(--ink-2); }
 .sheet .grp th { padding-top: 20px; font-weight: 650; } .sheet td { color: var(--ink-2); } .sheet .u { color: var(--ink-2); margin-left: 6px; font-size: 12.5px; }
 
+/* guides/: read from top to bottom, beside the same contents column as help/ */
+.guide > .intro { max-width: 44em; }
+.crumbs { margin-bottom: 18px; font-size: 15px; color: var(--ink-2); } .crumbs a { color: var(--ink-2); }
+.text > * { max-width: 44em; } .text > figure { max-width: none; } .text > :first-child { margin-top: 0; }
+.text h2 { margin-top: 52px; font-size: 28px; letter-spacing: -.02em; line-height: 1.15; scroll-margin-top: 84px; }
+.text > p, .text > ul, .text > ol { margin-top: 14px; }
+.text > ul, .text > ol { padding-left: 1.35em; } .text > ul li, .text > ol li { padding: 5px 0 5px 4px; } .text li::marker { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.text > p code, .text li code { padding: 1px 6px; border-radius: 6px; background: var(--bg-2); overflow-wrap: anywhere; }
+.text > p a, .text > ul a, .text > ol a { text-decoration: underline; text-underline-offset: .15em; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent); }
+.text figure { margin-top: 36px; } .text figure img { display: block; width: 100%; height: auto; border-radius: 1.2% / 1.92%; box-shadow: 0 0 0 1px var(--win-edge), var(--win-shadow); }
+.text figcaption { margin-top: 14px; max-width: 44em; font-size: 15px; color: var(--ink-2); text-wrap: pretty; }
+.text .rows { margin-top: 20px; } .text .code { align-items: flex-start; margin-top: 12px; } .text .code code { white-space: pre; padding: 4px 0; line-height: 1.55; }
+.text .fine { margin-top: 52px; }
+.others { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--line); } .text .others h2 { margin: 0; font-size: 21px; }
+.others ul, .list { list-style: none; margin-top: 10px; } .others li { padding: 7px 0; color: var(--ink-2); }
+.list { margin-top: 36px; max-width: 44em; } .list li { padding: 18px 0; border-top: 1px solid var(--line); color: var(--ink-2); } .list li:last-child { border-bottom: 1px solid var(--line); }
+.list a { display: block; font-size: 21px; font-weight: 650; letter-spacing: -.015em; color: var(--ink); } .list a:hover { color: var(--link); text-decoration: none; }
+.foot { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 40px; padding-block: 22px 40px; font-size: 14.5px; } .foot a { color: var(--ink-2); padding: 4px 0; } .foot a:hover { color: var(--ink); }
+
 @media (max-width: 960px) {
   .agents, .paper { grid-template-columns: minmax(0, 1fr); } .agents .term { grid-row: auto; grid-column: 1; }
   .more { grid-template-columns: 1fr; }
-  .doc .cols { grid-template-columns: 1fr; gap: 28px; } .toc { position: static; columns: 2; }
+  .doc .cols { grid-template-columns: minmax(0, 1fr); gap: 28px; } .toc { position: static; columns: 2; }
 }
 @media (max-width: 760px) {
   :root { --gutter: 18px; }
@@ -247,6 +266,12 @@ kbd { padding: 1px 6px; border-radius: 6px; background: var(--bg-2); box-shadow:
   .rows thead { display: none; } .rows, .rows tbody, .rows tr, .rows th, .rows td { display: block; }
   .rows tr { padding: 14px 0; border-top: 1px solid var(--line); } .rows tr:last-child { border-bottom: 1px solid var(--line); }
   .rows th, .rows td, .rows tr:last-child > * { border: 0; padding: 2px 0; }
+  .text .rows td::before { content: attr(data-is) ": "; color: var(--ink); }
+  .text .tight, .text .tight thead, .text .tight tbody, .text .tight tr { display: revert; } .text .tight th, .text .tight td { display: table-cell; padding: 10px 10px 10px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .text .tight thead th { border-top: 0; } .text .tight tr { border: 0; } .text .tight tr:last-child > * { padding: 10px 10px 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); } .text .tight td::before { content: none; }
+  .text .tight thead tr:last-child > * { border: 0; }
+  .guide .toc { display: none; } .guide .cols { margin-top: 32px; }
+  .text figure img { aspect-ratio: 640 / 620; object-fit: cover; object-position: var(--at) 0; border-radius: 14px; }
   .more div { grid-template-columns: 116px 1fr; } .more.tools div { grid-template-columns: 1fr; gap: 2px; }
   .speed .opt { display: none; } .speed .meter { padding-left: 10px; width: 46%; }
   .qa .a { padding-right: 0; }

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "omni-macos",
+  "owner": {
+    "name": "Han Xiao",
+    "url": "https://hanxiao.io"
+  },
+  "description": "Omni: search the files on your Mac by meaning.",
+  "plugins": [
+    {
+      "name": "omni-macos",
+      "displayName": "Omni",
+      "source": "./plugins/omni",
+      "description": "Search the files on this Mac by meaning: documents, code, scans, photos, recordings and videos, down to the page, line or moment. Needs the free Omni app.",
+      "category": "productivity",
+      "homepage": "https://hanxiao.io/omni",
+      "license": "Apache-2.0"
+    }
+  ]
+}

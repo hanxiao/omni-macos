@@ -69,7 +69,7 @@ Indexing, search, tagging and OCR run on the Mac. There is no account and no ana
 
 | When | What |
 | --- | --- |
-| First launch | Downloads the search model: 1.9 GB, or 3.1 GB for the larger one. The OCR and decision models are optional downloads. |
+| First launch | Downloads the search model: 0.4 GB, or 1.3 GB for the larger one. Its part for sound, 0.8 GB, follows once a folder holds a recording or a video. The OCR and decision models are optional downloads. |
 | Once a day | Asks this site whether there is a newer version, and downloads it if you say so. |
 | If you link a Mac | Your Macs talk to each other, encrypted, with keys pinned when you link them. |
 | If you connect an agent | Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it. |
@@ -107,7 +107,7 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **What does Omni cost?** Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.
 
-**What does Omni download on first launch?** The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.
+**What does Omni download on first launch?** The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (0.4 GB) or Small (1.3 GB). The part that hears (0.8 GB) follows once a folder holds a recording or a video. The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.
 
 **How do I choose what gets indexed?** Click Add... in the sidebar's Index section and pick one or more folders, or your Photos library. New sources start indexing right away.
 

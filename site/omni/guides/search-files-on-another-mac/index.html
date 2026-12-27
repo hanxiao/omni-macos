@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Search the files on your other Mac, by meaning</title>
+  <meta name="description" content="Spotlight keeps its index on each Mac. How to search the files on a second Mac from the one in front of you, with file sharing or with Omni, at home or on another network." />
+  <link rel="canonical" href="https://hanxiao.io/omni/guides/search-files-on-another-mac/" />
+  <link rel="alternate" type="text/markdown" href="https://hanxiao.io/omni/guides/search-files-on-another-mac.md" title="This page as Markdown" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Omni" />
+  <meta property="og:title" content="Search the files on your other Mac, by meaning" />
+  <meta property="og:description" content="Spotlight keeps its index on each Mac. How to search the files on a second Mac from the one in front of you, with file sharing or with Omni, at home or on another network." />
+  <meta property="og:url" content="https://hanxiao.io/omni/guides/search-files-on-another-mac/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../../assets/site.css?v=c65a70ed" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Omni", "item": "https://hanxiao.io/omni/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://hanxiao.io/omni/guides/"}, {"@type": "ListItem", "position": 3, "name": "Search your other Mac", "item": "https://hanxiao.io/omni/guides/search-files-on-another-mac/"}]}, {"@type": "TechArticle", "headline": "Search your other Mac", "description": "Spotlight keeps its index on each Mac. How to search the files on a second Mac from the one in front of you, with file sharing or with Omni, at home or on another network.", "url": "https://hanxiao.io/omni/guides/search-files-on-another-mac/", "mainEntityOfPage": "https://hanxiao.io/omni/guides/search-files-on-another-mac/", "datePublished": "2026-12-26", "dateModified": "2026-12-26", "inLanguage": "en", "image": "https://hanxiao.io/omni/assets/og-image.jpg", "author": {"@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/"}, "about": {"@type": "SoftwareApplication", "@id": "https://hanxiao.io/omni/#app", "name": "Omni", "operatingSystem": "macOS 14 or later", "applicationCategory": "UtilitiesApplication", "url": "https://hanxiao.io/omni/"}}, {"@type": "HowTo", "name": "Search your other Mac", "description": "Spotlight keeps its index on each Mac. How to search the files on a second Mac from the one in front of you, with file sharing or with Omni, at home or on another network.", "tool": {"@type": "HowToTool", "name": "Omni"}, "step": [{"@type": "HowToStep", "position": 1, "text": "Install Omni on both Macs with brew install omni, and let each index its own folders. Nothing is copied between them."}, {"@type": "HowToStep", "position": 2, "text": "Choose File > Link a Mac... on both. On one, tick the other Mac and click Link. It shows a six-digit code, which you type on the other."}, {"@type": "HowToStep", "position": 3, "text": "Search as usual. Every search also runs on the linked Mac, on its own index, and its results join yours."}, {"@type": "HowToStep", "position": 4, "text": "Open a result. It arrives as a read-only copy."}, {"@type": "HowToStep", "position": 5, "text": "Decide what this Mac gives away: right-click the other Mac in the sidebar for Allow Searching This Mac, Allow Opening Files, Allow Clipboard History and Allow from Other Networks."}]}]}</script>
+</head>
+<body>
+  <header class="bar" id="bar"><div class="wrap">
+    <a class="brand" href="../../"><img src="../../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+    <nav aria-label="Pages"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <a class="btn go small" href="../../#download">Download</a>
+  </div></header>
+  <main class="wrap doc guide">
+<p class="crumbs"><a href="../../">Omni</a> <span aria-hidden="true">/</span> <a href="../">Guides</a></p>
+<h1>Search your other Mac</h1>
+<p class="intro">The file is on the other Mac, the one at home or under the desk. Spotlight will not find it from here: its index <a href="https://support.apple.com/en-us/102321">stays on each device and is not shared with your other devices</a>.</p>
+<div class="cols"><ul class="toc"><li><a href="#what-macos-does">What macOS does</a></li><li><a href="#with-omni">With Omni</a></li><li><a href="#on-another-network">On another network</a></li><li><a href="#how-fast-it-is">How fast it is</a></li><li><a href="#what-it-does-not-do">What it does not do</a></li></ul><div class="text">
+<h2 id="what-macos-does">What macOS does</h2>
+<p>With <a href="https://support.apple.com/guide/mac-help/set-up-file-sharing-on-mac-mh17131/mac">File Sharing</a> on, the other Mac’s folders open in the Finder, and you can look through them by name. Whatever you keep in iCloud Drive is on both. Screen Sharing lets you use Spotlight over there.</p>
+<h2 id="with-omni">With Omni</h2>
+<ol><li>Install Omni on both Macs with <code>brew install omni</code>, and let each index its own folders. Nothing is copied between them.</li><li>Choose File &gt; Link a Mac... on both. On one, tick the other Mac and click Link. It shows a six-digit code, which you type on the other.</li><li>Search as usual. Every search also runs on the linked Mac, on its own index, and its results join yours.</li><li>Open a result. It arrives as a read-only copy.</li><li>Decide what this Mac gives away: right-click the other Mac in the sidebar for Allow Searching This Mac, Allow Opening Files, Allow Clipboard History and Allow from Other Networks.</li></ol>
+<h2 id="on-another-network">On another network</h2>
+<p>Two ways, and both keep the files between your Macs:</p>
+<ul><li>A VPN you already use, such as Tailscale. Link by name or address; Macs linked at home find each other over the VPN too.</li><li>A third Mac that is linked with both. Turn on Relay for linked Macs there, in Settings &gt; Linked Macs, and it passes the connection on. It cannot read what it passes.</li></ul>
+<p>What a Mac shares with another network is off until you allow it there. Macs talk over TLS 1.3 with keys exchanged when you link them, and no server of ours is involved.</p>
+<h2 id="how-fast-it-is">How fast it is</h2>
+<p>Your own results never wait for the other Mac, and one that does not answer in time is left out of that search. Between a Mac Studio and a MacBook Air on two different networks, the MacBook’s answers were there in 435 milliseconds, where the Studio alone took 121. A PDF opened in a fifth of a second.</p>
+<h2 id="what-it-does-not-do">What it does not do</h2>
+<ul><li>Both Macs have to be running Omni, and awake. One that is asleep or off is skipped.</li><li>It works between Macs with Apple silicon. There is no iPhone app.</li><li>When the two Macs use different models, the other Mac’s results are listed as a group of their own instead of being mixed with yours.</li></ul>
+<p class="fine">Last changed December 26, 2026. Something wrong here? <a href="https://github.com/hanxiao/omni-macos/issues">Tell us</a>.</p>
+<nav class="others" aria-label="Other guides"><h2>Other guides</h2><ul><li><a href="../spotlight-cannot-find-file/">When Spotlight can’t find a file</a> How to repair Spotlight, and what to use when you forgot the words.</li><li><a href="../find-photos-by-description-mac/">Find a photo by describing it</a> Pictures in any folder, or in your Photos library, by what they show.</li><li><a href="../search-inside-videos-mac/">Find a moment in a video</a> Scenes in videos and things said in recordings, at their time.</li><li><a href="../search-scanned-pdfs-mac/">Search scanned PDFs</a> Find a page in a folder of scans, and turn it into text.</li><li><a href="../search-screenshots-mac/">Find an old screenshot</a> Screenshots by their words or picture, and your screen last week.</li><li><a href="../search-mac-files-from-claude-codex-cursor/">Let your agent search your files</a> One local search for Claude, Codex, Cursor and scripts.</li></ul></nav>
+</div></div>
+  </main>
+  <footer class="wrap foot"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="../../llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
+  <script src="../../assets/site.js?v=33964468" defer></script>
+</body>
+</html>

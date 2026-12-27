@@ -44,7 +44,7 @@ jobs:
           echo "stamping ${VER} md5 ${MD5} updated ${UPDATED}"
           python3 Tools/site/build.py --refresh   # the community benchmark as it stands today
           rm -rf /tmp/site-only
-          git clone --depth 1 "https://x-access-token:${SITE_TOKEN}@github.com/hanxiao/hanxiao.github.io.git" /tmp/site-only
+          git clone --depth 2 "https://x-access-token:${SITE_TOKEN}@github.com/hanxiao/hanxiao.github.io.git" /tmp/site-only
           # The blog publishes to the same repository. When it gets in between, take its tree and lay
           # omni/ over it again: this commit touches nothing else.
           for attempt in 1 2 3 4 5; do
@@ -55,13 +55,36 @@ jobs:
               site/omni/ /tmp/site-only/omni/
             test -f "/tmp/site-only/omni/Omni-${VERSION}.dmg" || { echo "Omni-${VERSION}.dmg is not published"; exit 1; }
             Tools/site/stamp.sh /tmp/site-only/omni "$VERSION" "$MD5" "$UPDATED"
-            git -C /tmp/site-only add -A omni
+            git -C /tmp/site-only add -A omni .well-known/agent-skills
             git -C /tmp/site-only diff --cached --quiet && { echo "nothing to publish"; break; }
             git -C /tmp/site-only commit -q -m "omni: site update (${VER})"
             git -C /tmp/site-only push -q origin HEAD:master && { echo "published (attempt $attempt)"; break; }
             [ "$attempt" = 5 ] && { echo "the push kept racing"; exit 1; }
             sleep $((attempt * 3))
           done
+
+      # IndexNow (Bing, and the assistants that search with it): the pages this deploy changed, once Pages serves them.
+      # The key is public by design: the file named after it, beside the pages, is the proof that they are ours.
+      # Off until the repository variable INDEXNOW is `on`.
+      - name: Tell search engines which pages changed
+        if: vars.INDEXNOW == 'on'
+        run: |
+          KEY=$(basename site/omni/[0-9a-f]*[0-9a-f].txt .txt)
+          git -C /tmp/site-only diff --name-only HEAD~1 HEAD -- omni 2>/dev/null \
+            | python3 -c '
+          import json, re, sys
+          pages = set(re.findall(r"<loc>(.*?)</loc>", open("site/omni/sitemap.xml").read()))
+          changed = {"https://hanxiao.io/" + re.sub(r"index\.html$", "", l.strip()) for l in sys.stdin}
+          key = sys.argv[1]
+          json.dump({"host": "hanxiao.io", "key": key, "keyLocation": f"https://hanxiao.io/omni/{key}.txt",
+                     "urlList": sorted(pages & changed)}, sys.stdout)' "$KEY" > /tmp/indexnow.json
+          python3 -c 'import json; sys = __import__("sys"); sys.exit(not json.load(open("/tmp/indexnow.json"))["urlList"])' || { echo "no page changed"; exit 0; }
+          for i in $(seq 1 60); do
+            curl -fsS "https://hanxiao.io/omni/sitemap.xml?t=$(date +%s)" | cmp -s - site/omni/sitemap.xml && break
+            sleep 10
+          done
+          curl -sS -o /dev/null -w 'IndexNow answered %{http_code}\n' -X POST https://api.indexnow.org/indexnow \
+            -H 'Content-Type: application/json; charset=utf-8' --data @/tmp/indexnow.json || echo "IndexNow not reached (non-fatal)"
 
       - name: Purge Cloudflare cache for /omni
         env:
@@ -82,6 +105,8 @@ jobs:
           FILES=$( { echo "https://hanxiao.io/omni/"; echo "https://hanxiao.io/omni/index.html"; echo "https://hanxiao.io/omni/faq.json"; echo "https://hanxiao.io/omni/llms.txt";
                      echo "https://hanxiao.io/omni/index.md"; echo "https://hanxiao.io/omni/help/"; echo "https://hanxiao.io/omni/benchmarks/";
                      echo "https://hanxiao.io/omni/latest.json"; echo "https://hanxiao.io/omni/Omni-${VERSION}.dmg";
+                     echo "https://hanxiao.io/omni/SKILL.md"; echo "https://hanxiao.io/omni/sitemap.xml"; echo "https://hanxiao.io/.well-known/agent-skills/index.json";
+                     ( cd site && find omni/guides -name index.html -o -path 'omni/guides/*' -name '*.md' ) | sed -E 's#index\.html$##; s#^#https://hanxiao.io/#';
                      for a in site/omni/assets/*; do echo "https://hanxiao.io/omni/assets/$(basename "$a")"; done; } \
                    | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
           # Cloudflare takes at most 30 URLs per purge call.

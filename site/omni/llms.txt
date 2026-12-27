@@ -2,15 +2,15 @@
 
 > Omni is a free, open source Mac app that finds files by what is in them: documents, code, PDFs, slides, spreadsheets, photos, recordings and videos, in any language. Indexing, search and OCR run on the Mac, on the GPU or the Neural Engine (ANE). Agents use the same search through a command line, MCP or HTTP.
 
-v0.23.1, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/omni/Omni-0.23.1.dmg (signed and notarized; checksum and version in https://hanxiao.io/omni/latest.json)
+v0.25.0, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/omni/Omni-0.25.0.dmg (signed and notarized; checksum and version in https://hanxiao.io/omni/latest.json)
 
 ## Set it up for a user
 
-1. Check for it: `ls /Applications/Omni.app`. If it is missing, ask the user before installing. Then `brew install omni`, or without Homebrew: `curl -LO https://hanxiao.io/omni/Omni-0.23.1.dmg`, compare `md5 -q` with latest.json, `hdiutil attach` it, and copy Omni.app to /Applications.
-2. The user opens Omni once, lets it download its search model (1.9 GB) and adds folders. Do not answer macOS permission prompts for them.
+1. Check for it: `ls /Applications/Omni.app`. If it is missing, ask the user before installing. Then `brew install omni`, or without Homebrew: `curl -LO https://hanxiao.io/omni/Omni-0.25.0.dmg`, compare `md5 -q` with latest.json, `hdiutil attach` it, and copy Omni.app to /Applications.
+2. The user opens Omni once, lets it download its search model (0.4 GB) and adds folders. Do not answer macOS permission prompts for them.
 3. Use the command line. It needs no server and no token: `/Applications/Omni.app/Contents/Helpers/omni search "what you are looking for"`. Settings > Serving > Install links it to `omni` on the PATH.
-4. Keep the instructions: `omni skill` prints a SKILL.md made from the app's own tool definitions. For Claude Code: `mkdir -p ~/.claude/skills/omni-local-search && omni skill > ~/.claude/skills/omni-local-search/SKILL.md`.
-5. For MCP instead: the user turns on Settings > Serving, then `claude mcp add --transport http omni http://127.0.0.1:51234/mcp`. Any MCP client over HTTP works at that address. A client that starts its servers as commands (Claude Desktop) runs `omni mcp` instead, with Serving on or off.
+4. Keep the instructions: `omni skill` prints a SKILL.md made from the app's own tool definitions (the same text: https://hanxiao.io/omni/SKILL.md). For Claude Code: `mkdir -p ~/.claude/skills/omni-local-search && omni skill > ~/.claude/skills/omni-local-search/SKILL.md`.
+5. For MCP instead: a client that starts its servers as commands (Claude Desktop, Codex, Cursor) runs `/Applications/Omni.app/Contents/Helpers/omni mcp`; nothing has to be turned on. Codex: `codex mcp add omni -- /Applications/Omni.app/Contents/Helpers/omni mcp`. Over HTTP, the user turns on Settings > Serving, then `claude mcp add --transport http omni http://127.0.0.1:51234/mcp`. Claude Desktop also installs `omni-mcp-<version>.mcpb` from https://github.com/hanxiao/omni-macos/releases/latest.
 
 ## Use it
 
@@ -18,8 +18,19 @@ v0.23.1, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/o
 - `omni read_file <path>` reads what a result points to, by page, line or offset: text files, PDF, Word, Pages, Keynote, PowerPoint, Excel, Numbers. An image comes back as a JPEG.
 - `omni tools` lists the tools and `omni <tool> --help` their options. Tools: search, search_inline, read_file, file_status, tag_image, ocr, decide (when the user has the decision model), get_linked_file, list_sources, add_source, pause_source, remove_source.
 - `search` with `modified_after` and `modified_before` and no query lists the files changed in that stretch. If the user keeps screenshots, a screenshot result says when it was taken and which apps were open.
-- With Linked Macs, search also covers the user's other Macs; `get_linked_file` copies one of their files here.
+- With Linked Macs, search also covers the user's other Macs, on the same network, over a VPN, or through a third Mac linked with both; `get_linked_file` copies one of their files here. `--macs none` keeps to this Mac.
+- What you read goes to the model you run on. Ask before adding or removing folders with `add_source` and `remove_source`.
 - HTTP: `POST http://127.0.0.1:51234/v1/search` with `{"query": "...", "top_k": 10, "filters": {...}}`, embeddings in the OpenAI, Jina, Cohere and Gemini formats, OCR at /v1/ocr and /v1/chat/completions, decisions at /v1/decisions.
+
+## Guides, as Markdown
+
+- [When Spotlight can’t find a file](https://hanxiao.io/omni/guides/spotlight-cannot-find-file.md): How to repair Spotlight, and what to use when you forgot the words.
+- [Find a photo by describing it](https://hanxiao.io/omni/guides/find-photos-by-description-mac.md): Pictures in any folder, or in your Photos library, by what they show.
+- [Find a moment in a video](https://hanxiao.io/omni/guides/search-inside-videos-mac.md): Scenes in videos and things said in recordings, at their time.
+- [Search scanned PDFs](https://hanxiao.io/omni/guides/search-scanned-pdfs-mac.md): Find a page in a folder of scans, and turn it into text.
+- [Find an old screenshot](https://hanxiao.io/omni/guides/search-screenshots-mac.md): Screenshots by their words or picture, and your screen last week.
+- [Let your agent search your files](https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor.md): One local search for Claude, Codex, Cursor and scripts.
+- [Search your other Mac](https://hanxiao.io/omni/guides/search-files-on-another-mac.md): One search over this Mac and the ones you link with it.
 
 ## More
 

@@ -1,0 +1,22 @@
+{
+  "name": "omni-macos",
+  "version": "0.25.0",
+  "description": "Search the files on this Mac by meaning: documents, code, scans, photos, recordings and videos, down to the page, line or moment. Needs the free Omni app.",
+  "author": {
+    "name": "Han Xiao",
+    "url": "https://hanxiao.io"
+  },
+  "homepage": "https://hanxiao.io/omni",
+  "repository": "https://github.com/hanxiao/omni-macos",
+  "license": "Apache-2.0",
+  "keywords": [
+    "search",
+    "files",
+    "semantic search",
+    "photos",
+    "ocr",
+    "macos",
+    "local"
+  ],
+  "displayName": "Omni"
+}

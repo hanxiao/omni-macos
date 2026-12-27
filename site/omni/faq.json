@@ -35,7 +35,7 @@
     },
     {
      "q": "What does Omni download on first launch?",
-     "a": "The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.",
+     "a": "The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (0.4 GB) or Small (1.3 GB). The part that hears (0.8 GB) follows once a folder holds a recording or a video. The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.",
      "shortcut": ""
     },
     {

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Search and transcribe scanned PDFs on a Mac, offline</title>
+  <meta name="description" content="A scan is a picture of a page, so search finds nothing in it. How to make scanned PDFs searchable on a Mac, one with Preview or a whole folder with Omni, and how to turn them into Markdown." />
+  <link rel="canonical" href="https://hanxiao.io/omni/guides/search-scanned-pdfs-mac/" />
+  <link rel="alternate" type="text/markdown" href="https://hanxiao.io/omni/guides/search-scanned-pdfs-mac.md" title="This page as Markdown" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Omni" />
+  <meta property="og:title" content="Search and transcribe scanned PDFs on a Mac, offline" />
+  <meta property="og:description" content="A scan is a picture of a page, so search finds nothing in it. How to make scanned PDFs searchable on a Mac, one with Preview or a whole folder with Omni, and how to turn them into Markdown." />
+  <meta property="og:url" content="https://hanxiao.io/omni/guides/search-scanned-pdfs-mac/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../../assets/site.css?v=c65a70ed" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Omni", "item": "https://hanxiao.io/omni/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://hanxiao.io/omni/guides/"}, {"@type": "ListItem", "position": 3, "name": "Search scanned PDFs", "item": "https://hanxiao.io/omni/guides/search-scanned-pdfs-mac/"}]}, {"@type": "TechArticle", "headline": "Search scanned PDFs", "description": "A scan is a picture of a page, so search finds nothing in it. How to make scanned PDFs searchable on a Mac, one with Preview or a whole folder with Omni, and how to turn them into Markdown.", "url": "https://hanxiao.io/omni/guides/search-scanned-pdfs-mac/", "mainEntityOfPage": "https://hanxiao.io/omni/guides/search-scanned-pdfs-mac/", "datePublished": "2026-12-26", "dateModified": "2026-12-26", "inLanguage": "en", "image": "https://hanxiao.io/omni/assets/clips/ocr-light.webp", "author": {"@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/"}, "about": {"@type": "SoftwareApplication", "@id": "https://hanxiao.io/omni/#app", "name": "Omni", "operatingSystem": "macOS 14 or later", "applicationCategory": "UtilitiesApplication", "url": "https://hanxiao.io/omni/"}}, {"@type": "HowTo", "name": "Search scanned PDFs", "description": "A scan is a picture of a page, so search finds nothing in it. How to make scanned PDFs searchable on a Mac, one with Preview or a whole folder with Omni, and how to turn them into Markdown.", "tool": {"@type": "HowToTool", "name": "Omni"}, "step": [{"@type": "HowToStep", "position": 1, "text": "Install it with brew install omni and add the folder the scans are in. Your files are not changed."}, {"@type": "HowToStep", "position": 2, "text": "Search for what the page says or shows: “lease for the flat, three months’ notice”, “receipt for a coffee machine”. Omni keeps a picture of every scanned page and the text it reads on it, and searches both."}, {"@type": "HowToStep", "position": 3, "text": "Open the result. It says “Page 12”, and the PDF opens at that page."}, {"@type": "HowToStep", "position": 4, "text": "To get the text out, right-click the result and choose Transcribe. Omni writes the document as Markdown, with tables and formulas, beside the page it came from. This needs a second model, 4.5 GB, which it offers to download."}, {"@type": "HowToStep", "position": 5, "text": "Choose Save Markdown... or Copy Markdown."}]}]}</script>
+</head>
+<body>
+  <header class="bar" id="bar"><div class="wrap">
+    <a class="brand" href="../../"><img src="../../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+    <nav aria-label="Pages"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <a class="btn go small" href="../../#download">Download</a>
+  </div></header>
+  <main class="wrap doc guide">
+<p class="crumbs"><a href="../../">Omni</a> <span aria-hidden="true">/</span> <a href="../">Guides</a></p>
+<h1>Search scanned PDFs</h1>
+<p class="intro">A scanned PDF is a stack of pictures. It looks like text and no search finds a word of it. For one document, Preview is enough. For a folder of contracts, receipts and old papers, Omni reads them all and finds the page.</p>
+<div class="cols"><ul class="toc"><li><a href="#one-pdf-with-preview">One PDF, with Preview</a></li><li><a href="#a-whole-folder-with-omni">A whole folder, with Omni</a></li><li><a href="#how-fast-it-is">How fast it is</a></li><li><a href="#what-it-gets-wrong">What it gets wrong</a></li></ul><div class="text">
+<figure><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/clips/ocr-dark.webp?v=d723bc64"><img src="../../assets/clips/ocr-light.webp?v=c85bf50c" width="2240" height="1400" loading="eager" style="--at:100%" alt="A scanned page in Omni: the page, its Markdown and the finished text side by side. This one took an M3 Ultra three seconds."></picture><figcaption>A scanned page in Omni: the page, its Markdown and the finished text side by side. This one took an M3 Ultra three seconds.</figcaption></figure>
+<h2 id="one-pdf-with-preview">One PDF, with Preview</h2>
+<p>Open the PDF in Preview, choose File &gt; Export and select Embed Text. Preview reads the pages and puts the text into the file, where any PDF viewer can select it. The option only appears when the file has no text yet. This is <a href="https://support.apple.com/guide/preview/embed-text-prvw1ddb1cdf/mac">Apple’s own page on it</a>.</p>
+<p>It is one file at a time, it writes a new file, and you get lines of text, not tables.</p>
+<h2 id="a-whole-folder-with-omni">A whole folder, with Omni</h2>
+<ol><li>Install it with <code>brew install omni</code> and add the folder the scans are in. Your files are not changed.</li><li>Search for what the page says or shows: “lease for the flat, three months’ notice”, “receipt for a coffee machine”. Omni keeps a picture of every scanned page and the text it reads on it, and searches both.</li><li>Open the result. It says “Page 12”, and the PDF opens at that page.</li><li>To get the text out, right-click the result and choose Transcribe. Omni writes the document as Markdown, with tables and formulas, beside the page it came from. This needs a second model, 4.5 GB, which it offers to download.</li><li>Choose Save Markdown... or Copy Markdown.</li></ol>
+<p>From a terminal it is <code>omni ocr scan.pdf &gt; scan.md</code>.</p>
+<p>A number or a code, such as an invoice number, is matched exactly when you type only that.</p>
+<h2 id="how-fast-it-is">How fast it is</h2>
+<p>A scan of 40 pages is transcribed in 44 seconds on an M3 Ultra, and the first page is there after 12. Pages are saved, so opening the document again takes no time. Indexing pauses while a document is transcribed.</p>
+<h2 id="what-it-gets-wrong">What it gets wrong</h2>
+<ul><li>A misread digit looks as sure as a right one. On one page of field notes in a script typeface it read “7.8 metres” where the page said 4.3. Check figures against the page, which is why the two are side by side.</li><li>Handwriting and faint copies come out worse than print.</li><li>A PDF that asks for a password is not read.</li></ul>
+<p class="fine">Last changed December 26, 2026. Something wrong here? <a href="https://github.com/hanxiao/omni-macos/issues">Tell us</a>.</p>
+<nav class="others" aria-label="Other guides"><h2>Other guides</h2><ul><li><a href="../spotlight-cannot-find-file/">When Spotlight can’t find a file</a> How to repair Spotlight, and what to use when you forgot the words.</li><li><a href="../find-photos-by-description-mac/">Find a photo by describing it</a> Pictures in any folder, or in your Photos library, by what they show.</li><li><a href="../search-inside-videos-mac/">Find a moment in a video</a> Scenes in videos and things said in recordings, at their time.</li><li><a href="../search-screenshots-mac/">Find an old screenshot</a> Screenshots by their words or picture, and your screen last week.</li><li><a href="../search-mac-files-from-claude-codex-cursor/">Let your agent search your files</a> One local search for Claude, Codex, Cursor and scripts.</li><li><a href="../search-files-on-another-mac/">Search your other Mac</a> One search over this Mac and the ones you link with it.</li></ul></nav>
+</div></div>
+  </main>
+  <footer class="wrap foot"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="../../llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
+  <script src="../../assets/site.js?v=33964468" defer></script>
+</body>
+</html>

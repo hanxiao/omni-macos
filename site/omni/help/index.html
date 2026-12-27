@@ -3,29 +3,34 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Omni Help</title>
+  <title>Omni help: search, filters, indexing, Linked Macs, agents</title>
   <meta name="description" content="How to search, filter, index, link Macs, transcribe scans and connect agents with Omni, the Mac app that finds files by meaning." />
   <link rel="canonical" href="https://hanxiao.io/omni/help/" />
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Omni" />
-  <meta property="og:title" content="Omni Help" />
+  <meta property="og:title" content="Omni help: search, filters, indexing, Linked Macs, agents" />
   <meta property="og:description" content="How to search, filter, index, link Macs, transcribe scans and connect agents with Omni, the Mac app that finds files by meaning." />
   <meta property="og:url" content="https://hanxiao.io/omni/help/" />
   <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="../assets/favicon.png?v=ff47fa95" />
-  <link rel="stylesheet" href="../assets/site.css?v=d386bbe8" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../assets/site.css?v=c65a70ed" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Omni", "item": "https://hanxiao.io/omni/"}, {"@type": "ListItem", "position": 2, "name": "Help", "item": "https://hanxiao.io/omni/help/"}]}]}</script>
 </head>
 <body>
   <header class="bar" id="bar"><div class="wrap">
     <a class="brand" href="../"><img src="../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
-    <nav aria-label="Pages"><a href="../">Overview</a><a href="../help/">Help</a><a href="../benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <nav aria-label="Pages"><a href="../">Overview</a><a href="../guides/">Guides</a><a href="../help/">Help</a><a href="../benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
     <a class="btn go small" href="../#download">Download</a>
   </div></header>
   <main class="wrap doc">
 <h1>Help</h1>
+<p class="intro">Step by step: <a href="../guides/">guides</a> to finding photos, scenes, scans and screenshots, and to connecting agents.</p>
 <div class="cols"><ul class="toc"><li><a href="#getting-started">Getting started</a></li><li><a href="#searching">Searching</a></li><li><a href="#filters-and-query-language">Filters and query language</a></li><li><a href="#working-with-results">Working with results</a></li><li><a href="#folders-photos-and-indexing">Folders, Photos, and indexing</a></li><li><a href="#linked-macs">Linked Macs</a></li><li><a href="#tags-and-the-folder-map">Tags and the folder map</a></li><li><a href="#transcription-ocr">Transcription (OCR)</a></li><li><a href="#history-and-bookmarks">History and bookmarks</a></li><li><a href="#screenshots">Screenshots</a></li><li><a href="#clipboard-history">Clipboard history</a></li><li><a href="#settings-model-and-privacy">Settings, model, and privacy</a></li><li><a href="#agents-and-api">Agents and API</a></li></ul><div><section class="topic" id="getting-started"><h2>Getting started</h2>
 <article id="what-is-omni"><h3>What is Omni?</h3><p>A native macOS app that finds files by what is in them. A model on your Mac turns text, PDFs, Office files, images, audio and video into vectors in one space, and a search ranks files by how close they are to what you typed. Linked Macs extends the same search to your other Macs running Omni.</p></article>
 <article id="how-is-omni-different-from-spotlight"><h3>How is Omni different from Spotlight?</h3><p>Spotlight is quick at app names, file names and exact words. Omni compares the meaning of what you type with what is in each file, so it finds a photo by what it shows, a recording by what is said in it and a note written in another language, and it names the page, line or moment. The two work side by side.</p></article>
@@ -33,7 +38,7 @@
 <article id="can-i-install-omni-with-homebrew"><h3>Can I install Omni with Homebrew?</h3><p>Yes: brew install omni. It is the same app as in the disk image, and it updates itself the same way.</p></article>
 <article id="how-long-does-the-first-index-take"><h3>How long does the first index take?</h3><p>It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.</p></article>
 <article id="what-does-omni-cost"><h3>What does Omni cost?</h3><p>Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.</p></article>
-<article id="what-does-omni-download-on-first-launch"><h3>What does Omni download on first launch?</h3><p>The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.</p></article>
+<article id="what-does-omni-download-on-first-launch"><h3>What does Omni download on first launch?</h3><p>The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (0.4 GB) or Small (1.3 GB). The part that hears (0.8 GB) follows once a folder holds a recording or a video. The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.</p></article>
 <article id="how-do-i-choose-what-gets-indexed"><h3>How do I choose what gets indexed?</h3><p>Click Add... in the sidebar's Index section and pick one or more folders, or your Photos library. New sources start indexing right away.</p></article>
 <article id="where-is-the-list-of-keyboard-shortcuts"><h3>Where is the list of keyboard shortcuts? <kbd>⌘/</kbd></h3><p>Help &gt; Omni Keyboard Shortcuts, or ⌘/.</p></article>
 <article id="how-do-i-remove-omni"><h3>How do I remove Omni?</h3><p>Quit it and drag it from Applications to the Trash. The models, the index and the caches are in ~/Library/Application Support/Omni; delete that folder too. Your own files are never changed by indexing.</p></article>
@@ -135,6 +140,7 @@
 </section>
 </div></div>
   </main>
+  <footer class="wrap foot"><a href="../">Overview</a><a href="../guides/">Guides</a><a href="../help/">Help</a><a href="../benchmarks/">Benchmarks</a><a href="../llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
   <script src="../assets/site.js?v=33964468" defer></script>
 </body>
 </html>

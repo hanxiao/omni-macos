@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Search inside videos and recordings on a Mac by what happens</title>
+  <meta name="description" content="How to find a scene in a video or a sentence in a voice recording on a Mac by describing it, without uploading the file and without a transcript." />
+  <link rel="canonical" href="https://hanxiao.io/omni/guides/search-inside-videos-mac/" />
+  <link rel="alternate" type="text/markdown" href="https://hanxiao.io/omni/guides/search-inside-videos-mac.md" title="This page as Markdown" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Omni" />
+  <meta property="og:title" content="Search inside videos and recordings on a Mac by what happens" />
+  <meta property="og:description" content="How to find a scene in a video or a sentence in a voice recording on a Mac by describing it, without uploading the file and without a transcript." />
+  <meta property="og:url" content="https://hanxiao.io/omni/guides/search-inside-videos-mac/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../../assets/site.css?v=c65a70ed" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Omni", "item": "https://hanxiao.io/omni/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://hanxiao.io/omni/guides/"}, {"@type": "ListItem", "position": 3, "name": "Find a moment in a video", "item": "https://hanxiao.io/omni/guides/search-inside-videos-mac/"}]}, {"@type": "TechArticle", "headline": "Find a moment in a video", "description": "How to find a scene in a video or a sentence in a voice recording on a Mac by describing it, without uploading the file and without a transcript.", "url": "https://hanxiao.io/omni/guides/search-inside-videos-mac/", "mainEntityOfPage": "https://hanxiao.io/omni/guides/search-inside-videos-mac/", "datePublished": "2026-12-26", "dateModified": "2026-12-26", "inLanguage": "en", "image": "https://hanxiao.io/omni/assets/clips/rocket-light.webp", "author": {"@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/"}, "about": {"@type": "SoftwareApplication", "@id": "https://hanxiao.io/omni/#app", "name": "Omni", "operatingSystem": "macOS 14 or later", "applicationCategory": "UtilitiesApplication", "url": "https://hanxiao.io/omni/"}}, {"@type": "HowTo", "name": "Find a moment in a video", "description": "How to find a scene in a video or a sentence in a voice recording on a Mac by describing it, without uploading the file and without a transcript.", "tool": {"@type": "HowToTool", "name": "Omni"}, "step": [{"@type": "HowToStep", "position": 1, "text": "Install it with brew install omni and add the folder the videos and recordings are in."}, {"@type": "HowToStep", "position": 2, "text": "Describe the scene or what was said: “rocket lifting off”, “what time is the ferry”. Ask the way you would ask a person."}, {"@type": "HowToStep", "position": 3, "text": "Add type:video or type:audio to see only those."}, {"@type": "HowToStep", "position": 4, "text": "Read the Match column. “Frame at 4:00” is a scene, “Speech at 2:00” is something said, and the time is where that part begins."}, {"@type": "HowToStep", "position": 5, "text": "Press the space bar to look, or Return to open it. A long recording opens in QuickTime Player at the part that matched."}]}]}</script>
+</head>
+<body>
+  <header class="bar" id="bar"><div class="wrap">
+    <a class="brand" href="../../"><img src="../../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+    <nav aria-label="Pages"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <a class="btn go small" href="../../#download">Download</a>
+  </div></header>
+  <main class="wrap doc guide">
+<p class="crumbs"><a href="../../">Omni</a> <span aria-hidden="true">/</span> <a href="../">Guides</a></p>
+<h1>Find a moment in a video</h1>
+<p class="intro">A folder of clips called MVI_0193 to MVI_0412, and you need the one where the rocket lifts off. Omni looks at the frames of a video and listens to its sound, so you can describe what you see or what is said.</p>
+<div class="cols"><ul class="toc"><li><a href="#what-macos-does">What macOS does</a></li><li><a href="#with-omni">With Omni</a></li><li><a href="#what-it-gets-wrong">What it gets wrong</a></li></ul><div class="text">
+<figure><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/clips/rocket-dark.webp?v=6f5598d2"><img src="../../assets/clips/rocket-light.webp?v=dffb62ed" width="2240" height="1400" loading="eager" style="--at:48%" alt="“rocket lifting off” finds NASA’s film of the Apollo 11 launch. The film is opened with the space bar."></picture><figcaption>“rocket lifting off” finds NASA’s film of the Apollo 11 launch. The film is opened with the space bar.</figcaption></figure>
+<h2 id="what-macos-does">What macOS does</h2>
+<p>For videos in your Photos library, Photos finds a key moment from a description when Apple Intelligence is on, and since macOS 27.3 Siri AI <a href="https://support.apple.com/en-us/127257">finds videos by describing them</a>. For recordings made in Voice Memos, the app <a href="https://support.apple.com/guide/voice-memos/view-a-transcription-of-a-recording-vm4a03609f0d/mac">searches the titles and the transcripts</a>.</p>
+<p>Clips in a folder, a drive full of footage or a recording from another app are in neither.</p>
+<h2 id="with-omni">With Omni</h2>
+<ol><li>Install it with <code>brew install omni</code> and add the folder the videos and recordings are in.</li><li>Describe the scene or what was said: “rocket lifting off”, “what time is the ferry”. Ask the way you would ask a person.</li><li>Add <code>type:video</code> or <code>type:audio</code> to see only those.</li><li>Read the Match column. “Frame at 4:00” is a scene, “Speech at 2:00” is something said, and the time is where that part begins.</li><li>Press the space bar to look, or Return to open it. A long recording opens in QuickTime Player at the part that matched.</li></ol>
+<figure><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/clips/ferry-dark.webp?v=ba7f8b0c"><img src="../../assets/clips/ferry-light.webp?v=74908bf8" width="2240" height="1400" loading="lazy" style="--at:48%" alt="The time of the ferry is only said out loud, in a voice memo called “Voice memo 14”."></picture><figcaption>The time of the ferry is only said out loud, in a voice memo called “Voice memo 14”.</figcaption></figure>
+<p>It reads MP4, MOV, M4V, MKV, WebM, AVI and MPEG video, and MP3, M4A, WAV, AAC, FLAC, OGG, AIFF and CAF sound.</p>
+<h2 id="what-it-gets-wrong">What it gets wrong</h2>
+<ul><li>The time is a part of the film, not a frame. Pictures are matched four minutes at a time and speech one minute at a time. A shorter clip is one piece, and says only “Video”.</li><li>By default it looks at 32 frames in each four minutes, one every seven or eight seconds. Something that is on screen for two seconds can fall between them.</li><li>It matches the meaning of speech and keeps no transcript, so it is not the tool for an exact quotation. On our nine spoken questions the right recording came first for six, and for seven with the larger model, Small.</li><li>Video takes longer to index than photos: every clip has to be decoded.</li></ul>
+<p class="fine">Last changed December 26, 2026. Something wrong here? <a href="https://github.com/hanxiao/omni-macos/issues">Tell us</a>.</p>
+<nav class="others" aria-label="Other guides"><h2>Other guides</h2><ul><li><a href="../spotlight-cannot-find-file/">When Spotlight can’t find a file</a> How to repair Spotlight, and what to use when you forgot the words.</li><li><a href="../find-photos-by-description-mac/">Find a photo by describing it</a> Pictures in any folder, or in your Photos library, by what they show.</li><li><a href="../search-scanned-pdfs-mac/">Search scanned PDFs</a> Find a page in a folder of scans, and turn it into text.</li><li><a href="../search-screenshots-mac/">Find an old screenshot</a> Screenshots by their words or picture, and your screen last week.</li><li><a href="../search-mac-files-from-claude-codex-cursor/">Let your agent search your files</a> One local search for Claude, Codex, Cursor and scripts.</li><li><a href="../search-files-on-another-mac/">Search your other Mac</a> One search over this Mac and the ones you link with it.</li></ul></nav>
+</div></div>
+  </main>
+  <footer class="wrap foot"><a href="../../">Overview</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="../../llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
+  <script src="../../assets/site.js?v=33964468" defer></script>
+</body>
+</html>

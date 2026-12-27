@@ -12,7 +12,7 @@ Documents, photos, audio and video. **All on your Mac's GPU or Neural Engine (AN
 brew install omni
 ```
 
-**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)**
+**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Guides](https://hanxiao.io/omni/guides/)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Sponsor](https://github.com/sponsors/hanxiao)**
 
 <br>
 
@@ -35,8 +35,9 @@ on Apple silicon with macOS 14 or later, and updates itself.
 
 A [film of two and a half minutes](https://hanxiao.io/omni/#films) shows how it works.
 
-On first launch Omni downloads the embedding model (Nano, 1.9 GB, or Small, 3.1 GB) and, optionally,
-the OCR model (4.5 GB) and the decision model (16.1 GB) from the releases of this repository. Indexing and search then work with the network off.
+On first launch Omni downloads the embedding model (Nano, 0.4 GB, or Small, 1.3 GB; its part for sound, 0.8 GB, once a
+folder holds a recording or a video) and, optionally, the OCR model (4.5 GB) and the decision model (16.1 GB) from the
+releases of this repository. Indexing and search then work with the network off.
 
 ## Features
 
@@ -207,7 +208,15 @@ for agents.
 
 Claude Desktop, which starts its servers as commands, takes `omni mcp`: open `omni-mcp-<version>.mcpb`
 from the [latest release](https://github.com/hanxiao/omni-macos/releases/latest), or copy the lines
-under Settings > Serving > MCP. It needs no HTTP server.
+under Settings > Serving > MCP. It needs no HTTP server. Codex and Cursor start the same command:
+[how to connect each agent](https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/).
+
+As a plugin or a skill:
+
+```sh
+claude plugin install omni-macos --marketplace hanxiao/omni-macos   # Claude Code
+npx skills add hanxiao/omni-macos                                   # agents that read SKILL.md
+```
 
 | Tool | Function |
 | --- | --- |
