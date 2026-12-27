@@ -27,6 +27,7 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_omni-link._tcp</string>
+		<string>_omni-near._tcp</string>
 	</array>
 </dict>
 </plist>

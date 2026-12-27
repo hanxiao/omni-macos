@@ -208,6 +208,7 @@ is what makes a rising count roll up and a falling rate roll down.
 
 ## Settings window, audited pane by pane (2026-09-11)
 
+(Eight at `width: 540` since 2026-12-26, with Linked Macs.)
 Seven tabs is the ceiling at `width: 480`. An eighth (a "General" tab, since removed) pushed
 SERVING behind an overflow chevron, where a whole pane only opens as a popover outside the window.
 If a tab is ever added, one has to go or the window has to get wider - check the strip, the

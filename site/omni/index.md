@@ -38,7 +38,7 @@ Open one and you are there: Preview on the page with the words highlighted, your
 ## Two short films
 
 - [How Omni works](https://hanxiao.io/omni/assets/omni-intro.mp4): Why everything stays on the Mac, how a passage is stored only once, and how indexing makes way while you type.
-- [Linked Macs](https://hanxiao.io/omni/assets/omni-linked-macs.mp4): Link two Macs with a six-digit code and one search covers both. Each searches its own index, and they talk directly over TLS 1.3.
+- [Linked Macs](https://hanxiao.io/omni/assets/omni-linked-macs.mp4): Link two Macs with a six-digit code and one search covers both. Each searches its own index, and they talk over TLS 1.3, straight or through another of your Macs.
 
 ## Your agents get the same search
 
@@ -71,7 +71,7 @@ Indexing, search, tagging and OCR run on the Mac. There is no account and no ana
 | --- | --- |
 | First launch | Downloads the search model: 1.9 GB, or 3.1 GB for the larger one. The OCR and decision models are optional downloads. |
 | Once a day | Asks this site whether there is a newer version, and downloads it if you say so. |
-| If you link a Mac | Your two Macs talk directly, encrypted, with keys pinned when you link them. |
+| If you link a Mac | Your Macs talk to each other, encrypted, with keys pinned when you link them. |
 | If you connect an agent | Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it. |
 | If you share a benchmark | Sends the timings with your chip, memory and macOS version. Off by default. |
 
@@ -171,13 +171,17 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **What are Linked Macs?** Federated search across your Macs. Link another Mac running Omni, and every search here also searches there, on that Mac's own index and GPU. Its results join yours as they arrive, and its folders, its Screenshots timeline and, where it allows it, its Clipboard appear in the sidebar under Linked Macs.
 
-**How do I link a Mac?** Choose File > Link a Mac... on both Macs. On one, pick the other Mac from the list and click Link; it shows a six-digit code, which you type on the other. A Mac on another network can be linked by its name or address, for example over Tailscale or another VPN you already use.
+**How do I link a Mac?** Choose File > Link a Mac... on both Macs. On one, tick the other Mac in the list and click Link; it shows a six-digit code, which you type on the other. Tick several to link them in one go, each with its own code. A Mac on another network can be linked by its name or address, for example over Tailscale or another VPN you already use.
 
-**Do linked Macs work on different networks?** Yes, when a VPN such as Tailscale joins them. Omni keeps every address of a linked Mac, so two Macs linked at home find each other over the VPN too. What a Mac shares from another network is off until you allow it: right-click the other Mac in the sidebar and choose Allow from Other Networks. It is on from the start for Macs you link over the VPN.
+**Do linked Macs work on different networks?** Yes, in two ways. A VPN such as Tailscale can join them: Omni keeps every address of a linked Mac, so two Macs linked at home find each other over the VPN too. Or a third Mac linked with both can connect them: turn on Relay for linked Macs there, in Settings > Linked Macs. What a Mac shares from another network is off until you allow it: right-click the other Mac in the sidebar and choose Allow from Other Networks. It is on from the start for Macs you link over the VPN.
 
-**Is the link private?** No server is involved. Macs find each other on the local network with Bonjour, or by address, and talk directly over TLS 1.3 with each other's keys pinned at pairing. The code proves nobody sat in the middle while you linked, and a Mac accepts a link only while its own Link a Mac window is open.
+**Which connection do linked Macs use?** The one that measures best. Omni connects by whatever answers first, then times the other ways: the network both are on, direct Wi-Fi, an address on another network, or another linked Mac. Settings > Linked Macs shows the connection in use and lets you choose one.
 
-**What can a linked Mac reach?** Only what you allow, per Mac: right-click it in the sidebar for Allow Searching This Mac, Allow Opening Files, Allow Clipboard History and Allow from Other Networks. Allow Clipboard History is off until you turn it on. Beyond that it reaches only what is in this Mac's index: its files and its screenshots. Files opened from a linked Mac arrive as read-only copies.
+**What is direct Wi-Fi, and does it slow my Wi-Fi?** Apple's Wi-Fi link from Mac to Mac, the one AirDrop uses. Omni uses it for two Macs near each other that can't connect over the network, as on Wi-Fi that keeps devices apart. Your Wi-Fi keeps working. While the link is up some of its packets wait up to a tenth of a second longer, and copying a large file over it slows other downloads. Omni looks for a few seconds each minute, and only while a linked Mac is not on your network.
+
+**Is the link private?** No server of ours is involved. Macs find each other on the local network with Bonjour, over direct Wi-Fi, or by address, and talk over TLS 1.3 with each other's keys pinned when you link them. A Mac that relays for two others passes on data it can't read. The code proves nobody sat in the middle while you linked. A Mac accepts a link only while its own Link a Mac window is open, or from a Mac that one of its linked Macs vouches for. If you turn on Link relayed Macs without a code, any Mac linked with your relay can link with this one, so turn it on only among your own Macs.
+
+**What can a linked Mac reach?** Only what you allow, per Mac: in Settings > Linked Macs, or right-click it in the sidebar for Allow Searching This Mac, Allow Opening Files, Allow Clipboard History and Allow from Other Networks. Allow Clipboard History is off until you turn it on. Beyond that it reaches only what is in this Mac's index: its files and its screenshots. Files opened from a linked Mac arrive as read-only copies.
 
 **Do both Macs need the same model?** No. When both run the same model, their results are mixed into one list by score. Otherwise each linked Mac's results are listed as their own group under its name. Searching with a picture works too: each Mac reads it with its own model.
 

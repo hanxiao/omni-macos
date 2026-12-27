@@ -10,7 +10,8 @@ enum LinkTLS {
     static let exporterLabel = "EXPORTER-omni-link-pairing"
 
     /// `accept` sees the peer's X9.63 public key and answers whether this handshake may complete.
-    static func parameters(identity: LinkIdentity, queue: DispatchQueue,
+    /// `wifi`: over the direct link between two Macs' Wi-Fi (LinkWiFi), on that interface when it is known.
+    static func parameters(identity: LinkIdentity, queue: DispatchQueue, wifi: Bool = false, on interface: NWInterface? = nil,
                            accept: @escaping @Sendable (Data) -> Bool) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         let so = tls.securityProtocolOptions
@@ -37,7 +38,8 @@ enum LinkTLS {
         tcp.keepaliveCount = 2
         tcp.connectionTimeout = 5
         let params = NWParameters(tls: tls, tcp: tcp)
-        params.includePeerToPeer = false
+        params.includePeerToPeer = wifi
+        params.requiredInterface = interface
         return params
     }
 

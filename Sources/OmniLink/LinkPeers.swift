@@ -30,6 +30,15 @@ public struct LinkPeer: Codable, Sendable, Identifiable, Equatable {
     /// It shares with this Mac, but not from the network this Mac is on now.
     public var theyAllowHereOnly: Bool?
     public var theyAllowClipboard: Bool?
+    /// This Mac may do that from any network. nil: it has not said, being from before it did.
+    public var theyAllowElsewhere: Bool?
+    /// Its Omni takes connections that a linked Mac carries (LinkRelay). nil: one from before that.
+    public var takesRelay: Bool?
+    /// Its Omni looks for others over the direct Wi-Fi link (LinkWiFi). nil: one from before that.
+    public var takesWiFi: Bool?
+    /// How this Mac reaches it: nil whatever works, directly first; `directly`; or the id of the linked Mac to go through.
+    public var route: String?
+    public static let directly = "direct"
     public var linkedAt: Date
 
     public init(id: String, publicKey: Data, name: String, model: String, host: String? = nil, port: UInt16? = nil,
@@ -54,6 +63,8 @@ public struct LinkPeer: Codable, Sendable, Identifiable, Equatable {
     func maySearch(here: Bool) -> Bool { allowSearch && (here || allowElsewhere == true) }
     func mayFetch(here: Bool) -> Bool { allowFetch && maySearch(here: here) }
     func maySeeClipboard(here: Bool) -> Bool { allowClipboard == true && maySearch(here: here) }
+    /// May this Mac carry a connection to or from it? Not one to somewhere this Mac was told it may not be.
+    func mayRelay(here: Bool) -> Bool { here || allowElsewhere == true }
 }
 
 /// The linked Macs, in one 0600 JSON file. Thread-safe; every write persists.
@@ -69,7 +80,7 @@ public struct LinkPeer: Codable, Sendable, Identifiable, Equatable {
 /// is the safe side for this session; `saveFailure` says it is not on disk, and every later write,
 /// and `retrySave`, tries again.
 public final class LinkPeerStore: @unchecked Sendable {
-    private let url: URL
+    let url: URL
     private let lock = NSLock()
     private var peers: [LinkPeer]
     /// Why the file could not be read, while it cannot: nothing is written over it.
@@ -187,4 +198,35 @@ public enum RemotePath {
     }
 
     public static func peer(of s: String) -> String? { parse(s)?.peer }
+}
+
+/// The Macs a linked Mac offered to connect this one with that are not to be linked: the user said Not Now, or
+/// unlinked one. By id, in one 0600 JSON file beside the peers. Without it an unlinked Mac was back in a second.
+final class LinkRefusals: @unchecked Sendable {
+    enum By: String, Codable {
+        /// Refused on this Mac: it is not asked, not shown again, and refused when it asks.
+        case here
+        /// Refused on that one: not asked, and welcome when it does.
+        case there
+    }
+    private let url: URL
+    private let lock = NSLock()
+    private var refused: [String: By] = [:]
+
+    init(url: URL) {
+        self.url = url
+        if case .read(let d) = LinkFile.read(url), let r = try? JSONDecoder().decode([String: By].self, from: d) { refused = r }
+    }
+
+    subscript(_ id: String) -> By? {
+        get { lock.withLock { refused[id] } }
+        set {
+            lock.withLock {
+                guard refused[id] != newValue else { return }
+                refused[id] = newValue
+                // Lost, it asks once more after a relaunch.
+                if let d = try? JSONEncoder().encode(refused) { try? LinkFile.write(d, to: url) }
+            }
+        }
+    }
 }

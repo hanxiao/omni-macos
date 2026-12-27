@@ -115,7 +115,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,315 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,339 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -337,6 +337,8 @@ codebase were already measured there, and many were rejected.
   while the machine was already under jetsam pressure. Linked Macs on one Mac: `-omni.link.port`,
   `-omni.link.name`, `-omni.link.bonjour NO`. Clipboard capture under test: `-omni.clipboard.pasteboard <name>`
   (a named pasteboard; never the user's).
+- NEVER TURN WI-FI OFF OR CHANGE A MAC'S NETWORK SETTINGS (Han, 2026-12-26), here or on a Mac reached from here: the
+  session itself runs over it. "Offline" in a test is a process stopped or an address that does not answer.
 - NEVER ANSWER A TCC OR FOLDER PROMPT FOR THE USER. Test files live outside the XCUITest runner's
   sandbox container, and UI/chaos suites drive a renamed copy (`Scripts/chaos-app.sh`,
   `io.hanxiao.omni.chaos`): by the real bundle id, `launch()` quits the user's Omni. The copy has none
@@ -550,7 +552,9 @@ codebase were already measured there, and many were rejected.
   security checks against a real app, and a picture each Mac embeds with its own model (what goes to
   which Omni, older ones too, run pair by pair), and on more than one network (the addresses kept, what an
   unknown Mac gets, Allow from Other Networks; `-omni.link.elsewhere YES` in a test), and a linked Mac's
-  clipboard (a grant of its own, windows only) and screenshot timeline.
+  clipboard (a grant of its own, windows only) and screenshot timeline, and through another Mac (one carries the
+  connection of two others and cannot read it; linked with a code or without; one sheet for several; the way that measures best; the
+  direct Wi-Fi link and what it costs; the map in Settings).
 - Also: `docs/OCR.md` (the OCR port's design and numbers), `docs/DECISION.md` (jina-decision-v1: the
   port, its quantization, speed, the Neural Engine, serving), `docs/schema-v5.md`, `docs/clipboard.md`,
   `docs/CLI.md` (the command line, its socket, and why `omni` never `open`s a running app).

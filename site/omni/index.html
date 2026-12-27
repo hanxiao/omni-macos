@@ -208,7 +208,7 @@
           <div class="film-box">
             <button class="film" data-film="assets/omni-linked-macs.mp4?v=3e87ce0b" data-vtt="assets/omni-linked-macs.vtt?v=64375bdb" aria-label="Play the Linked Macs film, 1 minute 17 seconds"><img src="assets/omni-linked-poster.jpg?v=e37f105d" width="1280" height="720" loading="lazy" alt="Two cut-paper moles in their burrows, joined by a tunnel under two Macs" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:17</span></button>
             <h3>Linked Macs</h3>
-            <p>Link two Macs with a six-digit code and one search covers both. Each searches its own index, and they talk directly over TLS 1.3.</p>
+            <p>Link two Macs with a six-digit code and one search covers both. Each searches its own index, and they talk over TLS 1.3, straight or through another of your Macs.</p>
           </div>
         </div>
       </div>
@@ -269,7 +269,7 @@ Ava Moreno | Bride | 4 | Vegetarian | Yes
           <tbody>
             <tr><th scope="row">First launch</th><td>Downloads the search model: 1.9 GB, or 3.1 GB for the larger one. The OCR and decision models are optional downloads.</td></tr>
             <tr><th scope="row">Once a day</th><td>Asks this site whether there is a newer version, and downloads it if you say so.</td></tr>
-            <tr><th scope="row">If you link a Mac</th><td>Your two Macs talk directly, encrypted, with keys pinned when you link them.</td></tr>
+            <tr><th scope="row">If you link a Mac</th><td>Your Macs talk to each other, encrypted, with keys pinned when you link them.</td></tr>
             <tr><th scope="row">If you connect an agent</th><td>Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it.</td></tr>
             <tr><th scope="row">If you share a benchmark</th><td>Sends the timings with your chip, memory and macOS version. Off by default.</td></tr>
           </tbody>
@@ -288,7 +288,7 @@ Ava Moreno | Bride | 4 | Vegetarian | Yes
       <div class="wrap">
         <h2 id="faq-title">Questions</h2>
         <div class="qa"><!-- build:faq --><details><summary>Does anything leave my Mac?</summary><div class="a">Not from indexing, search, tagging or OCR: they run on the Mac. The network is used to download models, to check for a new version once a day, and to talk to Macs you link, directly and encrypted. Benchmark timings are sent only if you turn on Share results. With the network off, everything but those keeps working.</div></details><details><summary>How is Omni different from Spotlight?</summary><div class="a">Spotlight is quick at app names, file names and exact words. Omni compares the meaning of what you type with what is in each file, so it finds a photo by what it shows, a recording by what is said in it and a note written in another language, and it names the page, line or moment. The two work side by side.</div></details><details><summary>Which Macs does Omni run on?</summary><div class="a">Any Mac with Apple silicon (M1 or later) on macOS 14 or later. The optional decision model needs 32 GB of memory or more.</div></details><details><summary>What does Omni download on first launch?</summary><div class="a">The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (1.9 GB) or Small (3.1 GB). The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.</div></details><details><summary>How long does the first index take?</summary><div class="a">It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.</div></details><details><summary>How do I connect Claude Code or another MCP client?</summary><div class="a">In Settings &gt; Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni <code>http://127.0.0.1:51234/mcp</code>. Claude Desktop installs Omni from the .mcpb file of the latest release instead, and needs no server.</div></details><details><summary>What does Omni cost?</summary><div class="a">Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.</div></details><details><summary>How do I remove Omni?</summary><div class="a">Quit it and drag it from Applications to the Trash. The models, the index and the caches are in ~/Library/Application Support/Omni; delete that folder too. Your own files are never changed by indexing.</div></details><!-- /build:faq --></div>
-        <!-- build:more-faq --><p class="after"><a href="help/">All 79 questions and answers</a></p><!-- /build:more-faq -->
+        <!-- build:more-faq --><p class="after"><a href="help/">All 81 questions and answers</a></p><!-- /build:more-faq -->
       </div>
     </section>
 

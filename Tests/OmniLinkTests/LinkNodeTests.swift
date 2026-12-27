@@ -361,17 +361,29 @@ final class LinkNodeTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    /// A node that neither Bonjour nor its own word gives an address: 5 runs in 25 under load reached the other one
+    /// round the proxy that was to stand between them.
+    private func quiet(_ name: String) throws -> Node { try Node(name, bonjour: false) { $0.ownAddresses = { [] } } }
+
+    /// Stopped first: a hello from `b` on the way puts its own port back.
+    private func restart(_ a: Node, reaching b: Node, at port: UInt16) {
+        a.node.stop()
+        a.node.peers.update(b.id) { $0.host = "127.0.0.1"; $0.port = port }
+        a.node.reconcile()
+    }
+
     /// A byte flipped on the wire after the handshake: TLS's record authentication fails, the
     /// connection dies, and the call reports it - nothing altered gets through.
     func testFlippedByteKillsTheConnection() async throws {
-        let a = try Node("A"), b = try Node("B")
+        let a = try quiet("A"), b = try quiet("B")
         _ = try await pair(a, b)
         b.node.setPairingWindow(false)
         // Route A's link to B through a TCP proxy that can flip a byte.
         let proxy = try FlipProxy(to: b.node.port!)
-        a.node.peers.update(b.id) { $0.host = "127.0.0.1"; $0.port = proxy.port }
-        a.node.stop(); a.node.reconcile()
-        until("online through the proxy", timeout: 15) { a.node.state(of: b.id) == .online }
+        for _ in 0 ..< 6 where proxy.bytes.get() == 0 {     // one that was being answered as A stopped still does
+            restart(a, reaching: b, at: proxy.port)
+            until("online through the proxy", timeout: 15) { a.node.state(of: b.id) == .online }
+        }
         XCTAssertGreaterThan(proxy.bytes.get(), 0, "traffic is going through the proxy")
         _ = try await a.node.call(b.id, "echo", LinkMessage(body: Data("before".utf8)), timeout: 5)
         proxy.armed.set(true)
@@ -396,15 +408,14 @@ final class LinkNodeTests: XCTestCase, @unchecked Sendable {
         // (the hello handler, in this release and the one before). When that direct link was the one
         // that stayed up, swallowing the proxy's bytes changed nothing, no ping failed, and A rightly
         // kept B online: 2 to 5 runs in 25 under load. So the bytes are watched first, and the restart
-        // repeated until the proxy carries the pings. Bonjour off: it is a third way between them.
-        let a = try Node("A", bonjour: false), b = try Node("B", bonjour: false)
+        // repeated until the proxy carries the pings.
+        let a = try quiet("A"), b = try quiet("B")
         _ = try await pair(a, b)
         b.node.setPairingWindow(false)
         let proxy = try FlipProxy(to: b.node.port!)
-        a.node.peers.update(b.id) { $0.host = "127.0.0.1"; $0.port = proxy.port }
         var viaProxy = false
         for _ in 0 ..< 6 where !viaProxy {
-            a.node.stop(); a.node.reconcile()
+            restart(a, reaching: b, at: proxy.port)
             until("online through the proxy", timeout: 15) { a.node.state(of: b.id) == .online }
             usleep(1_000_000)   // B's dial back, when it comes, has come and settled
             let before = proxy.bytes.get()
@@ -561,11 +572,13 @@ final class LinkNodeTests: XCTestCase, @unchecked Sendable {
 final class FlipProxy: @unchecked Sendable {
     let listener: NWListener
     let armed = Locked(false), flipped = Locked(false), bytes = Locked(0), blackhole = Locked(false)
+    /// Seconds that each piece waits.
+    let delay = Locked(0.0)
     private let q = DispatchQueue(label: "flip")
     var port: UInt16 { listener.port!.rawValue }
     init(to target: UInt16) throws {
         listener = try NWListener(using: .tcp, on: .any)
-        listener.newConnectionHandler = { [q, armed, flipped, bytes, blackhole] down in
+        listener.newConnectionHandler = { [q, armed, flipped, bytes, blackhole, delay] down in
             let up = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: target)!, using: .tcp)
             @Sendable func pump(_ from: NWConnection, _ to: NWConnection, flip: Bool) {
                 from.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, err in
@@ -575,7 +588,8 @@ final class FlipProxy: @unchecked Sendable {
                             data[data.startIndex + data.count / 2] ^= 0x40
                             flipped.set(true)
                         }
-                        to.send(content: data, completion: .idempotent)
+                        let wait = delay.get()
+                        if wait > 0 { q.asyncAfter(deadline: .now() + wait) { [data] in to.send(content: data, completion: .idempotent) } } else { to.send(content: data, completion: .idempotent) }
                     }
                     if done || err != nil { to.cancel(); from.cancel(); return }
                     pump(from, to, flip: flip)

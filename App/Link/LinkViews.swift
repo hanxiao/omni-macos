@@ -4,202 +4,6 @@ import OmniKit
 import OmniLink
 import SwiftUI
 
-// MARK: - The Link a Mac window
-
-/// Pairing (docs/notes/link.md, "Pairing"), laid out like Finder's Connect to Server: a list,
-/// an address field, Cancel and a default button. Open on BOTH Macs: while it is open this Mac is
-/// visible and accepts a request. The Mac that starts shows six digits; the other asks for them.
-struct LinkSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
-    @State private var picked: String?
-    @State private var typed = ""
-    @State private var typedError: String?
-    @FocusState private var codeFocused: Bool
-    @State private var hugIn = false
-
-    private var link: LinkController { model.link }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let req = link.incoming {
-                incoming(req)
-            } else if let name = link.incomingLinked {
-                linked(name, "\(name) can now search this Mac.", again: nil)
-            } else if let out = link.outgoing, out.linked {
-                linked(out.name, "Searches here now include \(out.name).", again: { link.cancelPairing() })
-            } else if let out = link.outgoing {
-                outgoing(out)
-            } else if let msg = link.incomingMessage {
-                Text(msg).font(.headline)
-                buttons { Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
-            } else {
-                choose
-            }
-        }
-        .padding(20)
-        .frame(width: 420)
-        .onAppear { link.setWindowOpen(true) }
-        .onDisappear { link.setWindowOpen(false) }
-    }
-
-    private func buttons(@ViewBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 8) { Spacer(); content() }.padding(.top, 4)
-    }
-
-    // Pick a Mac nearby, or type an address.
-    @ViewBuilder private var choose: some View {
-        @Bindable var link = model.link
-        Text("Link a Mac").font(.headline)
-        List(link.available, selection: $picked) { mac in
-            Label(mac.name, systemImage: "desktopcomputer").tag(mac.id)
-        }
-        .modifier(NearbyListFrame(empty: link.available.isEmpty))
-        .frame(height: 132)
-        .overlay {
-            if link.available.isEmpty {
-                VStack(spacing: 8) {
-                    if let issue = link.discoveryIssue {
-                        Text(issue).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    } else {
-                        ProgressView().controlSize(.small)
-                        Text("Open Link a Mac on the other Mac").foregroundStyle(.secondary)
-                    }
-                }
-                .font(.callout)
-                .padding(.horizontal, 12)
-            }
-        }
-        .onChange(of: picked) { _, p in if p != nil { address = "" } }
-        .onChange(of: link.available) { _, now in
-            if let id = picked, !now.contains(where: { $0.id == id }) { picked = nil }
-        }
-        TextField("Name or address", text: $address)
-            .textFieldStyle(.roundedBorder)
-            .onChange(of: address) { _, a in if !a.isEmpty { picked = nil } }
-            .onSubmit(start)
-        Toggle("Allow linked Macs to search this Mac", isOn: $link.alsoShare)
-        HStack(spacing: 8) {
-            Text(link.port.map { "\(link.name) \u{00B7} port \(String($0))" } ?? link.name)
-                .font(.caption).foregroundStyle(.secondary)
-            Spacer()
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-            Button("Link", action: start).keyboardShortcut(.defaultAction)
-                .disabled(!canStart)
-        }
-        .padding(.top, 4)
-    }
-
-    /// A picked Mac that has since gone from the list is not something to link with.
-    private var canStart: Bool {
-        if let id = picked { return link.available.contains { $0.id == id } }
-        return !address.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    private func start() {
-        if let id = picked, let mac = link.available.first(where: { $0.id == id }) {
-            link.pair(mac.endpoint, name: mac.name)
-        } else if !address.trimmingCharacters(in: .whitespaces).isEmpty {
-            link.pair(address: address)
-        }
-    }
-
-    // This Mac asked: show the code, or how it went.
-    @ViewBuilder private func outgoing(_ out: LinkController.Outgoing) -> some View {
-        if let err = out.error {
-            Text("Couldn\u{2019}t link with \(out.name)").font(.headline)
-            Text(err).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            buttons {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Back") { link.cancelPairing() }.keyboardShortcut(.defaultAction)
-            }
-        } else if let code = out.code {
-            Text("Enter this code on \(out.name)").font(.headline)
-            CodeBoxes(digits: code)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(LinkPairing.display(code))
-                .accessibilityIdentifier("link.shownCode")
-            buttons { Button("Cancel") { link.cancelPairing() }.keyboardShortcut(.cancelAction) }
-        } else {
-            Text("Link a Mac").font(.headline)
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Connecting to \(out.name)\u{2026}").foregroundStyle(.secondary)
-            }
-            buttons { Button("Cancel") { link.cancelPairing() }.keyboardShortcut(.cancelAction) }
-        }
-    }
-
-    // Linked, on either Mac: the family's mole, twice, hugging - the way the app marks every state
-    // that has a picture (template-rendered, monochrome), centered over a Tahoe alert's button row.
-    @ViewBuilder private func linked(_ name: String, _ detail: String, again: (() -> Void)?) -> some View {
-        VStack(spacing: 6) {
-            Image("MoleHug").renderingMode(.template).resizable().scaledToFit()
-                .frame(height: 68).foregroundStyle(.secondary)
-                .scaleEffect(hugIn ? 1 : 0.8).opacity(hugIn ? 1 : 0)
-                .padding(.bottom, 8)
-                .accessibilityHidden(true)
-            Text("Linked with \(name)").font(.title3.weight(.semibold))
-            Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 8)
-        .onAppear { withAnimation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.35)) { hugIn = true } }
-        .onDisappear { hugIn = false }
-        HStack(spacing: 10) {
-            if let again {
-                Button(action: again) { Text("Link Another").frame(maxWidth: .infinity) }
-                    .modifier(AlertButton(prominent: false))
-            }
-            Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
-                .keyboardShortcut(.defaultAction)
-                .modifier(AlertButton(prominent: true))
-        }
-        .controlSize(.large)
-        .padding(.top, 10)
-    }
-
-    // The other Mac asked; type what it shows.
-    @ViewBuilder private func incoming(_ req: IncomingPairing) -> some View {
-        Text("Enter the code shown on \(req.name)").font(.headline)
-        // The boxes show what is typed; the field underneath takes the keys (and a paste), clear
-        // so its own caret and text never show. Digits only, six at most.
-        CodeBoxes(digits: LinkPairing.normalize(typed), active: codeFocused ? LinkPairing.normalize(typed).count : nil)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .overlay {
-                TextField("", text: $typed)
-                    .textFieldStyle(.plain)
-                    .foregroundStyle(.clear).tint(.clear)
-                    .focused($codeFocused)
-                    .onSubmit(submit)
-                    .onChange(of: typed) { _, t in
-                        let d = String(LinkPairing.normalize(t).prefix(6))
-                        if d != t { typed = d }
-                    }
-                    .accessibilityLabel("Code")
-                    .accessibilityIdentifier("link.code")
-            }
-            .onTapGesture { codeFocused = true }
-            .onAppear { typed = ""; typedError = nil; codeFocused = true }
-        if let typedError { Text(typedError).font(.callout).foregroundStyle(.red) }
-        buttons {
-            Button("Decline") { link.declineIncoming(); typed = "" }.keyboardShortcut(.cancelAction)
-            Button("Link", action: submit).keyboardShortcut(.defaultAction)
-                .disabled(LinkPairing.normalize(typed).count != 6)
-        }
-    }
-
-    private func submit() {
-        typedError = link.submit(typed)
-        if typedError != nil { typed = "" }
-    }
-}
-
 // MARK: - Browsing a linked Mac
 
 /// A linked Mac, or a folder on it, when the box is empty: its sources at the top, then folders
@@ -526,10 +330,29 @@ enum LinkedMacIcon {
                 "On \(p.name), right-click \(link.name) and choose Allow from Other Networks.")
     }
 
+    /// "Connected through Studio".
+    @MainActor private static func connected(_ link: LinkController, _ id: String) -> String {
+        switch link.ways[id] {
+        case .wifi: "Connected over direct Wi-Fi"
+        case .elsewhere: "Connected over another network"
+        case .through(let v): "Connected through \(link.name(of: v))"
+        case .network, nil: "Connected"
+        }
+    }
+
+    /// The same, for a Mac not linked yet.
+    @MainActor static func way(_ link: LinkController, _ w: LinkWay) -> String {
+        switch w {
+        case .network, .elsewhere: "Nearby"
+        case .wifi: "Direct Wi-Fi"
+        case .through(let v): "Through \(link.name(of: v))"
+        }
+    }
+
     @MainActor static func status(_ link: LinkController, _ p: LinkPeer) -> String {
         switch link.state(p.id) {
         case .online:
-            guard !p.theyAllowSearch else { return "Connected" }
+            guard !p.theyAllowSearch else { return connected(link, p.id) }
             return p.theyAllowHereOnly == true ? "Shares only on the same network" : "Not sharing with this Mac"
         case .connecting: return "Connecting\u{2026}"
         case .offline: return "Offline"
@@ -537,76 +360,3 @@ enum LinkedMacIcon {
         }
     }
 }
-
-/// The list of Macs nearby. Tahoe's sheet is rounded and so is everything in it, and the system's
-/// bordered list is a square box with a hard rule: there the list is drawn inset in a rounded
-/// frame, at the code boxes' radius, and striped only once it has rows (the inset list's stripes
-/// are rounded bars, and two of them sat under the line that says where to look). Before Tahoe it
-/// is the bordered, striped list the system draws.
-private struct NearbyListFrame: ViewModifier {
-    let empty: Bool
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-            content.listStyle(.inset).alternatingRowBackgrounds(empty ? .disabled : .enabled)
-                .clipShape(shape).overlay { shape.strokeBorder(.separator) }
-        } else {
-            content.listStyle(.bordered).alternatingRowBackgrounds()
-        }
-    }
-}
-
-/// A Tahoe alert's button: Liquid Glass on macOS 26, the bordered pair before it.
-private struct AlertButton: ViewModifier {
-    let prominent: Bool
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            if prominent { content.buttonStyle(.glassProminent) } else { content.buttonStyle(.glass) }
-        } else {
-            if prominent { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
-        }
-    }
-}
-
-/// A pairing code as six boxes in two groups of three, the way macOS shows and asks for a
-/// verification code. Liquid Glass on macOS 26; a quiet fill before it. `active` is the box the next
-/// digit goes in, outlined in the accent colour while the field has focus.
-private struct CodeBoxes: View {
-    let digits: String
-    var active: Int? = nil
-
-    var body: some View {
-        HStack(spacing: 16) {
-            group(0); group(3)
-        }
-    }
-
-    private func group(_ from: Int) -> some View {
-        HStack(spacing: 8) {
-            ForEach(from ..< from + 3, id: \.self) { i in box(i) }
-        }
-    }
-
-    private func box(_ i: Int) -> some View {
-        let chars = Array(digits)
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return Text(i < chars.count ? String(chars[i]) : " ")
-            .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
-            .frame(width: 42, height: 54)
-            .modifier(CodeBoxSurface(shape: shape))
-            .overlay { if active == i { shape.strokeBorder(Color.accentColor, lineWidth: 2) } }
-            .animation(.snappy(duration: 0.15), value: active)
-    }
-}
-
-private struct CodeBoxSurface: ViewModifier {
-    let shape: RoundedRectangle
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content.background(.quaternary, in: shape)
-        }
-    }
-}
-

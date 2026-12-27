@@ -163,9 +163,11 @@ history enabled, copied text and images are stored as files and indexed. Both ke
 File > Link a Mac pairs two Macs running Omni with a six-digit code. A search on one Mac then also
 runs on the linked Mac, on its index and its hardware, and the files it returns open locally. Its
 screenshot timeline opens here too, and its clipboard history where that Mac allows it. Macs
-discover each other on the local network or connect by address over a VPN; a Mac shares from another
-network only when its Allow from Other Networks is on. The link uses TLS 1.3 with keys pinned at
-pairing.
+discover each other on the local network, over direct Wi-Fi, or connect by address over a VPN, and
+Omni uses the connection that measures best. A Mac linked with two others can connect them
+(Relay for linked Macs, in Settings) without being able to read what they send. A Mac shares from
+another network only when its Allow from Other Networks is on. The link uses TLS 1.3 with keys pinned
+at pairing.
 
 <p align="center">
   <a href="https://hanxiao.io/omni/assets/omni-linked-macs.mp4?v=3e87ce0b">

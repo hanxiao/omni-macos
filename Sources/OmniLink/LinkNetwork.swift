@@ -96,6 +96,20 @@ enum LinkNetwork {
         }
     }
 
+    /// How this Mac is connected with what is at the other end of `path`.
+    static func way(_ endpoint: NWEndpoint?, _ path: NWPath?, here: Bool) -> LinkWay {
+        guard case .hostPort(let host, _)? = endpoint else { return .elsewhere }
+        switch host {
+        case .ipv6(let a):
+            if let i = a.interface, LinkWiFi.isDirect(i) { return .wifi }
+            if a.isLoopback || a.asIPv4?.isLoopback == true { return .elsewhere }
+        case .ipv4(let a) where a.isLoopback: return .elsewhere
+        default: break
+        }
+        if let i = path?.availableInterfaces.first, path?.availableInterfaces.count == 1, LinkWiFi.isDirect(i) { return .wifi }
+        return here ? .network : .elsewhere
+    }
+
     /// The addresses another Mac may reach this one at, a VPN's among them: told to every linked Mac, so
     /// that one linked at home is still found when only the VPN joins the two.
     static func own() -> [String] { own(among: interfaces()) }

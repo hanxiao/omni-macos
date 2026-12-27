@@ -296,19 +296,25 @@ enum PerfScript {
         case "linkwindow":  // Link a Mac: open | close
             if arg == "open" { model.link.openWindow() } else if model.activeSheet == .link { model.activeSheet = nil }
         case "linkpair":    // start linking with the Mac at this address, as the window's Link button does
-            model.link.pair(address: arg)
-        case "linkcode":    // write the code this Mac shows, once it shows one, to <path>
+            model.link.link(address: arg)
+        case "linkcode":    // write the code this Mac shows, once it shows one, to <path>; of several, each to <path>-<that Mac's name>
             Task { @MainActor in
                 for _ in 0 ..< 300 {
-                    if let c = model.link.outgoing?.code { try? c.write(toFile: arg, atomically: true, encoding: .utf8); return }
+                    let codes = model.link.pairings.compactMap { p in if case .code(let c) = p.state { (p.name, c) } else { nil } }
+                    if !codes.isEmpty, codes.count == model.link.pairings.count {
+                        for (name, c) in codes { try? c.write(toFile: codes.count == 1 ? arg : "\(arg)-\(name)", atomically: true, encoding: .utf8) }
+                        return
+                    }
                     try? await Task.sleep(for: .milliseconds(100))
                 }
             }
-        case "linkaccept":  // type the code found in <path> into this Mac's request, as its user would
+        case "linkaccept":  // type the code found in <path> into this Mac's request, as its user would: <path>[|<the asking Mac's name>]
+            let where_ = arg.split(separator: "|").map(String.init)
             Task { @MainActor in
                 for _ in 0 ..< 300 {
-                    if model.link.incoming != nil, let c = try? String(contentsOfFile: arg, encoding: .utf8), c.count == 6 {
-                        let err = model.link.submit(c)
+                    if let p = model.link.pairings.first(where: { $0.state == .typing && (where_.count < 2 || $0.name == where_[1]) }),
+                       let c = try? String(contentsOfFile: where_[0], encoding: .utf8), c.count == 6 {
+                        let err = model.link.submit(c, for: p.id)
                         omniPerfLog("linkaccept submitted result=\(err ?? "linked")")
                         return
                     }
@@ -381,6 +387,25 @@ enum PerfScript {
         case "linkcopyclip":   // that menu's Copy, on result n that is a linked Mac's clip: first | n
             let clips = model.results.filter { LinkedPlaces.of($0.path)?.kind == "clipboard" }
             if let hit = arg == "first" ? clips.first : Int(arg).flatMap({ clips.indices.contains($0) ? clips[$0] : nil }) { model.copyRemoteClip(hit.path) }
+        case "linkrelay":   // Settings > Linked Macs, "Relay for linked Macs": on | off
+            model.link.relaysForOthers = arg == "on"
+        case "linkauto":    // the same pane's "Link relayed Macs without a code": on | off
+            model.link.linksOffered = arg == "on"
+        case "linkoffer":   // the sheet about the Macs that linked Macs offer: link | notnow, all of them; or the map's Link for the n-th
+            if arg == "notnow" { model.link.decline(model.link.asking); if model.activeSheet == .link { model.activeSheet = nil } }
+            else if arg == "link" { model.link.link(model.link.listed.map(\.id)) }
+            else if let o = Int(arg).flatMap({ model.link.offers.indices.contains($0) ? model.link.offers[$0] : nil }) { model.link.link(o) }
+            else { omniPerfLog("linkoffer: none") }
+        case "linkdecline": // the code sheet's Decline
+            for p in model.link.pairings where p.state == .typing { model.link.declineRequest(p.id) }
+        case "linkroute":   // linked Mac n's Connection: n:auto | n:direct | n:<m, the linked Mac to go through>
+            let parts = arg.split(separator: ":").map(String.init)
+            if let i = Int(parts[0]), model.link.peers.indices.contains(i), parts.count > 1 {
+                let m = Int(parts[1]).flatMap { model.link.peers.indices.contains($0) ? model.link.peers[$0].id : nil }
+                model.link.setRoute(model.link.peers[i].id, parts[1] == "auto" ? nil : parts[1] == "direct" ? LinkPeer.directly : m)
+            }
+        case "linkselect":  // the Mac selected on the map, by its name
+            NotificationCenter.default.post(name: .omniPerfLinkSelect, object: arg)
         case "linkreopen":  // what the end of an index move does to the link
             model.link.reopenAfterIndexMove()
         case "linkopen":    // what a click on a linked Mac's result does, with the open reported: first | n
@@ -391,13 +416,15 @@ enum PerfScript {
         case "linkcancel":  // the status line's Cancel
             model.cancelRemoteOpen()
         case "linkstate":   // what the Link window and the status line are working from
-            var parts = ["window=\(model.link.windowOpen)", "incoming=\(model.link.incoming?.name ?? "-")",
-                         "outgoing=\(model.link.outgoing.map { "\($0.name):\($0.code == nil ? "nocode" : "code"):\($0.error ?? "-"):\($0.linked)" } ?? "-")",
+            var parts = ["window=\(model.link.windowOpen)", "pairings=\(model.link.pairings.map { "\($0.name):\($0.state)" }.joined(separator: ","))",
+                         "listed=\(model.link.listed.map { "\($0.name) \(LinkedMacIcon.way(model.link, $0.way))" }.joined(separator: ","))",
                          "startFailure=\(model.link.startFailure ?? "-")", "port=\(model.link.port.map(String.init) ?? "-")",
                          "remoteError=\(model.remoteError ?? "-")", "remoteOpening=\(model.remoteOpening ?? "-")",
                          "scope=\(model.linkedScope?.peer ?? "-")", "scopeFailure=\(model.link.scopeFailure ?? "-")"]
+            parts.append("offers=" + model.link.offers.map { "\($0.name) via \(model.link.name(of: $0.via))\($0.refused ? " (refused)" : "")" }.joined(separator: ","))
+            parts.append("asking=" + model.link.asking.map { id in model.link.offers.first { $0.id == id }?.name ?? "?" }.joined(separator: ","))
             for p in model.link.peers {
-                parts.append("\(p.name):\(model.link.state(p.id)) theyAllow=\(p.theyAllowSearch)\(p.theyAllowHereOnly == true ? "(same network only)" : "") allow=\(p.allowSearch) elsewhere=\(p.allowElsewhere == true) at=\(p.host ?? "-") mixable=\(model.link.mixable[p.id].map(String.init) ?? "nil") media=\(model.link.sharesMedia[p.id].map(String.init) ?? "nil") fuses=\(model.link.fusesText[p.id].map(String.init) ?? "nil") sources=\(model.link.sources[p.id]?.count ?? -1)")
+                parts.append("\(p.name):\(model.link.state(p.id)) way=\(LinkedMacIcon.status(model.link, p)) theyAllow=\(p.theyAllowSearch)\(p.theyAllowHereOnly == true ? "(same network only)" : "") allow=\(p.allowSearch) elsewhere=\(p.allowElsewhere == true) at=\(p.host ?? "-") mixable=\(model.link.mixable[p.id].map(String.init) ?? "nil") media=\(model.link.sharesMedia[p.id].map(String.init) ?? "nil") fuses=\(model.link.fusesText[p.id].map(String.init) ?? "nil") sources=\(model.link.sources[p.id]?.count ?? -1)")
             }
             omniPerfLog("linkstate " + parts.joined(separator: " | "))
         case "modelswitch":  // <small|nano>:<dir>: a model switch, the isolated run's model argument moved with it (process-local)
@@ -413,7 +440,7 @@ enum PerfScript {
         case "closemain":   // the red button on the main window
             NSApp.windows.first { $0.title == "Omni" }?.performClose(nil)
         case "linkpaircancel":  // the sheet's Cancel while connecting or showing a code
-            model.link.cancelPairing()
+            model.link.clearPairings()
         case "linkunlink":  // unlink linked Mac n, without the confirmation
             if let i = Int(arg), model.link.peers.indices.contains(i) { model.link.unlink(model.link.peers[i].id) }
         case "dumpui":   // what the window shows, as JSON at <path>: results with their copies, browser rows
@@ -427,9 +454,7 @@ enum PerfScript {
             let payload: [String: Any] = [
                 "linkPeers": peers,
                 "linkPort": Int(link.port ?? 0),
-                "linkOutgoing": link.outgoing.map { ["name": $0.name, "code": $0.code ?? "", "error": $0.error ?? "", "linked": $0.linked] } ?? [:],
-                "linkIncoming": link.incoming?.name ?? "",
-                "linkMessage": link.incomingMessage ?? "",
+                "linkPairings": link.pairings.map { ["name": $0.name, "state": "\($0.state)"] },
                 "linkedScope": model.linkedScope.map { ["peer": $0.peer, "folder": $0.folder ?? ""] } ?? [:],
                 "sections": Dictionary(uniqueKeysWithValues: model.resultSections.map { ("\($0.key)", $0.value) }),
                 "scores": model.groups.map { Double($0.representative.score) },
@@ -841,17 +866,19 @@ enum PerfScript {
                       shadow ? bestResolution : bestResolution | ignoreFraming)?.takeRetainedValue()
     }
 
-    /// A window and what this app has on screen above it (its sheet), over the two frames' union.
-    /// The app pictures its own windows only: no other app's window is in it.
+    /// A window and its sheet, over the two frames' union, by number: "everything above this window" put another
+    /// app's window in the picture when this one was behind it.
     private static func windowServerPicture(_ w: NSWindow, under sheet: NSWindow) -> CGImage? {
-        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+        typealias CreateImage = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray"),
               let top = NSScreen.screens.first?.frame.maxY else { return nil }
         let create = unsafeBitCast(symbol, to: CreateImage.self)
         let both = w.frame.union(sheet.frame)
         let rect = CGRect(x: both.minX, y: top - both.maxY, width: both.width, height: both.height)   // the window server counts from the top
-        let above: UInt32 = 1 << 1, includingWindow: UInt32 = 1 << 3   // kCGWindowListOptionOnScreenAboveWindow, ...IncludingWindow
-        return create(rect, above | includingWindow, UInt32(w.windowNumber), 1 << 3)?.takeRetainedValue()
+        // The numbers themselves are the array's values, as that call wants them; front to back.
+        var numbers = [sheet, w].map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        guard let windows = CFArrayCreate(nil, &numbers, numbers.count, nil) else { return nil }
+        return create(rect, windows, 1 << 3)?.takeRetainedValue()
     }
 
     private static func splitView(in view: NSView?) -> NSSplitView? {
@@ -868,6 +895,7 @@ extension Notification.Name {
     static let omniPerfSettingsTab = Notification.Name("omni.perf.settingsTab")
     static let omniPerfSidebarSelect = Notification.Name("omni.perf.sidebarSelect")
     static let omniPerfLinkFold = Notification.Name("omni.perf.linkFold")
+    static let omniPerfLinkSelect = Notification.Name("omni.perf.linkSelect")
     static let omniPerfHistoryFold = Notification.Name("omni.perf.historyFold")
     static let omniPerfOCRView = Notification.Name("omni.perf.ocrView")
     static let omniPerfOCRPage = Notification.Name("omni.perf.ocrPage")

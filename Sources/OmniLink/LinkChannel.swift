@@ -24,6 +24,9 @@ public struct LinkMessage: Sendable {
 /// big-endian. A request carries an id the reply echoes, so several calls are in flight together
 /// and a cancelled one is told to the other end (which cancels the handler's task).
 ///
+/// Three more frames carry other Macs' connections (LinkRelay): "d" bytes, "w" bytes taken, "x" the end. They are
+/// handled in the order they came, on the queue, and only ever sent to a Mac that opened or took such a stream.
+///
 /// All state lives on `queue`; the class is Sendable because nothing touches it anywhere else.
 public final class LinkChannel: @unchecked Sendable {
     public typealias Handler = @Sendable (_ method: String, _ msg: LinkMessage) async throws -> LinkMessage
@@ -45,6 +48,11 @@ public final class LinkChannel: @unchecked Sendable {
     public let peerKey: Data
     /// The other end is on a network this Mac is on. One connection keeps its ends, so this is asked once.
     let here: Bool
+    let way: LinkWay
+    /// The linked Mac that carries this connection, when the two ends do not reach each other (LinkRelay).
+    var via: String? { if case .through(let id) = way { id } else { nil } }
+    /// `via` said that this end's key is a linked Mac's of its own.
+    let vouched: Bool
     /// nil for a linked Mac.
     private var allowance: Allowance?
     private var frameLimit: Int { allowance == nil ? Self.maxFrame : Self.maxStrangerFrame }
@@ -57,20 +65,33 @@ public final class LinkChannel: @unchecked Sendable {
     private var buffer = Data()
     private var closed = false
     private var closeHandlers: [@Sendable (Error?) -> Void] = []
+    /// What carried frames go to. nil: this end takes none.
+    private var carrier: ((Carried) -> Void)?
+    /// When anything last came. On `queue`.
+    private(set) var heard = DispatchTime.now()
+
+    enum Carried {
+        case bytes(UInt64, Data)
+        case taken(UInt64, Int)
+        case end(UInt64)
+    }
 
     struct Header: Codable {
         var id: UInt64
-        var t: String            // "q" request, "r" reply, "e" error, "c" cancel
+        var t: String            // "q" request, "r" reply, "e" error, "c" cancel; "d", "w", "x" a carried stream's
         var m: String? = nil     // method, on a request
         var e: String? = nil     // error text, on an error
+        var n: Int? = nil        // bytes taken, on a "w"
     }
 
-    init(connection: NWConnection, peerKey: Data, queue: DispatchQueue, here: Bool = false, allowance: Allowance? = nil,
-         handler: @escaping Handler) {
+    init(connection: NWConnection, peerKey: Data, queue: DispatchQueue, here: Bool = false, way: LinkWay = .elsewhere,
+         vouched: Bool = false, allowance: Allowance? = nil, handler: @escaping Handler) {
         self.connection = connection
         self.peerKey = peerKey
         self.queue = queue
         self.here = here
+        self.way = way
+        self.vouched = vouched
         self.allowance = allowance
         self.handler = handler
     }
@@ -91,6 +112,18 @@ public final class LinkChannel: @unchecked Sendable {
 
     func setHandler(_ h: @escaping Handler) { queue.async { self.handler = h } }
 
+    /// On `queue`, as are the frames it is given.
+    func setCarrier(_ f: @escaping (Carried) -> Void) { carrier = f }
+
+    /// On `queue`.
+    func carry(_ f: Carried) {
+        switch f {
+        case .bytes(let id, let d): send(Header(id: id, t: "d"), LinkMessage(blob: d))
+        case .taken(let id, let n): send(Header(id: id, t: "w", n: n), LinkMessage())
+        case .end(let id): send(Header(id: id, t: "x"), LinkMessage())
+        }
+    }
+
     /// Called once when the channel closes, from either end or by error. Added after the close it
     /// runs at once.
     public func onClose(_ f: @escaping @Sendable (Error?) -> Void) {
@@ -102,6 +135,8 @@ public final class LinkChannel: @unchecked Sendable {
     public var isClosed: Bool { queue.sync { closed } }
     /// The same, for code already running on `queue` (the node shares its queue with its channels).
     var isClosedOnQueue: Bool { closed }
+    /// Something is being asked or answered on it. On `queue`.
+    var isBusy: Bool { !pending.isEmpty || !serving.isEmpty }
 
     public func close() { queue.async { [self] in shutdown(nil) } }
 
@@ -156,7 +191,7 @@ public final class LinkChannel: @unchecked Sendable {
     private func receive() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: min(1 << 20, frameLimit)) { [weak self] data, _, complete, err in
             guard let self else { return }
-            if let data, !data.isEmpty { self.buffer.append(data); self.drain() }
+            if let data, !data.isEmpty { self.heard = .now(); self.buffer.append(data); self.drain() }
             if let err { self.shutdown(err); return }
             if complete { self.shutdown(nil); return }
             if !self.closed { self.receive() }
@@ -216,6 +251,9 @@ public final class LinkChannel: @unchecked Sendable {
             pending.removeValue(forKey: h.id)?.resume(throwing: LinkError.remote(h.e ?? "failed"))
         case "c":
             serving.removeValue(forKey: h.id)?.cancel()
+        case "d", "w", "x":
+            guard let carrier else { shutdown(LinkError.protocolViolation("a stream this end did not open")); return }
+            carrier(h.t == "d" ? .bytes(h.id, msg.blob) : h.t == "w" ? .taken(h.id, h.n ?? 0) : .end(h.id))
         default:
             shutdown(LinkError.protocolViolation("frame type \(h.t)"))
         }
@@ -229,6 +267,7 @@ public final class LinkChannel: @unchecked Sendable {
         for (_, c) in p { c.resume(throwing: LinkError.closed) }
         for (_, t) in serving { t.cancel() }
         serving = [:]
+        carrier = nil
         buffer = Data()
         let hs = closeHandlers; closeHandlers = []
         for f in hs { f(err) }

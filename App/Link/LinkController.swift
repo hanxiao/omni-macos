@@ -15,16 +15,66 @@ import OmniLink
 final class LinkController {
     static private(set) var shared: LinkController!
 
-    /// A pairing this Mac started: the code to show while the other Mac's user types it.
-    struct Outgoing: Equatable {
+    /// One Mac being linked, a row of the sheet. SEVERAL AT ONCE, IN ONE SHEET (Han, 2026-12-26): "in one dialog user
+    /// can configure all, not popup multiple times to solve one by one".
+    struct Pairing: Identifiable, Equatable {
+        enum State: Equatable {
+            case connecting
+            /// This Mac asked: the digits that go in there.
+            case code(String)
+            /// That Mac asked, and its digits go in here.
+            case typing
+            case linked
+            case failed(String)
+        }
+        /// The Mac's id, or the address typed.
+        let id: String
         var name: String
-        var code: String?
-        var error: String?
-        var linked = false
+        var model: String
+        var state: State
+        /// It came to this Mac, rather than this Mac to it.
+        var came = false
+        var isOver: Bool { switch state { case .linked, .failed: true; default: false } }
+    }
+
+    /// A Mac that can be linked: seen from here, or offered by a linked one.
+    struct Candidate: Identifiable, Equatable {
+        let id: String
+        var name: String
+        var model: String
+        var way: LinkWay
     }
 
     private(set) var peers: [LinkPeer] = []
     private(set) var states: [String: LinkNode.PeerState] = [:]
+    /// How each connected Mac is reached.
+    private(set) var ways: [String: LinkWay] = [:]
+    /// The Macs each linked Mac can connect this one with, and the ones of them not linked yet.
+    private(set) var relays: [String: [RelayMac]] = [:]
+    private(set) var offers: [LinkNode.Offer] = []
+    /// The ones the sheet asks about, by id.
+    private(set) var asking: [String] = []
+    /// The sheet came up by itself, or for a Mac on the map: about those, and over when they are. The Link window
+    /// otherwise, which also shows whoever is near.
+    private(set) var aboutOffers = false
+    /// Every Mac being linked, in the order it began.
+    private(set) var pairings: [Pairing] = []
+    @ObservationIgnored private var requests: [String: IncomingPairing] = [:]
+    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+    /// This Mac carries connections between Macs linked with it.
+    static let relayKey = "omni.link.relay"
+    /// A Mac that a linked Mac offers is linked without a code.
+    static let autoKey = "omni.link.auto"
+    var relaysForOthers = UserDefaults.standard.bool(forKey: LinkController.relayKey) {
+        didSet { UserDefaults.standard.set(relaysForOthers, forKey: Self.relayKey); node?.setRelays(relaysForOthers) }
+    }
+    var linksOffered = UserDefaults.standard.bool(forKey: LinkController.autoKey) {
+        didSet {
+            UserDefaults.standard.set(linksOffered, forKey: Self.autoKey)
+            node?.setLinksOffered(linksOffered)
+            if linksOffered, !windowOpen { asking = [] }
+        }
+    }
     private(set) var available: [LinkNode.Discovered] = []
     /// Why `available` cannot fill, or nil (LinkNode.discoveryProblem).
     private(set) var discoveryIssue: String?
@@ -53,11 +103,6 @@ final class LinkController {
     private(set) var startFailure: String?
     /// Why the last scoped search reached nothing: "no results" and "could not ask" are not the same.
     var scopeFailure: String?
-    var incoming: IncomingPairing?
-    var incomingMessage: String?
-    /// This Mac just accepted a link from the Mac named here (its sheet shows the success view).
-    var incomingLinked: String?
-    var outgoing: Outgoing?
     var showWindow = false
     /// Grant the Macs this one links with search (and file access) on this Mac too.
     var alsoShare = true
@@ -68,10 +113,6 @@ final class LinkController {
     /// The linked Macs for whoever asks off the main actor: served searches, and the reply cache.
     nonisolated let served = LinkServed()
     @ObservationIgnored private var node: LinkNode?
-    @ObservationIgnored private var pairTask: Task<Void, Never>?
-    /// Which pairing the sheet is about. A task from an earlier attempt wrote into the current one:
-    /// a typed address failing late put its error on the Mac picked after Cancel.
-    @ObservationIgnored private var pairAttempt = 0
     @ObservationIgnored private var refreshQueued = false
     /// A linked Mac's facts being learned; each ends known, or gives up only when the Mac goes
     /// offline or stops sharing, and is started again by what ended that.
@@ -94,9 +135,13 @@ final class LinkController {
         // test instances on one Mac would otherwise both be called the same thing).
         name = UserDefaults.standard.string(forKey: "omni.link.name").flatMap { $0.isEmpty ? nil : $0 }
             ?? Host.current().localizedName ?? "Mac"
-        model = Self.hardwareModel()
+        model = UserDefaults.standard.string(forKey: "omni.link.model") ?? Self.hardwareModel()
         LinkController.shared = self
         start(force: false)
+        // A Mac offered while the main window was closed is asked about once it is there.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { LinkController.shared?.askAboutOffers() }
+        }
     }
 
     static func hardwareModel() -> String {
@@ -154,10 +199,14 @@ final class LinkController {
             var config = LinkNode.Config(name: name, model: model, version: version, port: Self.configuredPort,
                                          bonjour: UserDefaults.standard.object(forKey: "omni.link.bonjour") == nil
                                              || UserDefaults.standard.bool(forKey: "omni.link.bonjour"))
-            // TEST: every other Mac is on another network, which two copies on one Mac never are.
-            if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["omni.link.elsewhere"] as? String == "YES" {
-                config.isHere = { _ in false }
-            }
+            config.relays = relaysForOthers
+            config.linksOffered = linksOffered
+            config.wifi = config.bonjour && UserDefaults.standard.object(forKey: "omni.link.wifi") as? Bool ?? true
+            // TEST: every other Mac is on another network, which two copies on one Mac never are; and a Mac that
+            // tells no address, so that only one that it dialled reaches it.
+            let test = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            if test["omni.link.elsewhere"] as? String == "YES" { config.isHere = { _ in false } }
+            if test["omni.link.tellsAddresses"] as? String == "NO" { config.ownAddresses = { [] } }
             let n = LinkNode(identity: identity, peers: store, config: config, service: responder)
             n.onChange = { [weak self] in Task { @MainActor in self?.scheduleRefresh() } }
             n.onLog = { line in if omniPerfEnabled { omniPerfLog("link \(line)") } }
@@ -168,7 +217,7 @@ final class LinkController {
             n.reconcile()
             // The sheet is open already: a node that arrives under it (the folder came back, the
             // index moved) has to know, or requests hear "Open Link a Mac first" with it on screen.
-            if windowOpen { n.setPairingWindow(true) }
+            if open { n.setPairingWindow(true) }
             refresh()
         } catch {
             startFailure = LinkController.describe(error)
@@ -183,8 +232,7 @@ final class LinkController {
     /// The index moved and this folder with it (IndexRelocation.companionFolders). The running node
     /// would go on writing the peers to the old place, and the next launch would read the new one.
     func reopenAfterIndexMove() {
-        pairTask?.cancel(); pairTask = nil
-        pairAttempt += 1
+        forgetPairings()
         node?.retire()
         setNode(nil)
         // `windowOpen`, not `showWindow`: that is a pulse ContentView has already turned back to false.
@@ -213,8 +261,9 @@ final class LinkController {
     private func refresh() {
         guard let node else { return }
         let p = node.peers.all.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        let s = node.states
-        let generations = node.serviceGenerations
+        let now = node.snapshot
+        let s = now.states
+        let generations = now.generations
         // What is known of a linked Mac changes on more than the online edge: a grant switched on, or
         // its service moving under a link that stays up (an engine arriving, a model switch).
         let before = peers
@@ -232,12 +281,14 @@ final class LinkController {
         }
         if peers != p { peers = p }
         if states != s { states = s }
-        let a = node.available
-        if available != a { available = a }
-        let issue = discoveryIssueForTest ?? node.discoveryIssue
+        if ways != now.ways { ways = now.ways }
+        if relays != now.relays { relays = now.relays }
+        if offers != now.offers { offers = now.offers }
+        if available != now.available { available = now.available }
+        let issue = discoveryIssueForTest ?? now.discoveryIssue
         if discoveryIssue != issue { discoveryIssue = issue }
-        let port = node.port
-        if self.port != port { self.port = port }
+        if port != now.port { port = now.port }
+        askAboutOffers()
         for id in Set(wentOnline + granted + clipboard.map(\.id).filter { s[$0] == .online }) { learn(id) }
         for id in moved where learning[id] == nil { learn(id) }
         let left = Set(before.map(\.id)).subtracting(p.map(\.id))
@@ -338,97 +389,225 @@ final class LinkController {
         // The sheet hangs off the main window, and a closed window runs nothing that would show it:
         // File > Link a Mac did nothing, with no sheet and the window flag still false 2 s later.
         if NSApp.windows.first(where: { $0.toolbar != nil })?.isVisible != true { AppDelegate.showMainWindow() }
+        if !windowOpen { aboutOffers = false }
         showWindow = true
     }
 
+    /// The Link window's list is, or was, on screen: this Mac can be seen by, and asked by, any Mac on its network. A
+    /// sheet that came up by itself, about one Mac, opens nothing.
+    @ObservationIgnored private var open = false
+    func openToOthers() {
+        guard windowOpen, !open else { return }
+        open = true
+        node?.setPairingWindow(true)
+    }
+
     /// Called by the sheet as it appears and disappears.
-    func setWindowOpen(_ open: Bool) {
-        guard windowOpen != open else { return }
-        windowOpen = open
-        node?.setPairingWindow(open)
-        if !open {
-            pairTask?.cancel(); pairTask = nil
-            pairAttempt += 1
-            outgoing = nil
-            incoming?.cancel(); incoming = nil
-            incomingMessage = nil; incomingLinked = nil
+    func setWindowOpen(_ up: Bool) {
+        guard windowOpen != up else { return }
+        windowOpen = up
+        if !up {
+            open = false
+            node?.setPairingWindow(false)
+            asking = []; aboutOffers = false
+            forgetPairings()
+            // Another one may be waiting for its turn. After the sheet is gone, not from its closing.
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.askAboutOffers() } }
         }
     }
 
-    func pair(_ endpoint: NWEndpoint, name: String) {
-        guard let node else {
-            outgoing = Outgoing(name: name, error: startFailure ?? "Linked Macs could not start.")
+    private func forgetPairings() {
+        for t in tasks.values { t.cancel() }
+        tasks = [:]
+        for r in requests.values { r.cancel() }
+        requests = [:]
+        pairings = []
+    }
+
+    // MARK: - Macs that can be linked
+
+    /// Nearby, and through a linked Mac; one that is both is reached the first way. The sheet's list.
+    var candidates: [Candidate] {
+        let near = available.map { Candidate(id: $0.id, name: $0.name, model: $0.model ?? "", way: $0.way) }
+        return near + offers.filter { o in !near.contains { $0.id == o.id } }
+            .map { Candidate(id: $0.id, name: $0.name, model: $0.model, way: .through($0.via)) }
+    }
+
+    /// The rows not begun: what the sheet is asking about, or everything there is.
+    var listed: [Candidate] {
+        candidates.filter { c in (!aboutOffers || asking.contains(c.id)) && !pairings.contains { $0.id == c.id } }
+    }
+
+    /// Asked about, or being linked, since launch. What the node keeps (`refuse`) arrives here a moment after the
+    /// sheet has closed, and one that ended without a link is not to come straight back.
+    @ObservationIgnored private var asked: Set<String> = []
+    @ObservationIgnored private var gathering = false
+
+    /// Ask about the Macs that can be linked now, ALL IN ONE SHEET and once each: they are told of within a moment of
+    /// each other, so it waits for that, and one that turns up while the sheet is there joins it. Only over a main
+    /// window that is there to ask in, and never in front of another app.
+    func askAboutOffers() {
+        let still = asking.filter { id in offers.contains { $0.id == id } || pairings.contains { $0.id == id } }
+        if still != asking { asking = still }
+        let new = offers.filter { !$0.refused && !asked.contains($0.id) }.map(\.id)
+        guard !linksOffered, !new.isEmpty else { return }
+        if windowOpen {
+            if aboutOffers { asked.formUnion(new); asking += new }
             return
         }
-        pairTask?.cancel()
-        pairAttempt += 1
-        let attempt = pairAttempt
-        outgoing = Outgoing(name: name)
-        let share = alsoShare
-        pairTask = Task { [weak self] in
-            do {
-                let peer = try await node.pair(endpoint, alsoShare: share) { code, name in
-                    Task { @MainActor in
-                        guard let self, self.pairAttempt == attempt else { return }
-                        self.outgoing?.code = code; self.outgoing?.name = name
-                    }
-                }
-                await MainActor.run {
-                    self?.refresh()
-                    guard self?.pairAttempt == attempt else { return }
-                    self?.outgoing = Outgoing(name: peer.name, code: nil, error: nil, linked: true)
-                }
-            } catch is CancellationError {
-            } catch LinkError.cancelled {
-            } catch {
-                let text = Self.describe(error)
-                await MainActor.run {
-                    guard let self, self.pairAttempt == attempt else { return }
-                    self.outgoing?.error = text; self.outgoing?.code = nil
-                }
+        guard !showWindow, !gathering else { return }
+        gathering = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.gathering = false
+                let new = self.offers.filter { !$0.refused && !self.asked.contains($0.id) }.map(\.id)
+                guard !self.linksOffered, !new.isEmpty, !self.windowOpen, !self.showWindow,
+                      NSApp?.windows.first(where: { $0.toolbar != nil })?.isVisible == true else { return }
+                self.asked.formUnion(new)
+                self.asking = new
+                self.aboutOffers = true
+                self.showWindow = true
             }
         }
     }
 
-    func pair(address: String) {
-        guard let ep = LinkNode.endpoint(forAddress: address) else {
-            outgoing = Outgoing(name: address, error: "Not an address.")
-            return
-        }
-        pair(ep, name: address)
+    /// Not Now, for these.
+    func decline(_ ids: some Sequence<String>) {
+        for id in ids { asked.insert(id); node?.refuse(id) }
+        asking.removeAll { ids.contains($0) }
     }
 
-    func cancelPairing() {
-        pairTask?.cancel(); pairTask = nil
-        pairAttempt += 1
-        outgoing = nil
+    /// The map's Link.
+    func link(_ offer: LinkNode.Offer) {
+        if !windowOpen {
+            aboutOffers = true
+            asking = [offer.id]
+            if NSApp.windows.first(where: { $0.toolbar != nil })?.isVisible != true { AppDelegate.showMainWindow() }
+            showWindow = true
+        }
+        link([offer.id])
+    }
+
+    func setRoute(_ id: String, _ route: String?) {
+        guard let node else { return }
+        node.setRoute(id, route)
+        refresh()
+    }
+
+    /// The linked Macs that can connect this one with `id`.
+    func relays(for id: String) -> [LinkPeer] {
+        peers.filter { p in relays[p.id]?.contains { $0.id == id } == true }
+    }
+
+    /// Link these, all at once.
+    func link(_ ids: some Sequence<String>) {
+        let share = alsoShare
+        for id in ids {
+            guard let c = candidates.first(where: { $0.id == id }) else { continue }
+            asked.insert(id)
+            // Through a linked Mac where there is one: that Mac vouches for it, and it needs no Link window open.
+            if offers.contains(where: { $0.id == id }) {
+                begin(id, c.name, c.model) { node, show in try await node.pair(offered: id, alsoShare: share, showCode: show) }
+            } else if let mac = available.first(where: { $0.id == id }) {
+                begin(id, c.name, c.model) { node, show in try await node.pair(mac, alsoShare: share, showCode: show) }
+            }
+        }
+    }
+
+    func link(address: String) {
+        guard let ep = LinkNode.endpoint(forAddress: address) else {
+            put(Pairing(id: address, name: address, model: "", state: .failed("Not an address.")))
+            return
+        }
+        let share = alsoShare
+        begin(address, address, "") { node, show in try await node.pair(ep, alsoShare: share, showCode: show) }
+    }
+
+    /// The row's Try Again.
+    func tryAgain(_ id: String) {
+        remove(id)
+        if candidates.contains(where: { $0.id == id }) { link([id]) } else { link(address: id) }
+    }
+
+    private func put(_ p: Pairing) {
+        if let i = pairings.firstIndex(where: { $0.id == p.id }) { pairings[i] = p } else { pairings.append(p) }
+    }
+
+    private func change(_ id: String, _ f: (inout Pairing) -> Void) {
+        if let i = pairings.firstIndex(where: { $0.id == id }) { f(&pairings[i]) }
+    }
+
+    /// Off the sheet, whatever it had come to.
+    func remove(_ id: String) {
+        tasks.removeValue(forKey: id)?.cancel()
+        requests.removeValue(forKey: id)?.cancel()
+        pairings.removeAll { $0.id == id }
+    }
+
+    /// Back to the list, or shut.
+    func clearPairings() { for p in pairings { remove(p.id) } }
+
+    private func begin(_ id: String, _ name: String, _ model: String,
+                       _ start: @escaping @Sendable (LinkNode, @escaping @Sendable (String, String) -> Void) async throws -> LinkPeer) {
+        remove(id)
+        guard let node else {
+            put(Pairing(id: id, name: name, model: model, state: .failed(startFailure ?? "Linked Macs could not start.")))
+            return
+        }
+        put(Pairing(id: id, name: name, model: model, state: .connecting))
+        // Each row is changed by its own task alone: one taken off the sheet is cancelled, and writes no more.
+        tasks[id] = Task { [weak self] in
+            do {
+                let peer = try await start(node) { code, name in
+                    Task { @MainActor in self?.change(id) { if $0.state == .connecting { $0.state = .code(code); $0.name = name } } }
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.tasks[id] = nil
+                self.refresh()
+                self.change(id) { $0.state = .linked; $0.name = peer.name; $0.model = peer.model }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.tasks[id] = nil
+                // That Mac asks this one meanwhile, or did and is linked.
+                self.change(id) { if !$0.came { $0.state = .failed(Self.describe(error)) } }
+            }
+        }
     }
 
     private func present(_ req: IncomingPairing) {
         // It can end between the reveal and here: the other Mac cancelled, or lost the network. A
-        // sheet for it would have nothing that could ever close it.
+        // row for it would have nothing that could ever end it.
         guard !req.isOver else { return }
-        incoming?.cancel()
-        incoming = req
-        incomingMessage = nil; incomingLinked = nil
-        showWindow = true
+        let id = req.from
+        requests.removeValue(forKey: id)?.cancel()
+        requests[id] = req
+        asked.insert(id)
+        put(Pairing(id: id, name: req.name, model: req.model, state: .typing, came: true))
+        if !windowOpen {
+            aboutOffers = true
+            showWindow = true
+            // From a Mac that a linked one offered it comes with no Link window open, and this one may be closed or
+            // behind: the Dock says so, and nobody's typing is taken for it.
+            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        }
         req.onEnd = { [weak self] outcome in
             Task { @MainActor in
-                guard let self, self.incoming?.id == req.id else { return }
-                self.incoming = nil
+                guard let self, self.requests[id]?.id == req.id else { return }
+                self.requests[id] = nil
                 switch outcome {
-                case .linked: self.incomingMessage = "Linked with \(req.name)"; self.incomingLinked = req.name
-                case .wrong: self.incomingMessage = "Wrong code"
-                case .cancelled: self.incomingMessage = nil
+                case .linked: self.change(id) { $0.state = .linked }
+                case .wrong: self.change(id) { $0.state = .failed("Wrong code.") }
+                case .cancelled: self.pairings.removeAll { $0.id == id }
                 }
                 self.refresh()
             }
         }
     }
 
-    /// The code typed for an incoming request. Returns what to tell the user, or nil when linked.
-    func submit(_ typed: String) -> String? {
-        guard let req = incoming else { return nil }
+    /// The code typed for the Mac `id`. Returns what to tell the user, or nil when linked.
+    func submit(_ typed: String, for id: String) -> String? {
+        guard let req = requests[id] else { return nil }
         switch req.submit(typed) {
         case .linked: return nil
         case .wrong(let left): return "Wrong code. \(left) \(left == 1 ? "try" : "tries") left."
@@ -436,7 +615,12 @@ final class LinkController {
         }
     }
 
-    func declineIncoming() { incoming?.cancel() }
+    /// The code sheet's Decline.
+    func declineRequest(_ id: String) {
+        // Offered, it could ask again at once.
+        if offers.contains(where: { $0.id == id }) { decline([id]) }
+        remove(id)
+    }
 
     nonisolated static func describe(_ error: Error) -> String {
         switch error {

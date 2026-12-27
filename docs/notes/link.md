@@ -11,7 +11,8 @@ the user types (a VPN they already run: Tailscale, WireGuard, an office VPN).
   per-link switch on B ("Let <A> open files"). Linking therefore grants read access to what B
   indexes - and only to that: B serves a path only if its index holds it, never an arbitrary path,
   and the clipboard history only behind a switch of its own (2026-12-24, last section).
-- Same network (Bonjour) plus link-by-address. No relay, no rendezvous server.
+- Same network (Bonjour) plus link-by-address. No relay server, no rendezvous server. (A linked Mac may carry the
+  connection of two others since 2026-12-26: "Through another Mac".)
 - Ranking: B's hits are mixed into A's list when both indexes are in the same vector space (B's
   stored space probe against A's, cosine >= 0.999, same dimension); otherwise they are a separate
   group per Mac.
@@ -276,5 +277,101 @@ ping (15 s).
 
 Run: two renamed copies through their own windows (every step above; the other Mac frozen with its timeline open and
 back), this build with 0.24.2 in both directions, and `linktool` against the real app for what must be refused: every
-method on a clip without the grant, without the flag, and `shot` with made-up segments, places and times. NOT RUN BETWEEN
-TWO REAL MACS YET: it needs this build on both.
+method on a clip without the grant, without the flag, and `shot` with made-up segments, places and times. Run between
+two real Macs the same evening (0.24.3 on both): the MacBook's timeline, 4,059 shots of that day, and its Clipboard row
+open on the Studio.
+
+## Through another Mac (Han, 2026-12-26)
+
+"if A <> B (in whatever mechanism) and B <> C ... so A <> C". Still no server of ours: B is a Mac linked with both.
+
+B CARRIES A CONNECTION, NOT REQUESTS. A opens a stream to C on its link with B (`relay.open`), B opens its other half
+on its link with C (`relay.in`), and A and C run their own TLS 1.3 through it, each checking the other's pinned key as
+on any link (`LinkRelay`). So C serves, grants and refuses A as itself, by name; B holds bytes it cannot read or
+change; and pairing, sessions, grants and every method are the ones there were. Had B asked C on A's behalf, C's user
+would have granted B and answered anybody. Network.framework runs TLS over an address and nothing else, so each end
+puts its half on a Unix socket in its own temporary folder that takes one connection and is unlinked (`LinkDoor`).
+
+The bytes are "d" frames on the two links, handled in order on the queue, with "w" for bytes taken and "x" for the
+end. An end has 1 MB on the way at most and is given more as the other takes them, so B never holds more than that for
+a stream, and one that sends past it is cut off. ONE MAC IN THE MIDDLE AT MOST: a stream is taken from, and put on,
+direct connections only. A connection through another Mac is from another network (`here` is false), whatever B is on.
+
+"Relay for linked Macs" is B's switch, off by default: on, B tells each Mac linked with it which others it can connect
+it with (`RelayMac`, in the hello, the ping's reply and the grants), their names among it. Only Macs whose Omni takes
+such connections (`takesRelay`) are told of, so an older one is neither offered nor asked.
+
+LINKING. Han: ask for the six digits when such a Mac turns up, and a switch that never asks. A sheet comes up once
+for each Mac, over a main window that is there and never in front of another app; Link shows the code, and the other Mac asks
+for it with no Link window open, because B vouches for the key that asks. Not Now, Decline and Unlink are kept
+(`refused.json`): nobody is asked again, and nothing links itself again, until the user of the Mac that said so links
+it from the map. "Link relayed Macs without a code", off by default (Han has it on, on his own Macs): where BOTH are
+set to it they link at once, on B's word for whose key it is. What that gives up: whoever links with B can then link
+with this Mac, and a B that lied could put itself in the middle of a NEW link. Each gives the other what it gives B,
+never the clipboard. One of the two Macs wanting a code is enough for a code.
+
+THE WAY THAT MEASURES BEST ("make sure the best protocol is selected and used"). A linked Mac can be on this network,
+at another address (a VPN, a tunnel), over the direct Wi-Fi link, or behind another Mac. They are dialled a quarter of a
+second apart, another Mac 1 s after the rest, and the first to answer is used at once. Then each other way is tried
+beside it and timed: the middle of five pings plus 256 KB of noise ("measure"). It moves to one that is quicker by a
+third, or where it shares and here it does not; the direct link has to win by twice that, because all else on the Wi-Fi
+pays for it; on a network with it, sharing, nothing is tried. Again every 5 minutes, and when Bonjour, a relay or this
+Mac's own addresses change, once a minute at most and never while something is being asked. A search asked while it
+changes is answered on the old connection. Settings has the user's choice (`LinkPeer.route`).
+
+ONE CONNECTION IS ENOUGH NOW. Each Mac dialled the other and asked only on the connection it had opened, so a Mac that
+reached this one and could not be reached (a café, an SSH tunnel with one port forwarded) was offline here with its
+connection up. What cannot be dialled back within 1 s is asked on its own connection (`adopt`), older Omnis too.
+And a ping whose answer is late does not end a connection on which anything has come since it was sent: the answer
+queues behind a file on a slow line.
+
+Measured on one Mac (three nodes): a 2 KB request 0.24 ms through B and 0.10 directly; 4 MB slices 128 MB/s through and
+1,400 directly (a Unix socket hands over 8 KB at a time; a gigabit network is 118). B's switch to A and C linked and
+online: 214 ms. What B carried, recorded: neither the text of a request nor A's name in it. Three renamed copies of the
+app: a served search of Studio through Mini 5 ms p50 (4 this Mac alone); Mini killed, Studio offline after 1.2 s, back
+0.8 s after Mini; Mini frozen, offline after 11 s, and three searches meanwhile took the served limit, 3 s, as with any
+frozen linked Mac; Studio unlinked stays so.
+
+RUN ACROSS THREE REAL MACS (2026-12-26), the link's code in a small program with random bytes, no app: a MacBook Pro
+(M4P), the Studio carrying, a MacBook Air on another network over SSH with ONE port forwarded. Linked by code with the
+Studio, the two laptops linked with each other by themselves; 12 MB each way arrived whole; the Studio stopped for 8 s
+and everything was back 1 to 7 s after it. Studio to Air through a relay on the Studio itself: 24 ms p50 and 10.5 MB/s,
+against 20 ms and 10.7 directly, so carrying costs next to nothing.
+
+STRAIGHT FROM MAC TO MAC. The Studio and the M4P are on one access point and one subnet, and neither gets an answer to
+ARP from the other: the Wi-Fi keeps its clients apart, as guest, office and building networks do. No Bonjour, no
+address, no link. `includePeerToPeer`, Apple's peer-to-peer Wi-Fi (AWDL; AirDrop and Sidecar use it), reached across
+in 0.9 s. So `LinkWiFi`: a second listener and browser, with a Bonjour type of its own (`_omni-near._tcp`), so that an
+older Omni does not see each Mac twice.
+Han: "if no blocking and macOS native protocol, then yes". It blocks nothing and costs something. Both Macs, four
+states in turn, three times each, 120 pings to the router and a 25 MB download in each: every ping answered; the median
+4-5 ms throughout; the M4P's p90 4-5 ms with it off and 51-89 with it up, only looking as much as copying (longest 94 and
+412 ms); its downloads 20 MB/s off, 17-24 looking, 7-14 while 660-990 MB went across in 30 s. HENCE IT IS UP ONLY WHILE
+WANTED (`tendWiFi`): the Link window is open, or a linked Mac that takes it is not on a network with this one; then for a
+minute after something changed, and after that for the first 8 s of every minute by the clock, so that both Macs look at
+once; and while a connection is on it. Taken down once connected, the radio link went with it and every connection
+ended 20 s later. Its own coming and going reaches NWPathMonitor as a change of network, and would have kept it up for
+good: only a change of this Mac's addresses counts.
+Run on the three Macs with the app's own code: the M4P linked with the Studio over it, no drop in 150 s, 7 ms and
+6-7 MB/s; the Studio stopped for 75 s, and the M4P back 20 s after it. ONE RADIO TAKES TURNS between this link and the
+router: the M4P through the Studio to the Air took 495 ms p50 where the hops alone took 7 and 21, and the same with the
+laptops' Wi-Fi kept awake, and under 1 ms with all three nodes on one Mac. A Mac that carries is best on Ethernet.
+
+ONE SHEET FOR ALL OF THEM ("in one dialog user can configure all, not popup multiple times"). What linked Macs offer is
+gathered for 1.5 s and asked about once, every Mac a row: ticked or not, then its own six digits, a field for a Mac that
+asks this one, a checkmark or what went wrong. One that turns up while the sheet is there joins it. A vouched Mac has a
+pairing slot of its own (a stranger still shares one) and 10 minutes to be walked to; when both users press Link, the Mac
+whose id is lower asks. A single Mac keeps the large digits. Four copies round a fifth: one sheet each, three linked in
+one go, no second sheet.
+
+THE MAP (Settings > Linked Macs). Han of the first drawing: "the current arrow looks like some academic paper". Light
+moves to the Mac that may be searched, blue from this one and green to it, and runs through the Mac in the middle; the
+columns below are headed in the same two colours. The Macs are the system's own pictures, by model identifier
+(`com.apple.device-model-code`). Each Mac sets what is allowed on it and no other's (Han): the other side is shown as it
+last said, with checkmarks that are no controls. It stands still, with marks that point, under Reduce Motion, and stops
+while Settings is not the window in front (9% of a core with it in front, 0.2% behind).
+
+Run through three renamed copies: asked, Not Now, Decline and Back from either side, the code typed with the Link window
+closed, the user's choice of way, a file fetched through Mini byte for byte, and the Mini, then the Studio, on 0.24.3
+(nothing is offered, and the links there were go on). `-omni.link.tellsAddresses NO` keeps two copies on one Mac from
+finding each other directly, `-omni.link.model <identifier>` gives a copy another Mac's picture.
