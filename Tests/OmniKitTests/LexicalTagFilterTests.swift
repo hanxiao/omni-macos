@@ -83,3 +83,58 @@ final class FilenameFusionOnceTests: XCTestCase {
         XCTAssertEqual(viaGraph.map(\.score), viaVector.map(\.score))
     }
 }
+
+/// The filename index takes in the files that came and went, and answers as one built from nothing would.
+final class LexicalRefreshTests: XCTestCase {
+    func testWhatCameAndWentIsAllItIsTold() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("omni-lexflip-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("index.sqlite")
+        var store = try VectorStore(dbURL: url)
+        func put(_ names: [String], _ modified: Double = 1) throws {
+            try store.replaceMany(names.map { n in
+                let p = "/p/\(n)"
+                return (p, [IndexedChunk(path: p, modified: modified, size: 1, kind: "text", chunkIndex: 0, snippet: "", embedding: (0 ..< 64).map { Float(($0 &* 7 &+ n.count) % 13) - 6 })])
+            })
+        }
+        func found(_ q: String) -> [String] { store.lexicalCandidates(q, limit: 50).map { ($0 as NSString).lastPathComponent }.sorted() }
+        try put((0 ..< 40).map { "harbor-\($0).txt" })
+        store.prepareLexicalIndex()
+        XCTAssertEqual(found("harbor").count, 40)
+
+        // Saved again, and nothing of the names touched: a second look says so.
+        try put(["harbor-3.txt"], 2)
+        store.prepareLexicalIndex()
+        XCTAssertEqual(found("harbor").count, 40)
+        // One comes, one goes, one is moved, one goes and comes back.
+        try put(["market-1.txt"])
+        store.deletePath("/p/harbor-5.txt")
+        store.deletePath("/p/harbor-6.txt")
+        try put(["market-6.txt"])
+        store.deletePath("/p/harbor-7.txt")
+        store.prepareLexicalIndex()
+        try put(["harbor-7.txt"], 3)
+        store.prepareLexicalIndex()
+        XCTAssertEqual(found("market"), ["market-1.txt", "market-6.txt"])
+        XCTAssertEqual(found("harbor"), (0 ..< 40).filter { $0 != 5 && $0 != 6 }.map { "harbor-\($0).txt" }.sorted(), "one that went still answers, or one that came back twice")
+
+        // Closed with names still to take out: the next open finds the sidecar behind and compares.
+        store.close()
+        store = try VectorStore(dbURL: url)
+        store.prepareLexicalIndex()
+        XCTAssertEqual(found("harbor").count, 38)
+        XCTAssertEqual(found("market").count, 2)
+        // Enough of them gone at once are taken out for good.
+        try put((0 ..< 300).map { "lighthouse-\($0).txt" })
+        store.prepareLexicalIndex()
+        for n in 0 ..< 299 { store.deletePath("/p/lighthouse-\(n).txt") }
+        store.prepareLexicalIndex()
+        XCTAssertEqual(found("lighthouse"), ["lighthouse-299.txt"])
+        store.close()
+        store = try VectorStore(dbURL: url)
+        store.prepareLexicalIndex()
+        XCTAssertEqual(found("lighthouse"), ["lighthouse-299.txt"])
+        store.close()
+    }
+}

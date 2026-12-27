@@ -33,6 +33,9 @@ public struct WeightStore {
         let meta: [String: String]
         let file = modelDir.appendingPathComponent("model.safetensors")
         (w, meta) = try loadArraysAndMetadata(url: file)
+        // The part that hears, once it has been fetched (ModelParts); a model from elsewhere has it in the one file.
+        let hearing = modelDir.appendingPathComponent(ModelParts.audio)
+        if keepAudio, FileManager.default.fileExists(atPath: hearing.path) { w.merge(try loadArrays(url: hearing)) { mine, _ in mine } }
         let alreadyMerged = meta["omni"] == "retrieval-lora-merged"
 
         // Drop modalities we do not run.
@@ -122,10 +125,17 @@ public struct WeightStore {
         // loads with lazy=False; mlx-swift-lm ends loadWeights with eval(model)). This is NOT a fix
         // for the cold-launch media NaN (see OmniEngine.loadValidated): reading every tensor off
         // disk before any GPU work exists was measured and still produced a broken process.
-        // The token table stays in the file where it can: tensors are read as they are evaluated, so
-        // one taken out before that is never read.
-        let mapped = mapsTokens && alreadyMerged && backboneDType == .bfloat16 ? TokenTable(file: file) : nil
+        // What is stored in the type it is computed in stays in the file (ModelFile), which is every tensor of
+        // the weights the app downloads: tensors are read as they are evaluated, so one replaced before that is
+        // never read.
+        let inFiles = alreadyMerged ? [file, hearing].compactMap(ModelFile.init) : []
+        let mapped = mapsTokens ? inFiles.first.flatMap { TokenTable($0) } : nil
         if mapped != nil { w.removeValue(forKey: TokenTable.key) }
+        for f in inFiles {
+            for (key, a) in w where f.tensors[key] != nil { if let there = f.array(key, a.dtype) { w[key] = there } }
+            // Not the audio tower, most of Nano and needed by a recording alone.
+            f.willNeed { w[$0] != nil && !ModelParts.hears($0) || $0 == TokenTable.key }
+        }
         eval(Array(w.values))
         self.weights = w
         self.tokens = mapped ?? w[TokenTable.key].map { TokenTable($0) }

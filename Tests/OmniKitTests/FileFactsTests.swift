@@ -12,11 +12,9 @@ final class FileFactsTests: XCTestCase {
     override func setUpWithError() throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("filefacts-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        VectorStore.lastRowFactsForTest = false
     }
 
     override func tearDownWithError() throws {
-        VectorStore.lastRowFactsForTest = false
         try? FileManager.default.removeItem(at: dir)
     }
 
@@ -96,98 +94,12 @@ final class FileFactsTests: XCTestCase {
         store.close()
         store = try VectorStore(dbURL: url)
         XCTAssertTrue(store.adoptedRowSidecar)
-        XCTAssertNil(store.fileFactsCorrected, "a row file of this build is not checked against the database")
         check(store, "opened from the row file")
         store.close()
         try FileManager.default.removeItem(atPath: url.path + ".rows")
         store = try VectorStore(dbURL: url)
         XCTAssertFalse(store.adoptedRowSidecar)
         check(store, "opened from the database")
-        store.close()
-    }
-
-    /// The row file a build before 0.20.3 left: the open corrects it from the database, once.
-    func testARowFileHoldingTheLastRowsFactsIsCorrectedAtOpenOnce() throws {
-        let url = dir.appendingPathComponent("index.sqlite")
-        VectorStore.lastRowFactsForTest = true
-        var store = try VectorStore(dbURL: url)
-        try fill(store)
-        // Written again: the vectors go to their file, without which no row file is written.
-        try store.replace(path: files[0].path, chunks: chunks(files[0].path, files[0].rows, seed: 90))
-        // NEGATIVE CONTROL: as it was, the screenshot has no size, the film no length, and the
-        // PDF has its pictured page's size - while the database holds the first row's for each.
-        var old = read(store)
-        XCTAssertEqual(old.search["/f/shot.heic"], Facts())
-        XCTAssertEqual(old.search["/f/film.mov"], Facts())
-        XCTAssertEqual(old.search["/f/report.pdf"], Facts(width: 800, height: 1000))
-        XCTAssertEqual(old.database["/f/shot.heic"], Facts(width: 1920, height: 1080))
-        XCTAssertEqual(old.database["/f/report.pdf"], Facts())
-        store.stampRowSidecarForTest()
-        store.close()
-
-        // The old build opening its own row file: still wrong, which is what a user had.
-        store = try VectorStore(dbURL: url)
-        XCTAssertTrue(store.adoptedRowSidecar)
-        old = read(store)
-        XCTAssertEqual(old.search["/f/shot.heic"], Facts())
-        XCTAssertEqual(old.search["/f/report.pdf"], Facts(width: 800, height: 1000))
-        store.close()
-
-        // A file row nothing hangs from, with a size: not a reason to refuse the row file.
-        var db: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
-        XCTAssertEqual(sqlite3_exec(db, """
-            INSERT INTO files(dir_id, name, modified, size, kind, width, height, duration, indexed_at, first_indexed_at)
-              SELECT dir_id, 'gone.jpg', modified, size, kind, 640, 480, 0, indexed_at, first_indexed_at FROM files LIMIT 1;
-            """, nil, nil, nil), SQLITE_OK)
-        sqlite3_close(db)
-
-        VectorStore.lastRowFactsForTest = false
-        store = try VectorStore(dbURL: url)
-        XCTAssertTrue(store.adoptedRowSidecar, "corrected, not thrown away")
-        XCTAssertEqual(store.fileFactsCorrected, 3, "the screenshot, the film and the PDF")
-        check(store, "an older row file, opened")
-
-        // Killed before the row file was written again: the older one is still there, and the
-        // next open asks again and answers the same.
-        let older = try Data(contentsOf: URL(fileURLWithPath: url.path + ".rows"))
-        store.close()
-        try older.write(to: URL(fileURLWithPath: url.path + ".rows"))
-        store = try VectorStore(dbURL: url)
-        XCTAssertTrue(store.adoptedRowSidecar)
-        XCTAssertEqual(store.fileFactsCorrected, 3)
-        check(store, "an older row file, opened a second time")
-
-        // Written again by that open, so the next one asks nothing.
-        store.stampRowSidecarForTest()
-        store.close()
-        store = try VectorStore(dbURL: url)
-        XCTAssertTrue(store.adoptedRowSidecar)
-        XCTAssertNil(store.fileFactsCorrected)
-        check(store, "opened again")
-        store.close()
-    }
-
-    /// An older row file with nothing wrong in it is asked about once too.
-    func testAnOlderRowFileWithNothingToCorrectIsWrittenAgain() throws {
-        let url = dir.appendingPathComponent("index.sqlite")
-        VectorStore.lastRowFactsForTest = true
-        var store = try VectorStore(dbURL: url)
-        for f in files where f.rows.count == 1 || f.path == "/f/a.txt" {
-            try store.replace(path: f.path, chunks: chunks(f.path, f.rows, seed: 3))
-        }
-        try store.replace(path: "/f/a.txt", chunks: chunks("/f/a.txt", files[3].rows, seed: 4))
-        store.stampRowSidecarForTest()
-        store.close()
-        VectorStore.lastRowFactsForTest = false
-        store = try VectorStore(dbURL: url)
-        XCTAssertTrue(store.adoptedRowSidecar)
-        XCTAssertEqual(store.fileFactsCorrected, 0)
-        store.stampRowSidecarForTest()
-        store.close()
-        store = try VectorStore(dbURL: url)
-        XCTAssertTrue(store.adoptedRowSidecar)
-        XCTAssertNil(store.fileFactsCorrected)
         store.close()
     }
 }

@@ -19,6 +19,7 @@ struct Router: Sendable {
     var loopbackOnly = false
 
     func handle(_ req: HTTPRequest) async -> HTTPResponse {
+        ServedAwake.stay()
         let route = req.routePath
 
         // DNS REBINDING, before anything else - health included. A local-only server is still

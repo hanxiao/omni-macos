@@ -15,8 +15,12 @@ final class VectorStoreFoldPersistTests: XCTestCase {
         db.deletingLastPathComponent().appendingPathComponent(db.lastPathComponent + ".quant")
     }
 
+    private func codesURL(_ db: URL) -> URL {
+        db.deletingLastPathComponent().appendingPathComponent(db.lastPathComponent + ".codes")
+    }
+
     /// Deterministic PRNG (SplitMix64) so chaos runs are reproducible.
-    private struct Rng {
+    private struct Rng: RandomNumberGenerator {
         var s: UInt64
         mutating func next() -> UInt64 {
             s &+= 0x9E37_79B9_7F4A_7C15
@@ -391,14 +395,15 @@ final class VectorStoreFoldPersistTests: XCTestCase {
                 try store.replaceMany(batch)
                 baseline = store.search(q, topK: 20)
                 XCTAssertFalse(baseline.isEmpty)
-                store.close()   // persists the replica
+                store.advanceCoverageForTest()   // codes are claimed as far as the vectors are
+                store.close()   // flushes and claims the codes
             }
-            XCTAssertTrue(FileManager.default.fileExists(atPath: quantURL(url).path),
-                          "close() after a quant fold must leave a replica file")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: quantURL(url).path))
 
             // Reopen: adoption must reproduce equivalent results.
             do {
                 let store = try VectorStore(dbURL: url)
+                XCTAssertEqual(store.codesTakenUpForTest, 8000, "the scan was packed again")
                 let hits = store.search(q, topK: 20)
                 assertEquivalentHits(hits, baseline, "adopted replica vs pre-close baseline")
                 assertMatchesShadow(hits, shadow, q, "adopted replica vs ground truth")
@@ -406,9 +411,10 @@ final class VectorStoreFoldPersistTests: XCTestCase {
             }
 
             // Delete the file: the full-rebuild fallback must still reproduce the results.
-            try FileManager.default.removeItem(at: quantURL(url))
+            try FileManager.default.removeItem(at: codesURL(url))
             do {
                 let store = try VectorStore(dbURL: url)
+                XCTAssertEqual(store.codesTakenUpForTest, 0)
                 let hits = store.search(q, topK: 20)
                 assertEquivalentHits(hits, baseline, "rebuild fallback vs pre-close baseline")
                 store.close()
@@ -486,7 +492,8 @@ final class VectorStoreFoldPersistTests: XCTestCase {
                 }
                 try store.replaceMany(batch)
                 _ = store.search(q, topK: 10)
-                store.close()   // replica written for the 4000-row prefix
+                store.advanceCoverageForTest()
+                store.close()   // codes claimed for the 4000-row prefix
             }
 
             // Structural change followed by a clean close: the survivor gather keeps the replica
@@ -497,13 +504,13 @@ final class VectorStoreFoldPersistTests: XCTestCase {
                 let victims = Set((0 ..< 500).map { "/docs/f\($0).md" })
                 for v in victims { shadow[v] = nil }
                 store.deletePaths(victims)
+                store.advanceCoverageForTest()
                 store.close()
             }
             do {
                 let store = try VectorStore(dbURL: url)
+                XCTAssertGreaterThan(store.codesTakenUpForTest, 3000, "a delete cost the next open its codes")
                 let hits = store.search(q, topK: 10)
-                XCTAssertTrue(FileManager.default.fileExists(atPath: quantURL(url).path),
-                              "close() after a gathered structural change must refresh the replica")
                 assertMatchesShadow(hits, shadow, q, "refreshed replica vs ground truth")
                 let deleted = Set((0 ..< 500).map { "/docs/f\($0).md" })
                 XCTAssertFalse(hits.contains { deleted.contains($0.path) }, "deleted rows must not surface")
@@ -527,7 +534,6 @@ final class VectorStoreFoldPersistTests: XCTestCase {
                 // replica is still a true picture of the rows it covers, keeping it is correct and
                 // saves a full rebuild; what must hold either way is that the ANSWERS are right,
                 // which the shadow comparison below is the real test of.
-                _ = quantURL(url)
                 assertMatchesShadow(hits, shadow, q, "post-crash rebuild vs ground truth")
                 let deleted = Set((0 ..< 900).map { "/docs/f\($0).md" })
                 XCTAssertFalse(hits.contains { deleted.contains($0.path) }, "deleted rows must not surface")
@@ -598,18 +604,17 @@ final class VectorStoreFoldPersistTests: XCTestCase {
                 store.close()
             }
 
-            // Flip bytes in the middle of the blob region (past the JSON header line).
-            let qurl = quantURL(url)
+            // A stretch of the codes is of something else: longer than the sample's stride, so it is seen.
+            let qurl = codesURL(url)
             var data = try Data(contentsOf: qurl)
             let mid = data.count / 2
-            for i in mid ..< min(mid + 64, data.count) { data[i] ^= 0xFF }
+            for i in mid ..< min(mid + 256, data.count) { data[i] ^= 0xFF }
             try data.write(to: qurl)
 
             do {
                 let store = try VectorStore(dbURL: url)
+                XCTAssertEqual(store.codesTakenUpForTest, 0, "codes of other vectors were taken up")
                 let hits = store.search(q, topK: 10)
-                XCTAssertFalse(FileManager.default.fileExists(atPath: qurl.path),
-                               "corrupt replica must be deleted on failed adoption")
                 assertMatchesShadow(hits, shadow, q, "post-corruption rebuild vs ground truth")
                 store.close()
             }
@@ -690,16 +695,90 @@ final class VectorStoreFoldPersistTests: XCTestCase {
             _ = store.search(q, topK: 10)
             store.close()
         }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: quantURL(url).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: codesURL(url).path))
 
-        // Reopen with a huge cap: the index now selects full-bf16 mode, the quant replica no
-        // longer matches the policy, and search must be correct on the bf16 path.
+        // Reopen with a huge cap: the index now selects full-bf16 mode, the codes no
+        // longer match the policy, and search must be correct on the bf16 path.
         try withCap(64 << 30) {
             let store = try VectorStore(dbURL: url)
             let hits = store.search(q, topK: 10)
-            XCTAssertFalse(FileManager.default.fileExists(atPath: quantURL(url).path),
-                           "replica must be rejected when the mode decision flips to bf16")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: codesURL(url).path),
+                           "codes must be rejected when the mode decision flips to bf16")
             assertMatchesShadow(hits, shadow, q, "bf16-mode rebuild vs ground truth")
+            // Rewritten while nobody keeps codes: an open that is back in the one-bit tier must not believe the old ones.
+            for i in stride(from: 1, to: 3000, by: 7) {
+                let p = "/m/f\(i).md", v = randUnit(dim, &rng)
+                shadow[p] = [v]
+                try store.replace(path: p, chunks: [chunk(p, 0, v)])
+            }
+            store.close()
+        }
+        try withCap(quantCap) {
+            let store = try VectorStore(dbURL: url)
+            XCTAssertEqual(store.codesTakenUpForTest, 0)
+            assertMatchesShadow(store.search(q, topK: 10), shadow, q, "back in the one-bit tier")
+            store.close()
+        }
+    }
+
+    /// KILLED, at any moment, with the codes in every state: built and not flushed, flushed and claimed, rewritten since, moved
+    /// by a compaction. The files are copied as they stand while the store runs, which is what a kill leaves; each copy is
+    /// opened and every file in it has to be found by its own vector.
+    func testCodesAfterAKillAreTheVectorsOwn() throws {
+        let savedFree = VectorStore.freeListEnabled
+        VectorStore.freeListEnabled = true
+        defer { VectorStore.freeListEnabled = savedFree }
+        try withCap(quantCap) {
+            let url = tempDB(), dim = 64
+            var rng = Rng(s: 21), shadow: [String: [Float]] = [:], n = 0
+            let store = try VectorStore(dbURL: url)
+            func put(_ count: Int) throws {
+                var batch: [(path: String, chunks: [IndexedChunk])] = []
+                for _ in 0 ..< count {
+                    let p = "/k/f\(n).md", v = randUnit(dim, &rng)
+                    n += 1; shadow[p] = v; batch.append((p, [chunk(p, 0, v)]))
+                }
+                try store.replaceMany(batch)
+            }
+            func rewrite(_ count: Int) throws {
+                for p in Array(shadow.keys.sorted().shuffled(using: &rng).prefix(count)) {
+                    let v = randUnit(dim, &rng)
+                    shadow[p] = v
+                    try store.replace(path: p, chunks: [chunk(p, 0, v)])
+                }
+            }
+            func killed(_ when: String) throws {
+                let copy = tempDB()
+                try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+                for f in try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path) where f.hasPrefix("index.sqlite") && !f.hasSuffix("-shm") {
+                    try FileManager.default.copyItem(at: url.deletingLastPathComponent().appendingPathComponent(f), to: copy.deletingLastPathComponent().appendingPathComponent(f))
+                }
+                let after = try VectorStore(dbURL: copy)
+                var missed = 0
+                for (p, v) in shadow where after.search(v, topK: 3).first?.path != p { missed += 1 }
+                XCTAssertEqual(missed, 0, "\(when): \(missed) of \(shadow.count) files not found by their own vector (codes taken up: \(after.codesTakenUpForTest))")
+                after.close()
+            }
+            try put(3_000)
+            _ = store.search(randUnit(dim, &rng), topK: 5)
+            try killed("built")
+            store.advanceCoverageForTest()
+            store.claimCodesForTest()
+            try killed("claimed")
+            try rewrite(60)
+            try killed("rewritten since the claim")
+            _ = store.search(randUnit(dim, &rng), topK: 5)
+            try killed("and folded in, not flushed")
+            store.claimCodesForTest()
+            try rewrite(20); try put(700)
+            try killed("claimed again, then more of both")
+            for p in shadow.keys.sorted().filter({ _ in rng.int(4) == 0 }) { store.deletePath(p); shadow[p] = nil }
+            store.compact()
+            try killed("compacted")
+            _ = store.search(randUnit(dim, &rng), topK: 5)
+            store.advanceCoverageForTest(); store.claimCodesForTest()
+            try killed("claimed after it")
             store.close()
         }
     }

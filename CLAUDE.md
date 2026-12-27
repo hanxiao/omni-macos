@@ -44,7 +44,11 @@ codebase were already measured there, and many were rejected.
   - `OmniTextEncoder`: Qwen3 text tower, retrieval LoRA merged at load, last-token pool + L2.
   - `OmniImageEncoder`: Qwen3-VL ViT + merger, feature injection (images, scanned PDFs).
   - `OmniAudioEncoder`: Qwen2.5-Omni audio tower + projector, injected into the same backbone.
-  - `WeightStore`: loads HF safetensors, merges retrieval LoRA in fp32, keeps the backbone bf16
+  - The index beside index.sqlite: `.vecs` (vectors), `.codes` (the 1-bit scan, claimed by `codes_rows` in meta), `.rows`
+    (`RowFile`: what memory needs of every passage), `.names` (file names), `.terms` (`IDIndex`: identifiers in sorted runs),
+    `.enriched`. Vectors, codes and rows are mapped, not read (index.md, "What Omni holds, and what an index is on the disk").
+    A new file goes into `IndexRelocation.fileNames`, or a move leaves it behind.
+  - `WeightStore`: maps the weights where they lie (`ModelFile`); for HF safetensors, merges retrieval LoRA in fp32, keeps the backbone bf16
     by default (`OMNI_BACKBONE_DTYPE` / `OMNI_BACKBONE_BF16=0` for fp32) and stores the vision
     tower in fp16, the dtype it computes in (fp32 recompute for a non-finite pass).
   - Indexer: crawler + text extraction + SQLite vector store + cosine search.
@@ -94,7 +98,9 @@ codebase were already measured there, and many were rejected.
   applied (`omni-verify exportmerged`, metadata `omni=retrieval-lora-merged`), split into parts with
   a SHA-256 manifest; `embed-weights-v5.1`, the only one downloaded now, from the
   `jina-embeddings-v5.1-omni-<size>-retrieval-mlx` repositories (merged already), `omni_model` in its
-  config.json. A new checkpoint is a new tag, re-exported and re-proven (digest, fixtures, media
+  config.json; since 2026-12-26 packed and in two parts (`embed-weights-v5.1-packed`, made and proven by `omni-verify packmodel
+  <export> <nano|small> <out>`), the audio tower a file of its own that is fetched when a folder has something to hear
+  (`ModelParts`, `ModelPack`; `OMNI_WEIGHTS_URL` for a local server). A new checkpoint is a new tag, re-exported and re-proven (digest, fixtures, media
   parity), its Neural Engine text digest added to the recipes (`omni-verify anerecipe`), its lift
   measured (`gapdump`, `audiogap`, the eval), and its generation in the media keys (index.md, "v5.1").
 - v5 Nano for the tests and A/B: /Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano (an upgrade
@@ -130,7 +136,7 @@ codebase were already measured there, and many were rejected.
   index.md, "The gather on cold pages"). `MUT_DEAD_BUDGET=<n>` collects tombstones past n, to time
   a collection without writing 5% of the index first.
 - The benchmark (Settings > Performance > Benchmark, shown in developer mode only: five clicks on the
-  logo in About Omni; its upload is opt-in; testing.md, "The benchmark"): `omni-verify bench
+  logo in About Omni, where the tenth is an easter egg; its upload is opt-in; testing.md, "The benchmark"): `omni-verify bench
   <nano model> [--scale 0.05]` runs the same suite headless on generated data. Run the scaled smoke
   first; a full run is minutes on a wide Mac and longer on a small one.
 - Search QUALITY: `omni-verify evalbed /Volumes/han2tb/omni-eval-2` once, then `omni-verify eval <model>
@@ -172,6 +178,9 @@ codebase were already measured there, and many were rejected.
 - A new instance's first searches, one query at a time: `Tools/agenteval/cold-probe.sh <bed> <new
   scratch> <renamed app> [keepcache]` (the copy's Metal cache moved aside; every search over 120 ms
   listed). Current: 195 searches, p50 9 ms, none over 120 ms (three of ~640 ms before 2026-12-02).
+- From a key in the search field to the drawn list: the perf script's `keys:<text>[|ms]`, `typed-to-drawn` in the perf log. Current: ~115 ms.
+- What an open index holds at rest: `omni-verify storerest <clone>/index.sqlite`, the model alone `restmem <model>`. Current:
+  841 MB at 9.7M passages (3,800 before 2026-12-26), 152 MB for Nano. The old identifiers' index taken over: `idtake <clone>/index.sqlite <words> [out]`.
 - A launch, exec to the first answered search: `Tools/agenteval/launch-probe.sh <bed> <new scratch>
   <renamed app>` (the engine's own lines for it in <scratch>/stderr.log). Current: 660 ms on an
   M4 Pro (867 before 2026-12-02); a copy's first launch is left out. `MODEL=<dir> VARIANT=small`

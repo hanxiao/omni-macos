@@ -366,6 +366,7 @@ final class LinkController {
         if mixable[id] != same || learnedGeneration[id] != sp.generation { served.forgetReplies(peer: id) }
         if mixable[id] != same { mixable[id] = same }
         if fusesText[id] != (sp.fusesText == true) { fusesText[id] = sp.fusesText == true }
+        served.vectors(for: id, same && sp.fusesText == true)
         learnedGeneration[id] = sp.generation
         omniPerfLog("link \(id): space dim=\(sp.dim) model=\(sp.model) mixable=\(same) media=\(media) pictures=\(sp.pictures ?? "-")")
         onPeerReady?(id)
@@ -779,6 +780,20 @@ final class LinkServed: @unchecked Sendable {
         var shots: [String: ScreenHints.Moment] = [:]
         var listed = false
     }
+
+    /// The linked Macs a text query's vector can go to, and this Mac's model that makes it (LinkController.mixable).
+    private var takeVectors = Set<String>()
+    private var embed: (@Sendable (String) -> [Float])?
+    func vectors(for peer: String, _ taken: Bool) { lock.withLock { if taken { takeVectors.insert(peer) } else { takeVectors.remove(peer) } } }
+    func embeds(with f: (@Sendable (String) -> [Float])?) { lock.withLock { embed = f } }
+
+    /// The vector of `q`, for those of `peers` it can go to: such a Mac embeds nothing, and on one asleep in the background, on
+    /// its efficiency cores, that was the longest part of its answer. This Mac needs it anyway, and holds it from here on.
+    func vector(of q: String, for peers: [String]) -> [Float]? {
+        let f = lock.withLock { q.isEmpty || takeVectors.isDisjoint(with: peers) ? nil : embed }
+        return f?(q)
+    }
+    func takesVector(_ peer: String) -> Bool { lock.withLock { takeVectors.contains(peer) } }
 
     func attach(_ n: LinkNode?) { lock.withLock { node = n; cache = [:] } }
 

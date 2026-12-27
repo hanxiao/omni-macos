@@ -1158,6 +1158,8 @@ public final class Indexer: @unchecked Sendable {
     /// functions compile). Their files are seen - nothing of theirs is swept away - and not embedded;
     /// the pass the next phase starts takes them. A scanned PDF counts as an image.
     public var deferredKinds: (@Sendable () -> Set<FileKind>)?
+    /// A file of such a kind was met and left.
+    public var onLeft: (@Sendable (FileKind) -> Void)?
 
     /// WHAT A PAUSED PASS KNEW OF THE WORK AHEAD. A pass is paused whenever file events have waited
     /// (AppModel.fsWaitLimit), on a Mac at work every half minute, and a new one takes its place. Each
@@ -2092,6 +2094,7 @@ public final class Indexer: @unchecked Sendable {
             guard !isCancelled, let files = byKind[kind], !files.isEmpty else { continue }
             if deferred.contains(kind) {
                 if kind != .text { p.deferredMedia = true }
+                onLeft?(kind)
                 for f in files { tick(f.path) }
                 continue
             }
@@ -2573,8 +2576,7 @@ public final class Indexer: @unchecked Sendable {
         // Identifiers of files indexed before IDIndex existed, then the contents no file holds.
         // A complete pass only, like the sweep above; cancellable like everything in it.
         // Once per sidecar: it marks itself done, and files indexed since are recorded as read. The
-        // sweep only when stale contents have piled up (20% over the text files the index holds):
-        // each costs a read per content, which a pass over unchanged files should not pay.
+        // sweep decides for itself whether enough has come in since the last.
         if !isCancelled, walkFinished {
             let ids = store.idIndex
             if !ids.backfilled {
@@ -2586,11 +2588,7 @@ public final class Indexer: @unchecked Sendable {
                 let n = enrichMedia(settings: settings) { path in p.currentPath = path; onProgress(p) }
                 if omniPerfEnabled { omniPerfLog("enrichment: \(n) file(s)") }
             }
-            // Against every file the pass started with, not the text ones: counting those walks the
-            // whole table, on every pass, to decide something that rarely happens.
-            if !isCancelled, ids.count > known.count + known.count / 5 + 100 {
-                ids.sweep(live: { self.store.liveContentDigests($0) })
-            }
+            if !isCancelled { ids.sweep() }
         }
         let dedupHits = takeDedupHits()
         if dedupHits > 0 { Self.log.info("content dedup: \(dedupHits, privacy: .public) file(s) reused stored vectors") }
@@ -3857,7 +3855,7 @@ public final class Indexer: @unchecked Sendable {
 
     /// The same, for a content already named by its digest (the backfill reads digests).
     func recordIdentifiers(_ pieces: [TextPiece], digest ck: String, firstChunk: Int = 0, replace: Bool = true) {
-        store.idIndex.record(contentKey: ck, chunks: pieces.map { IDTokens.tokens(in: $0.text) },
+        store.idIndex.record(contentKey: ck, hashes: pieces.map { IDTokens.hashes(in: $0.text) },
                              firstChunk: firstChunk, replace: replace)
     }
 
@@ -4606,7 +4604,11 @@ public final class Indexer: @unchecked Sendable {
             // Modality turned off: don't index new files of this kind, but DON'T delete ones already
             // indexed (the user picks purge/keep explicitly when toggling it off). A deferred kind
             // likewise: the pass its phase starts takes the file.
-            if let kind, !settings.enabledKinds.contains(kind) || deferred.contains(kind) { settled.insert(path); continue }
+            if let kind, !settings.enabledKinds.contains(kind) || deferred.contains(kind) {
+                if settings.enabledKinds.contains(kind) { onLeft?(kind) }
+                settled.insert(path)
+                continue
+            }
             // Already in hand: from the stat above for an explicit event, or from the crawl's own
             // syscall for a directory event.
             let mtime = crawled.modified

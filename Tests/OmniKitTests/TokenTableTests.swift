@@ -16,7 +16,7 @@ final class TokenTableTests: XCTestCase {
         eval(table)
         try save(arrays: ["a.first": MLXArray.ones([7]), TokenTable.key: table, "z.last": MLXArray.ones([5])], url: file)
 
-        let mapped = try XCTUnwrap(TokenTable(file: file), "the temporary folder is on this Mac's own disk")
+        let mapped = try XCTUnwrap(ModelFile(file).flatMap(TokenTable.init), "the temporary folder is on this Mac's own disk")
         XCTAssertTrue(mapped.isMapped)
         XCTAssertEqual(mapped.rows, 300); XCTAssertEqual(mapped.width, 48)
         let held = TokenTable(table)
@@ -36,7 +36,7 @@ final class TokenTableTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("tokens-\(UUID().uuidString).safetensors")
         defer { try? FileManager.default.removeItem(at: file) }
         try save(arrays: [TokenTable.key: MLXArray.ones([4, 4])], url: file)
-        XCTAssertNil(TokenTable(file: file))
-        XCTAssertNil(TokenTable(file: file.deletingLastPathComponent().appendingPathComponent("not-there.safetensors")))
+        XCTAssertNil(ModelFile(file).flatMap(TokenTable.init))
+        XCTAssertNil(ModelFile(file.deletingLastPathComponent().appendingPathComponent("not-there.safetensors")))
     }
 }

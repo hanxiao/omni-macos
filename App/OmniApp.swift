@@ -407,6 +407,7 @@ private struct OmniCommands: Commands {
         // and its real home is Settings > Performance, where it still is (in developer mode).
         CommandGroup(replacing: .appInfo) {
             Button("About Omni") { showAbout() }
+            Link("Sponsor Omni", destination: AboutView.sponsor)
             Divider()
             Button("Check for Updates\u{2026}") { Updater.check(userInitiated: true) }
         }

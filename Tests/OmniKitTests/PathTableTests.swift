@@ -134,27 +134,30 @@ final class PathTableTests: XCTestCase {
         }
     }
 
-    /// The sidecar table is byte-identical to the one `[String]` produced, and decodes back to the
-    /// same ids and keys.
-    func testSidecarTableRoundTripsByteForByte() {
-        let corpus = ["/a/b.txt", "/a/c.txt", "noslash", "", "/Users/u/Cafe\u{0301}/x", "/a/b.txt"]
+    /// The table kept in the row file comes back with the same ids and the same keys, and what does not describe one table
+    /// is refused, not trapped on.
+    func testTheTableComesBackFromItsSections() {
+        let corpus = ["/a/b.txt", "/a/c.txt", "noslash", "", "/Users/u/Cafe\u{0301}/x", "/a/b.txt"] + (0 ..< 40_000).map { "/many/d\($0 % 97)/file \($0).txt" }
         var t = PathTable()
         for p in corpus { t.append(p) }
-        let (offs, blob) = t.sidecarTable()
-        var wantBlob = [UInt8](), wantOffs = [UInt8]()
-        for p in corpus {
-            withUnsafeBytes(of: UInt32(wantBlob.count).littleEndian) { wantOffs.append(contentsOf: $0) }
-            wantBlob.append(contentsOf: p.utf8)
+        var kept = (0 ..< PathTable.sectionCount).map { k in t.withSection(k) { [UInt8]($0) } }
+        func back() -> PathTable? {
+            let held = kept.map { bytes -> UnsafeMutableRawBufferPointer in
+                let b = UnsafeMutableRawBufferPointer.allocate(byteCount: Swift.max(1, bytes.count), alignment: 8); b.copyBytes(from: bytes); return b
+            }
+            defer { held.forEach { $0.deallocate() } }
+            return PathTable(sections: zip(held, kept).map { UnsafeRawBufferPointer(rebasing: $0[0 ..< $1.count]) })
         }
-        withUnsafeBytes(of: UInt32(wantBlob.count).littleEndian) { wantOffs.append(contentsOf: $0) }
-        XCTAssertEqual([UInt8](blob), wantBlob)
-        XCTAssertEqual([UInt8](offs), wantOffs)
-        guard let back = PathTable.decode(offsets: offs, blob: blob, count: corpus.count) else { return XCTFail("decode") }
-        XCTAssertEqual(back.count, corpus.count); XCTAssertEqual(back.keyCount, t.keyCount)
-        for (i, p) in corpus.enumerated() { XCTAssertEqual(back[i], p) }
-        XCTAssertEqual(back.id("/a/b.txt"), 5, "a duplicate re-points its key, as the dictionary did")
-        XCTAssertNil(PathTable.decode(offsets: offs.prefix(4), blob: blob, count: corpus.count),
-                     "a short offsets table is rejected, not trapped on")
+        guard var again = back() else { return XCTFail("refused") }
+        XCTAssertEqual(again.count, corpus.count); XCTAssertEqual(again.keyCount, t.keyCount)
+        for (i, p) in corpus.enumerated() { XCTAssertEqual(again[i], p); XCTAssertEqual(again.id(p), t.id(p)) }
+        XCTAssertEqual(again.id("/a/b.txt"), 5, "a duplicate re-points its key, as the dictionary did")
+        XCTAssertEqual(again.id("/Users/u/Caf\u{00E9}/x"), 4, "found by either spelling")
+        XCTAssertEqual(again.append("/a/new.txt"), Int32(corpus.count)); XCTAssertEqual(again.id("/a/new.txt"), Int32(corpus.count))
+        let whole = kept
+        kept[4] = Array(kept[4].dropLast(4)); XCTAssertNil(back(), "a file without its folder")
+        kept = whole; kept[4][3] = 0x7F; XCTAssertNil(back(), "a folder that is not there")
+        kept = whole; kept[2] = Array(kept[2].dropLast()); XCTAssertNil(back(), "names cut short")
     }
 
     private static let tricky: [String] = [

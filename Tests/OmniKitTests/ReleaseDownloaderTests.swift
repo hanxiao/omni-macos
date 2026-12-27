@@ -163,7 +163,7 @@ final class ReleaseDownloaderTests: XCTestCase {
 }
 
 /// Files over HTTP on this Mac, with ranges, as a release's storage serves them.
-private final class RangeServer: @unchecked Sendable {
+final class RangeServer: @unchecked Sendable {
     struct Request { let path: String; let from: Int }
     private let listener: NWListener
     private let lock = NSLock()

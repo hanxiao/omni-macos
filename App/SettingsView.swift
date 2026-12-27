@@ -1409,6 +1409,7 @@ private struct IndexTab: View {
             }
             Section {
                 EmbeddingModelRow()
+                AudioPartRow()
 
                 OCRModelRow()
                 DecisionModelRow()
@@ -1550,6 +1551,18 @@ private struct OptionalModelRow: View {
                 }
                 Button(download.begun > 0 ? "Resume" : "Download", action: action).controlSize(.small)
             }
+        }
+    }
+}
+
+/// The part of the embedding model that hears, for as long as it is not here.
+private struct AudioPartRow: View {
+    @Environment(AppModel.self) private var model: AppModel
+
+    var body: some View {
+        if model.lacksAudioPart {
+            OptionalModelRow(title: "Audio and video part", name: "", installed: false, download: model.audioDownload, action: model.downloadAudioPart)
+                .help("\(ByteSize.file(model.modelVariant.audioBytes)). Omni downloads it when a folder holds a recording or a video.")
         }
     }
 }

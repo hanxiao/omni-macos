@@ -112,6 +112,7 @@ final class LinkResponder: LinkService, @unchecked Sendable {
     }
 
     func serve(_ method: String, _ msg: LinkMessage, peer: LinkPeer) async throws -> LinkMessage {
+        ServedAwake.stay()
         switch method {
         case "space": return try await space(for: peer.id)
         case "search": return try await search(msg.decode(LinkWire.SearchRequest.self), picture: msg.blob, peer: peer)

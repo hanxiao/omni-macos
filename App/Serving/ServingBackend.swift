@@ -1,4 +1,5 @@
 import Foundation
+import os
 import OmniKit
 
 /// Which surface a served request arrived on. The history row is marked from this, so an agent's
@@ -22,6 +23,38 @@ enum ServedSurface: String, Sendable { case rest, mcp, cli, intent }
 /// a global queue answers blocked work by spawning more threads. Four at once - the GPU and the store
 /// serialise the expensive parts anyway, and four keeps the CPU-only parts (grouping, encoding the
 /// answer, reading files) overlapped without letting a burst of agents occupy every core.
+/// AN APP ANSWERING ANOTHER IS NOT IDLE. macOS puts one whose window nobody looks at to sleep in all but name (App Nap): some
+/// 30 s in the background and its work goes to the efficiency cores with its timers put off, and an agent's searches come
+/// exactly then. Held from a request until ten seconds after the last one; the Mac itself may still go to sleep.
+enum ServedAwake {
+    private struct Held: @unchecked Sendable { var token: (any NSObjectProtocol)?; var until = DispatchTime.now() }
+    private static let held = OSAllocatedUnfairLock(initialState: Held())
+    private static let rest = 10.0
+
+    static func stay() {
+        let first = held.withLock { h -> Bool in
+            h.until = .now() + rest
+            guard h.token == nil else { return false }
+            h.token = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Answering a search")
+            return true
+        }
+        if first { look() }
+    }
+
+    private static func look() {
+        let until = held.withLock { $0.until }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: until) {
+            let over = held.withLock { h -> Bool in
+                guard h.until <= .now() else { return false }
+                if let t = h.token { ProcessInfo.processInfo.endActivity(t) }
+                h.token = nil
+                return true
+            }
+            if !over { look() }
+        }
+    }
+}
+
 enum ServedWork {
     static let queue = make("omni.served-work", 4)
     /// EMBEDDINGS ASKED FOR IN BULK HAVE A QUEUE OF THEIR OWN. A call can bring 2,048 texts, and an

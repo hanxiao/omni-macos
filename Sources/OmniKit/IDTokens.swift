@@ -17,9 +17,27 @@ public enum IDTokens {
     /// 0.15.15 against 0.17.1, roadmap.md "Save path"); this reads the bytes where they are and
     /// allocates only for a token it returns. IDTokensTests checks it against the byte-buffer form.
     public static func tokens(in text: String) -> [String] {
+        var out: [String] = []
+        each(in: text) { token in
+            out.append(String(unsafeUninitializedCapacity: token.count) { dst in
+                for k in 0 ..< token.count { dst[k] = lower(token[k]) }
+                return token.count
+            })
+        }
+        return out
+    }
+
+    /// The same tokens as IDIndex keeps them: nothing is allocated for one.
+    static func hashes(in text: String) -> [UInt64] {
+        var out: [UInt64] = []
+        each(in: text) { out.append(IDIndex.hash($0)) }
+        return out
+    }
+
+    @inline(__always)
+    private static func each(in text: String, _ body: (UnsafeBufferPointer<UInt8>) -> Void) {
         var text = text
-        return text.withUTF8 { buf -> [String] in
-            var out: [String] = []
+        text.withUTF8 { buf in
             let n = buf.count
             var i = 0
             while i < n {
@@ -34,12 +52,8 @@ public enum IDTokens {
                 var digits = 0, letters = 0
                 for k in lo ..< hi { let c = buf[k]; if isDigit(c) { digits += 1 } else if isLetter(c) { letters += 1 } }
                 guard digits > 0, letters > 0 || digits >= 7 else { continue }
-                out.append(String(unsafeUninitializedCapacity: len) { dst in
-                    for k in 0 ..< len { dst[k] = lower(buf[lo + k]) }
-                    return len
-                })
+                body(UnsafeBufferPointer(rebasing: buf[lo ..< hi]))
             }
-            return out
         }
     }
 

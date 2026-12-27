@@ -5376,3 +5376,77 @@ EXTENSION", above), and the index was stamped v5.1 with those rows still v5's.
   This build on that index: seven and the emptied one gone at the first launch, no picture embedded, the next launch the same.
 - COST: a pass over 100,000 unchanged pictures 2.8-3.0 us a file with the change and without (three rounds, arms
   alternating); with an upgrade open, which is the one pass more, 8.5-11.6 either way (five rounds).
+
+## What Omni holds, and what an index is on the disk (2026-12-26)
+
+Han: "the goal is to improve 3x performance without sacarficing any feature or user experience". Everything below against
+0.25.0, arms alternating, on APFS clones of the 9.7M-passage bench index and of a real one. Where it came to 3x: memory at
+rest, the identifiers' file, the first download, a search in Neural Engine mode. Where it did not: typing 2x, opening 2-3x, a bulk delete 1.7x, updates 1.1x,
+a search that was 4 ms and still is.
+
+- THE MODEL IS A FILE, NOT A COPY OF ONE (`ModelFile`). Its tensors are arrays over the mapped safetensors, no copy, when they are
+  stored in the type they are computed in, which is all of a released model: at rest 1,851 -> 152 MB. The pages are clean, macOS
+  takes them back when it wants them. A Hugging Face snapshot, whose adapter is merged at load, is copied as before.
+- THE EXACT TIER'S MATRIX IS THE VECTOR FILE (`Vec16Buffer.gpuRows`), 946,000 rows 1,603 -> 150 MB, and THE 1-BIT SCAN'S CODES ARE A
+  FILE OF THEIR OWN, `index.sqlite.codes`, mapped, where they were copied out of `.quant` into memory. 9.73M passages at
+  rest 3,800 -> 841 MB; the app with a small index 2,414 -> 520. The codes are claimed in `meta` (`codes_rows`) only after an
+  msync, off the queue, and a sample of 256 rows is held against the vectors when they are taken up, so a kill leaves codes
+  that are right or none. The first search after an open no longer builds the scan (up to 42 s on cold pages).
+  `searchreal` digests the same, p50 4.3 ms either way.
+- THE ROW FILE SAYS A FILE'S FACTS ONCE (`RowFile`, omni-rows-3): 24 bytes a passage, the file's own once, folders once;
+  955 -> 470 MB, written off the store's queue as a clone with only the 256 KB blocks that changed. Read into memory it
+  left freed `malloc` blocks that macOS never took back (`malloc_zone_pressure_relief` returns 0), so it is mapped. The
+  large index opens in ~500 ms (1,900), the settled bench clone in mutbench in 1.9 s (3.6). An older row file is not
+  read: the first open after the update scans the database once, 18 s at 10M passages.
+- THE IDENTIFIERS' INDEX KEPT EVERYTHING IT HAD EVER SEEN. 63% of the contents in a real `.ids` were of no file. `IDIndex` is
+  sorted runs of 48-bit hashes now (`index.sqlite.terms`), merged by eights, a merge dropping what no file holds. The old one
+  is taken over in the background without reading a file again: 5,440 -> 472 MB, 4,000 of 4,000 identifiers answered the same,
+  a lookup 1.01 -> 0.02 ms. SIGKILL at 9, 25, 40 and 70 s of it, reopened each time: the same answers.
+- A MERGE'S ANSWER STANDS FOR ALL OF IT. A merge asks the store in ranges which contents a file holds, and a later range that overlapped
+  an earlier one wrote over answers already used: a content let go and back again in between lost the identifiers left out by then, and kept a
+  record that said it had been read. Found by the randomized test failing once under load; two likelier causes were
+  written up first and neither could be made to happen (`testAContentBackInTheMiddleOfAMergeKeepsAllOfIt` does). A failed read
+  gives a merge up now where it read as the end of a run, and `close()` waits for merges, before the files are moved or opened again.
+- MOVING AN INDEX LEFT PARTS OF IT BEHIND: `.ids`, `.enriched`, streams.json, costs.json and `turns`
+  (`IndexRelocation.fileNames` is the one list, and deleting an index uses it too).
+- A CHECKPOINT HELD EVERY WRITER WHILE IT WROTE 17,000 SCATTERED PAGES. "Heavy CRUD" above found the RESTART as long after a 40 ms
+  pass as after a 1.6 s one, and so not the copy; right, and the rest was missed: SQLite syncs the database at the end of a
+  pass only when it has the whole log, and under a bulk write the writer has always added a frame, so the RESTART wrote them
+  all, 640-940 ms a time behind the write gate: 12.8 of the 26 s of a 20,000-file delete. The checkpointer writes them out itself first
+  (`writeOut`, through SQLite's own file: closing another descriptor would drop the process's locks), and passes over what
+  came in meanwhile. Up to 65,536 frames: at
+  20,000 the log is half as long and the wait 8 s where it is 4.9.
+- THE WARM BEFORE A DELETE READ THE FILES ON ONE CONNECTION and only their contents on four. Both on eight: 10.8 -> 4.8 s for
+  20,000 files (sixteen: 4.6-5.0). The delete as a whole, searches beside it, two rounds: 30.4 and 34.2 s -> 18.3 and 19.8, the longest
+  search 352 and 360 ms -> 277 and 306. Searches meanwhile are slower at the median, 9 -> 15 ms: the writer no longer idles
+  half the time. A folder of 2.4M files:
+  485 s -> 328 and 426, the longest search 1,776 -> 604 and 1,304 ms, the median 7.3 -> 7.5 and 12.3.
+- AND WRITING EVERY PAGE OUT BEFORE THE GATE WAS WORSE, measured on that folder: 400 s, but searches 60 ms at the median and 18 of them
+  over a second (6.3 s at most) behind flushes that no pause of the writer broke up. So was a log of 512 MB, which writes the random pages of the
+  two key-ordered indexes once instead of ten times: 330 s, 60 ms, 3.4 s. What is left of a delete is the pages it touches, two writes
+  each at the commit: every content's key is a random page of its own.
+- A SEARCH IN NEURAL ENGINE MODE SPENT 7 MS SCANNING AND 70 ON MASKS. The scan is native, and what followed was MLX on the CPU, where a scatter is an
+  iterator's step an element: the positions no row points at (3.8M on the bench index) struck out of the scores for every query, and for a
+  filter the mask turned over from passages to contents, for every query too. The first is a loop over the list now, the second is
+  kept with the filter it is of (in either mode: `selectMaskGPU` holds it by content). 9.7M passages: 77 -> 17 ms, as served, always with a
+  filter, 265 -> 20; the first with a new filter 385 -> 116. Digests the same in both modes (`OMNI_COMPUTE=neuralEngine omni-verify searchreal`).
+- A SERVED SEARCH TAKES ITS QUERY'S VECTOR WITH IT to the linked Macs of the same model (as the window's does), and the app
+  stays out of App Nap from a request until 10 s after it (`ServedAwake`): the first served search of a napping app 64 -> 28 ms.
+
+## The model in packs, and its part for sound (2026-12-26)
+
+Han, at 3.1 GB on the model's page: "make sure we r not wasting some space". What was in it: the audio tower 1,272 MB of either size (67% of
+Nano, 41% of Small), the text backbone 250 / 923, the pictures' 176 / 612, the token table 197 / 311.
+
+- THE PART FOR SOUND IS A FILE OF ITS OWN (`ModelParts`), downloaded when a pass or the watcher first leaves a recording or a video
+  (`OmniEngine.deferredKinds`, `Indexer.onLeft`), or a recording is dropped as a query. Nothing else waits for it.
+- PACKED (`ModelPack`): the two bytes of a number on lanes of their own, each LZMA in 4 MiB blocks, sizes and SHA-256 in the head. The high
+  bytes shrink to about a third, the low ones do not. 623 -> 425 MB, 1,846 -> 1,261, the part for sound 1,272 -> 842, a tokenizer 17 -> 2; opened in
+  1.3, 3.8 and 2.5 s. Bit for bit: `omni-verify packmodel` unpacks and compares all 751 and 1,095 tensors before it says so.
+- TOGETHER a new install downloads 0.43 GB (1.90 before), Small 1.26 (3.12), and either 0.84 more if there is something to hear.
+- QUANTIZING THE AUDIO TOWER WAS MEASURED AND NOT DONE: cosine against the reference 0.99987 at 8 bits, 0.99867 at 6, 0.98443 at 4 (0.99996 as it
+  is), for another 0.3 GB that nobody waits for any more.
+- An install that has the one file keeps it; Hugging Face, the fallback, has the one file too. The packs' release is
+  `embed-weights-v5.1-packed`; the older tag stays for the versions that ask for it.
+- THROUGH THE APP from a local server (`OMNI_WEIGHTS_URL`), on the eval's bed: started on the 0.62 GB file, the part for sound there 5.7 s later, recordings
+  and videos found after the pass that follows; the same in Neural Engine mode, whose audio programs take the weights from it.

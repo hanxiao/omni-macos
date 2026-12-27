@@ -61,9 +61,9 @@ public final class PaperFS: Sendable {
     /// vector sidecars, the quant replica). The suite builds several multi-hundred-MB stores in one
     /// run; leaving them until the final cleanup would need the peak of all of them at once on disk.
     /// Every file a store keeps beside its database.
-    static let storeSuffixes = ["", "-wal", "-shm", ".rows", ".vecs", ".quant", ".hits", ".vecdump",
+    static let storeSuffixes = ["", "-wal", "-shm", ".rows", ".vecs", ".quant", ".codes", ".hits", ".vecdump",
                                 ".lex", ".lex-wal", ".lex-shm", ".names", ".names-wal", ".names-shm",
-                                ".ids", ".ids-wal", ".ids-shm"]
+                                ".terms", ".terms-wal", ".terms-shm"]
 
     public func discard(_ store: VectorStore, named name: String) {
         store.close()

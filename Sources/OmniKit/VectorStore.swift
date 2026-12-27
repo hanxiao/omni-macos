@@ -514,7 +514,41 @@ final class Vec16Buffer {
         return try body()
     }
 
+    /// Called before memory that `gpuRows` may have handed out is unmapped or mapped anew: the caller lets its
+    /// view go here, or the GPU reads pages that are no longer this buffer's.
+    var willMove: (() -> Void)?
+
+    /// The first `rows` rows as the GPU reads them, WHERE THEY LIE: no copy, so what is written into them later is
+    /// what the next scan sees, and the bytes stay the file's, which the system can drop and read back. nil while
+    /// the file does not back them all (the anonymous tail is mapped over when the file grows), or in heap mode.
+    func gpuRows(_ rows: Int, dim: Int, as dtype: DType = .bfloat16) -> MLXArray? {
+        guard let base, rows > 0, dim > 0 else { return nil }
+        let page = Int(getpagesize()), size = dtype.size, span = (rows * dim * size + page - 1) / page * page
+        guard span <= fileBytes, span / size <= Int(Int32.max) else { return nil }
+        let pages = MLXArray(rawPointer: base, [span / size], dtype: dtype, finalizer: {})
+        // MLX copies what Metal will not take as it is, and says nothing.
+        let there = pages.asData(access: .noCopyIfContiguous).data.withUnsafeBytes { $0.baseAddress == UnsafeRawPointer(base) }
+        guard there else { return nil }
+        return asStrided(pages, [rows, dim], strides: [dim, 1])
+    }
+
+    /// Begin reading these elements from the file, without waiting for them: what a pass over the whole of it
+    /// takes next. The mapping's own advice is for scattered reads, and a page at a time a cold file took 42 s
+    /// where the disk gives it in a few.
+    func readSoon(_ lo: Int, _ hi: Int) {
+        guard fd >= 0 else { return }
+        var at = lo * 2
+        let end = Swift.min(hi * 2, fileBytes)
+        while at < end {
+            let n = Swift.min(end - at, 16 << 20)
+            var ra = radvisory(ra_offset: off_t(at), ra_count: Int32(n))
+            _ = fcntl(fd, F_RDADVISE, &ra)
+            at += n
+        }
+    }
+
     private func unmapScratch() {
+        if base != nil { willMove?() }
         if let base { munmap(base, reserveBytes); self.base = nil; reserveBytes = 0 }
         if fd >= 0 { close(fd); fd = -1 }   // also releases the flock in persistent mode
         fileBytes = 0
@@ -720,6 +754,7 @@ final class Vec16Buffer {
               fmap != MAP_FAILED else { munmap(resv, newReserve); return }
         let tailBytes = max(0, count * 2 - fileBytes)
         if tailBytes > 0 { memcpy(resv.advanced(by: fileBytes), oldBase.advanced(by: fileBytes), tailBytes) }
+        willMove?()
         munmap(oldBase, reserveBytes)
         base = resv
         reserveBytes = newReserve
@@ -810,6 +845,7 @@ final class Vec16Buffer {
         let pageSize = Int(getpagesize())
         let newFileBytes = Swift.max(pageSize, (n * 2 + pageSize - 1) / pageSize * pageSize)
         guard newFileBytes < fileBytes else { return true }
+        willMove?()
         guard let m = mmap(base.advanced(by: newFileBytes), fileBytes - newFileBytes,
                            PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0),
               m != MAP_FAILED else { return false }
@@ -986,7 +1022,7 @@ public final class VectorStore: @unchecked Sendable {
     @inline(__always) private func setFileMetaLocked(_ fid: Int32, _ m: FileMeta) {
         let f = Int(fid)
         guard f >= 0, f < fileMeta.count else { return }
-        if fileChunkCount[f] == 0 || Self.lastRowFactsForTest {
+        if fileChunkCount[f] == 0 {
             // The date filter's GPU table keeps one entry per file and is rebuilt only when the file
             // count moves: a file indexed again kept its old time there (modifiedGPULocked).
             fileMeta[f] = m
@@ -1039,6 +1075,17 @@ public final class VectorStore: @unchecked Sendable {
     // rebuilt only on a structural change (delete/reload) or once the delta exceeds foldThreshold,
     // instead of on every query as before. Result is identical (base+delta covers all rows).
     private var mlxBase: MLXArray?
+    /// `mlxBase` is a view of the vector file itself (`Vec16Buffer.gpuRows`), not a copy. Nothing written over a
+    /// position goes stale in it, and taking it in again costs nothing, so there is no fold to put off.
+    private var baseIsFile = false
+    /// Rows past the base are copied to the GPU by every search; past this many the view is taken again.
+    private static let fileBaseTail = 1_024
+    /// Whether a search has to make the base (again) before it scans.
+    private func baseIsStaleLocked(_ n: Int) -> Bool {
+        baseDirty || (mlxBase == nil && quantBase == nil && bitBase == nil)
+            || (n - baseRows) + patchedSlots.count > (baseIsFile ? Self.fileBaseTail : Self.foldThreshold)
+            || patchedSlots.count > Self.patchedRebuildThreshold
+    }
     /// [baseRows] int32 fileID copy on the GPU, rebuilt with mlxBase (full mode only): lets the
     /// plain-query reduce run as GPU scatter ops instead of an O(N) host scan of all scores.
     private var mlxFileID: MLXArray?
@@ -1562,8 +1609,18 @@ public final class VectorStore: @unchecked Sendable {
         }
     }
 
-    private func invalidateBase() { baseDirty = true; mlxBase = nil; mlxFileID = nil; mlxFileIDRows = 0; mlxKindCode = nil; mlxKindCodeRows = 0; mlxModified = nil; mlxModifiedRows = 0; quantBase = nil; bitBase = nil; baseRows = 0
-                                     mlxOccSlot = nil; mlxOccSlotRows = 0; slotLiftKey = ""; mlxDeadOcc = nil; mlxDeadOccRows = 0; baseOccCount = 0
+    /// The memory a file base is a view of is about to go. Only the base: this can come in the middle of a write,
+    /// which holds the free list.
+    private func dropFileBaseLocked() {
+        guard baseIsFile else { return }
+        mlxBase = nil; baseIsFile = false; baseDirty = true; baseRows = 0; baseOccCount = 0
+        mlxFileID = nil; mlxFileIDRows = 0; mlxKindCode = nil; mlxKindCodeRows = 0; mlxModified = nil; mlxModifiedRows = 0
+        dropSlotMirrorLocked(); mlxDeadOcc = nil; mlxDeadOccRows = 0
+        patchedSlots.removeAll(keepingCapacity: true)
+    }
+
+    private func invalidateBase() { baseDirty = true; mlxBase = nil; baseIsFile = false; mlxFileID = nil; mlxFileIDRows = 0; mlxKindCode = nil; mlxKindCodeRows = 0; mlxModified = nil; mlxModifiedRows = 0; quantBase = nil; bitBase = nil; baseRows = 0
+                                     dropSlotMirrorLocked(); mlxDeadOcc = nil; mlxDeadOccRows = 0; baseOccCount = 0
                                      // Nothing is inside the base any more, so nothing is stale in it.
                                      patchedSlots.removeAll(keepingCapacity: true)
                                      // CONSERVATIVE: everything that renumbers positions throws the
@@ -2110,6 +2167,7 @@ public final class VectorStore: @unchecked Sendable {
     private func resetAggregatesLocked() {
         liveFiles = 0; kindFileCounts.removeAll(keepingCapacity: true); extFileCounts.removeAll(keepingCapacity: true)
         countedKind.removeAll(keepingCapacity: true)
+        nameFlips = nil
         dropFolderCountsLocked()
     }
 
@@ -2126,11 +2184,21 @@ public final class VectorStore: @unchecked Sendable {
     private var folderCountValues: [Int] = []
     private var folderCountLive: [Bool] = []           // each file's liveness the counts reflect
     private var folderFlips: [Int32] = []              // files flipped since the counts caught up
+    /// Called wherever the file table is replaced (`resetAggregatesLocked`): the ids in the log are of another one.
     private func dropFolderCountsLocked() {
         folderCountFolders = nil; folderCountMatch = []; folderCountValues = []; folderCountLive = []
         folderFlips.removeAll()
     }
-    @inline(__always) private func noteLiveFlipLocked(_ fid: Int32) {
+    /// Files that came or went since the filename index was last told, each with whether it was there then. A save takes a
+    /// file out and puts it back, which is neither. nil: not kept (the tables were replaced), and it compares every path.
+    private var nameFlips: [Int32: Bool]?
+    private var namesTold: Int64 = -1
+
+    @inline(__always) private func noteLiveFlipLocked(_ fid: Int32, wasLive: Bool) {
+        if nameFlips != nil {
+            if nameFlips![fid] == nil { nameFlips![fid] = wasLive }
+            if nameFlips!.count > 200_000 { nameFlips = nil }
+        }
         guard folderCountFolders != nil else { return }
         // A log nobody drains is memory nobody needs: past an eighth of the files, rebuilding is
         // the cheaper way back.
@@ -2221,7 +2289,7 @@ public final class VectorStore: @unchecked Sendable {
         invalidateTagFilterCacheLocked()   // any row change can add/remove a tag match
         if fileChunkCount[Int(fid)] == 0 {
             liveFiles += 1
-            noteLiveFlipLocked(fid)
+            noteLiveFlipLocked(fid, wasLive: false)
             kindFileCounts[kind, default: 0] += 1
             if countedKind.count <= Int(fid) { countedKind.append(contentsOf: repeatElement(0, count: Int(fid) + 1 - countedKind.count)) }
             countedKind[Int(fid)] = kc
@@ -2236,7 +2304,7 @@ public final class VectorStore: @unchecked Sendable {
         fileChunkCount[Int(fid)] = n
         if n == 0 {
             liveFiles -= 1
-            noteLiveFlipLocked(fid)
+            noteLiveFlipLocked(fid, wasLive: true)
             // Under the kind it was counted under, not this row's (countedKind).
             let kind = Int(fid) < countedKind.count && Int(countedKind[Int(fid)]) < idKind.count ? idKind[Int(countedKind[Int(fid)])] : kind
             if let c = kindFileCounts[kind] { if c <= 1 { kindFileCounts[kind] = nil } else { kindFileCounts[kind] = c - 1 } }
@@ -2683,6 +2751,7 @@ public final class VectorStore: @unchecked Sendable {
         self.onPhase = onPhase
         let tOpen = Date()
         try FileManager.default.createDirectory(at: dbURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        idIndex.live = { [weak self] in self?.liveContentDigests($0) }
         guard sqlite3_open(dbURL.path, &db) == SQLITE_OK else {
             throw OmniError.storeUnavailable("The index database could not be opened: \(String(cString: sqlite3_errmsg(db)))")
         }
@@ -3007,7 +3076,7 @@ public final class VectorStore: @unchecked Sendable {
             // with a working, right-sized one instead of waiting for a background pass they may
             // quit before.
             repackIfHollowLocked()
-            tryAdoptQuantReplicaLocked()   // every failure mode falls back to build-on-first-search
+            autoreleasepool { tryAdoptQuantReplicaLocked() }   // every failure mode falls back to build-on-first-search
         }
         // Every statement below the load speaks the interned schema and only that. If the index is
         // still legacy here the conversion did not happen, and carrying on would give a store whose
@@ -3261,6 +3330,7 @@ public final class VectorStore: @unchecked Sendable {
             stampRowSidecarLocked(sync: true)       // durable row table; no-op if current
             persistQuantReplicaLocked(sync: true)   // durable before the handle goes away; no-op if current
             flat16.releaseFileLock()                // successor stores may now adopt the vec sidecar
+            codes.releaseFileLock()
             guard let h = db else { closed = true; return }
             sqlite3_finalize(snippetStmt); snippetStmt = nil   // finalize cached stmts before close (F3/F8)
             sqlite3_finalize(dedupStmt); dedupStmt = nil
@@ -3279,6 +3349,7 @@ public final class VectorStore: @unchecked Sendable {
     }
 
     deinit {
+        mlxBase = nil; bitBase = nil   // before the mappings they may be views of
         // Safety net if close() was not called explicitly. deinit runs after all queued work and at
         // refcount 0 (no concurrent access), so the raw checkpoint + close is safe without the queue.
         closeReader()
@@ -3908,7 +3979,7 @@ public final class VectorStore: @unchecked Sendable {
     /// never take the wrong one.
     private enum BulkSource {
         case paths([String])
-        case ids([(id: Int32, hash: Int)], keep: (String) -> Bool)
+        case ids([(id: Int32, hash: UInt32)], keep: (String) -> Bool)
         var count: Int { switch self { case .paths(let p): p.count; case .ids(let i, _): i.count } }
     }
 
@@ -4077,8 +4148,9 @@ public final class VectorStore: @unchecked Sendable {
         private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         /// Connections reading at once. The reads are random and independent, and an SSD answers
         /// several in flight far faster than one at a time; one connection made a cold 100k-file
-        /// delete 2.8x slower end to end than the single transaction it replaced.
-        static let laneCount = 4
+        /// delete 2.8x slower end to end than the single transaction it replaced. 20,000 files' pages: 6.8-7.5 s on
+        /// four, 4.8 on eight, 4.6-5.0 on sixteen (10.8 when only the contents were read on four).
+        static let laneCount = 8
         init(dbURL: URL) { self.dbURL = dbURL }
 
         func warm(files: [(dir: String, name: String)]) {
@@ -4092,22 +4164,31 @@ public final class VectorStore: @unchecked Sendable {
                     else if let h { sqlite3_close(h) }
                 }
             }
-            guard let first = lanes.first else { return }
-            // The files themselves, on one connection: their rows are few and their occurrences
-            // contiguous. What they collect - one content id per occurrence - is the random part.
-            var contents: [Int64] = []
-            filesPass(first, files, into: &contents)
-            guard !contents.isEmpty else { return }
-            let lanes = self.lanes
-            let all = contents
-            let per = (all.count + lanes.count - 1) / lanes.count
-            DispatchQueue.concurrentPerform(iterations: lanes.count) { i in
-                let lo = i * per, hi = Swift.min(all.count, lo + per)
-                if lo < hi { contentsPass(lanes[i], all[lo ..< hi]) }
+            guard !lanes.isEmpty else { return }
+            nonisolated(unsafe) let lanes = self.lanes   // each used by one iteration at a time
+            /// `n` things in runs of `run`, whichever lane is free taking the next: one long file does not hold the others up.
+            func spread(_ n: Int, _ run: Int, _ body: @Sendable (Int, Range<Int>) -> Void) {
+                let next = OSAllocatedUnfairLock(initialState: 0)
+                DispatchQueue.concurrentPerform(iterations: Swift.min(lanes.count, (n + run - 1) / run)) { lane in
+                    while true {
+                        let lo = next.withLock { let at = $0; $0 += run; return at }
+                        guard lo < n else { return }
+                        body(lane, lo ..< Swift.min(n, lo + run))
+                    }
+                }
             }
+            // The files' own rows, then the content of each of their occurrences.
+            let found = OSAllocatedUnfairLock(initialState: [Int64]())
+            spread(files.count, 8) { lane, r in
+                var mine: [Int64] = []
+                filesPass(lanes[lane], files[r], into: &mine)
+                found.withLock { [mine] in $0 += mine }
+            }
+            let all = found.withLock { $0 }
+            spread(all.count, 32) { lane, r in contentsPass(lanes[lane], all[r]) }
         }
 
-        private func filesPass(_ db: OpaquePointer, _ files: [(dir: String, name: String)], into contents: inout [Int64]) {
+        private func filesPass(_ db: OpaquePointer, _ files: ArraySlice<(dir: String, name: String)>, into contents: inout [Int64]) {
             var fidQ: OpaquePointer?, file: OpaquePointer?, occ: OpaquePointer?, dedup: OpaquePointer?, dedupKey: OpaquePointer?
             defer { for st in [fidQ, file, occ, dedup, dedupKey] { sqlite3_finalize(st) } }
             guard sqlite3_prepare_v2(db, "SELECT \(StoreSchema.fileIDByPath);", -1, &fidQ, nil) == SQLITE_OK,
@@ -4470,10 +4551,10 @@ public final class VectorStore: @unchecked Sendable {
         // Destructive-op guard: an empty (or root "/") folder would match every absolute path and
         // silently wipe the whole index. A legitimate folder is never empty.
         guard !folder.isEmpty, folder != "/" else { return true }
-        let ids: [(id: Int32, hash: Int)] = queue.sync {
+        let ids: [(id: Int32, hash: UInt32)] = queue.sync {
             guard dbOpen() else { return [] }
             let under = filePaths.filesUnder(folder, semantics: .bytes)
-            var out: [(id: Int32, hash: Int)] = []
+            var out: [(id: Int32, hash: UInt32)] = []
             for i in 0 ..< Swift.min(under.count, fileChunkCount.count) where under[i] && fileChunkCount[i] > 0 {
                 out.append((Int32(i), filePaths.hashOf(i)))
             }
@@ -4640,12 +4721,12 @@ public final class VectorStore: @unchecked Sendable {
 
     /// Resident ids of the files with live rows that `match` accepts, read on the queue: the file
     /// id and the kind the file is (`countedKind`). No path String per file unless `match` builds one.
-    private func liveFileIDs(_ match: (Int, String) -> Bool) -> [(id: Int32, hash: Int)] {
+    private func liveFileIDs(_ match: (Int, String) -> Bool) -> [(id: Int32, hash: UInt32)] {
         queue.sync {
             guard dbOpen(), dim > 0 else { return [] }
             let hasDead = !deadRows.isEmpty
             var seen = [Bool](repeating: false, count: fileChunkCount.count)
-            var out: [(id: Int32, hash: Int)] = []
+            var out: [(id: Int32, hash: UInt32)] = []
             for i in 0 ..< Swift.min(rows.count, fileID.count) {
                 let f = Int(fileID[i])
                 guard f < seen.count, !seen[f], fileChunkCount[f] > 0 else { continue }
@@ -5336,7 +5417,15 @@ public final class VectorStore: @unchecked Sendable {
     /// Build the filename index if it is missing or stale. Safe to call at any time; it is a no-op
     /// when current. Never call it on the store's queue - it takes its own lock and does its own IO.
     public func prepareLexicalIndex() {
-        let stamp = queue.sync { mutationGen }
+        let (stamp, base, flips): (Int64, Int64, [(path: String, live: Bool)]?) = queue.sync {
+            defer { nameFlips = [:]; namesTold = mutationGen }
+            let flips = nameFlips?.compactMap { fid, was -> (String, Bool)? in
+                let live = fileChunkCount[Int(fid)] > 0
+                return live == was ? nil : (filePaths[Int(fid)], live)
+            }
+            return (mutationGen, namesTold, flips)
+        }
+        if let flips, lexical.refresh(added: flips.filter(\.live).map(\.path), gone: flips.filter { !$0.live }.map(\.path), from: base, to: stamp) { return }
         lexical.rebuildIfStale(paths: self.allIndexedPaths(), stamp: stamp)
     }
 
@@ -5794,6 +5883,7 @@ public final class VectorStore: @unchecked Sendable {
     ///
     /// Nothing on either lane ever enters `queue`, so they cannot deadlock against it.
     private func closeReader() {
+        idIndex.close()
         interactiveLane.close()
         aggregateLane.close()
         checkpointer.close()
@@ -5877,7 +5967,23 @@ public final class VectorStore: @unchecked Sendable {
             }
             let t = VectorStore.searchTiming ? Date() : nil
             var log: Int32 = 0, copied: Int32 = 0
-            let rc = sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_PASSIVE, &log, &copied)
+            var rc = sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_PASSIVE, &log, &copied)
+            // THE PAGES ARE WRITTEN OUT BEFORE THE GATE. A passive pass hands the database file its pages and leaves them in
+            // memory when the writer has added a frame meanwhile (SQLite syncs only a log it has all of), and it always has
+            // under a bulk write: the RESTART below then wrote 17,000 scattered pages out with every writer held, 640-940 ms
+            // a time and half of a bulk delete. Written out here, and what came in while that ran passed over again.
+            //
+            // NOT TO THE LAST PAGE. A delete that never waits is a store queue that is never free: with every page written out
+            // first and no second checkpoint after a restart, the folder of 2.4M files went in 400 s for 426, and searches beside
+            // it from 8 to 60 ms at the median, 18 of them over a second behind the flushes (one, this way).
+            var passes = 1
+            while rc == SQLITE_OK, log > 0, log == copied, passes < 5, log < Self.framesAtOnce {
+                let before = log
+                writeOut()
+                rc = sqlite3_wal_checkpoint_v2(db, nil, SQLITE_CHECKPOINT_PASSIVE, &log, &copied)
+                passes += 1
+                if log - before < 1024 { writeOut(); break }
+            }
             // Under continuous writes the writer never starts a transaction on a fully copied WAL,
             // so it never restarts it and the file only grows: 281k frames (1.1 GB) over 288k rows,
             // and the hard cap's TRUNCATE on the queue twice. Once a passive pass has copied
@@ -5893,10 +5999,7 @@ public final class VectorStore: @unchecked Sendable {
             // (index.md, "Heavy CRUD review"). WAITED FOR, here on the checkpoint queue: a bulk
             // write runs its slices back to back, so a try almost never found the gate free, the
             // log grew to the 1 GB valve, and the valve's TRUNCATE ran on the store queue. The wait
-            // is one slice; the writer waits on the gate meanwhile, off the store queue. The restart
-            // itself then holds the writer 0.1-2.4 s on a bulk delete at 1M rows, and as long after a
-            // 40 ms pass as after a 1.6 s one, so the time is not the copy: repeating passive passes
-            // to shrink it changed nothing, and once let the log pass the valve (index.md, "Heavy CRUD").
+            // is one slice; the writer waits on the gate meanwhile, off the store queue.
             var truncated = false
             let passiveMs = t.map { -$0.timeIntervalSinceNow * 1000 } ?? 0
             var waitMs = 0.0, restartMs = 0.0
@@ -5911,7 +6014,17 @@ public final class VectorStore: @unchecked Sendable {
                 }
             }
             lock.lock(); completed += 1; lock.unlock()
-            if t != nil { print(String(format: "[ckpt] passive rc=%d frames=%d copied=%d %.1fms, gate wait %.1fms, restart=%@ %.1fms (off the store queue)", rc, log, copied, passiveMs, waitMs, truncated ? "yes" : "no", restartMs)) }
+            if t != nil { print(String(format: "[ckpt] passive x\(passes) rc=%d frames=%d copied=%d %.1fms, gate wait %.1fms, restart=%@ %.1fms (off the store queue)", rc, log, copied, passiveMs, waitMs, truncated ? "yes" : "no", restartMs)) }
+        }
+
+        /// Frames (256 MB) past which the writer is held after all: it makes them about as fast as a disk takes them.
+        private static let framesAtOnce: Int32 = 65_536
+        /// The database file's pages to the disk, through SQLite's own file: another descriptor on it, closed, would drop
+        /// every lock this process has on the database. A plain fsync; the one that counts is the RESTART's.
+        private func writeOut() {
+            var file: UnsafeMutablePointer<sqlite3_file>?
+            guard sqlite3_file_control(db, "main", SQLITE_FCNTL_FILE_POINTER, &file) == SQLITE_OK, let file, let methods = file.pointee.pMethods else { return }
+            _ = methods.pointee.xSync?(file, SQLITE_SYNC_NORMAL)
         }
 
         /// Waits for a running checkpoint, then closes. Before the writer's own close, whose
@@ -7198,14 +7311,11 @@ public final class VectorStore: @unchecked Sendable {
             let n = slotCount
             let fusible = quantBase == nil && bitBase == nil && mlxFileID != nil && baseRows > 0 && !baseDirty
                 && (filter.kinds.isEmpty || mlxKindCode != nil)
-                && (n - baseRows) + patchedSlots.count <= Self.foldThreshold
-                && patchedSlots.count <= Self.patchedRebuildThreshold
+                && (baseIsFile || !baseIsStaleLocked(n))
                 && queryGraph.size == dim   // dim is shared state - read under the lock (self-review fix)
             guard fusible else { needClassic = true; return nil }
             guard n > 0, dim > 0, flat16.count == n * dim else { return [] }
-            if baseDirty || (mlxBase == nil && quantBase == nil && bitBase == nil)
-                || (n - baseRows) + patchedSlots.count > Self.foldThreshold
-                || patchedSlots.count > Self.patchedRebuildThreshold { rebuildBaseLocked(rowCount: n) }
+            if baseIsStaleLocked(n) { rebuildBaseLocked(rowCount: n) }
             // A rebuild can flip the base to quant mode (mlxBase stays nil); the fused GPU path no
             // longer applies, so fall back to the classic quant-capable path after the lock.
             // Through the BUILDER, not the stored array: the cached copy can be sized to a
@@ -7388,20 +7498,24 @@ public final class VectorStore: @unchecked Sendable {
     }
 
     /// Which of these content digests (hex, StoreSchema.contentDigestHex) a file in the index
-    /// still holds: IDIndex's sweep.
-    public func liveContentDigests(_ keys: [String]) -> Set<String> {
+    /// still holds, for IDIndex's merges; nil when it cannot be said (closed, locked).
+    public func liveContentDigests(_ keys: [String]) -> Set<String>? {
         guard !keys.isEmpty else { return [] }
         return queue.sync {
-            guard dbOpen() else { return [] }
+            guard dbOpen() else { return nil }
             var out = Set<String>()
             var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, "SELECT 1 FROM dedup WHERE key = ? LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return [] }
+            guard sqlite3_prepare_v2(db, "SELECT 1 FROM dedup WHERE key = ? LIMIT 1;", -1, &stmt, nil) == SQLITE_OK else { return nil }
             defer { sqlite3_finalize(stmt) }
             for key in keys {
                 sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
                 let digest = StoreSchema.hexToBytes(key)
                 digest.withUnsafeBytes { _ = sqlite3_bind_blob(stmt, 1, $0.baseAddress, Int32($0.count), SQLITE_TRANSIENT) }
-                if sqlite3_step(stmt) == SQLITE_ROW { out.insert(key) }
+                switch sqlite3_step(stmt) {
+                case SQLITE_ROW: out.insert(key)
+                case SQLITE_DONE: break
+                default: return nil
+                }
             }
             return out
         }
@@ -7645,11 +7759,7 @@ public final class VectorStore: @unchecked Sendable {
             let n = slotCount
             guard n > 0, dim > 0, query.count == dim, flat16.count == n * dim else { return [] }
             if markActive { lastSearchAt = Date() }   // stamp AFTER the guard so an empty/invalid query never fakes a search window
-            if baseDirty || (mlxBase == nil && quantBase == nil && bitBase == nil)
-                || (n - baseRows) + patchedSlots.count > Self.foldThreshold
-                || patchedSlots.count > Self.patchedRebuildThreshold {
-                rebuildBaseLocked(rowCount: n)
-            }
+            if baseIsStaleLocked(n) { rebuildBaseLocked(rowCount: n) }
             let quantized = quantBase != nil || bitBase != nil
             quantizedHint.withLock { $0 = quantized }
             let lift = liftTableLocked(liftMedia)
@@ -7683,9 +7793,8 @@ public final class VectorStore: @unchecked Sendable {
                 // its gathers rebuilt on every keystroke.
                 var selectScore = baseScore
                 var byPosition = false   // a per-position fact was folded into the coarse score
-                if let selectMask, let slotMask = slotMaskFromOccMaskLocked(selectMask) {
-                    selectScore = MLX.which(slotMask.reshaped(baseScore.shape) .> 0.5,
-                                            selectScore, MLXArray(-Float.infinity))
+                if let selectMask {
+                    selectScore = MLX.which(selectMask.reshaped(baseScore.shape), selectScore, MLXArray(-Float.infinity))
                     byPosition = true
                 }
                 // Candidates are chosen on the LIFTED coarse score, or a photo a text query asks for
@@ -7967,10 +8076,17 @@ public final class VectorStore: @unchecked Sendable {
         // array is the identity only while a row owns its vector - under sharing it masks whichever
         // contents happen to sit at those offsets. Mask the contents nothing live points at instead,
         // which is the same set when nothing is shared and the correct one when something is.
-        var out = scores
-        if let orphans = orphanSlotsLocked(upTo: baseRows), orphans.size > 0 {
-            out[orphans] = MLXArray(-Float.infinity)
+        guard let orphans = orphanSlotsLocked(upTo: baseRows), orphans.size > 0 else { return scores }
+        if OmniCompute.offGPU {
+            // The scatter below on the CPU is an iterator's step a position: 60 of a search's 77 ms at 3.8M of them.
+            let flat = scores.asType(.float32)
+            MLX.eval(flat)
+            var host = flat.asArray(Float.self)
+            host.withUnsafeMutableBufferPointer { h in for sl in orphanCacheHost where Int(sl) < h.count { h[Int(sl)] = -.infinity } }
+            return MLXArray(host, scores.shape)
         }
+        var out = scores
+        out[orphans] = MLXArray(-Float.infinity)
         return out
     }
 
@@ -8777,7 +8893,9 @@ public final class VectorStore: @unchecked Sendable {
         pathAllowPureKey = nil; pathAllowPureGPU = nil; pathAllowPureHost = nil
     }
 
-    /// The COMBINED per-row keep mask for a filtered query, cached across keystrokes.
+    /// The COMBINED keep mask for a filtered query, cached across keystrokes, true for each CONTENT the scan may take:
+    /// kept by occurrence, it was turned over to contents for every query, 180 of the 265 ms of a served search in Neural
+    /// Engine mode at 9.7M passages (what is served never has the clipboard's history in it, so it always has a filter).
     ///
     /// Every filtered query used to rebuild its mask from scratch: a 256-entry gather by kind code,
     /// a [fileCount] gather by fileID, an Int32 compare on `modified`, and one `MLX.which` per
@@ -8828,9 +8946,34 @@ public final class VectorStore: @unchecked Sendable {
         return floored
     }
 
+    /// Where each occurrence's vector lies has changed, and so has everything made from it.
+    private func dropSlotMirrorLocked() {
+        mlxOccSlot = nil; mlxOccSlotRows = 0
+        slotLiftKey = ""
+        selectMaskKey = nil; selectMaskGPU = nil
+    }
+
     private func slotMaskFromOccMaskLocked(_ occMask: MLXArray) -> MLXArray? {
         guard baseRows > 0, baseOccCount > 0, let oSlot = occSlotGPULocked() else { return nil }
         if baseOccCount == baseRows, occSlotIsIdentityLocked { return occMask }   // nothing shared yet
+        if OmniCompute.offGPU {
+            // MLX's scatter on the CPU is an iterator's step an element, 9.7M of them for a filter.
+            let occMask = occMask.reshaped([baseOccCount]).asType(.float32), n = baseRows, m = baseOccCount
+            MLX.eval(occMask)
+            var out = [Float](repeating: 0, count: n)
+            occMask.asData(access: .noCopyIfContiguous).data.withUnsafeBytes { from in
+                oSlot.asData(access: .noCopyIfContiguous).data.withUnsafeBytes { at in
+                    let v = from.bindMemory(to: Float.self), slot = at.bindMemory(to: Int32.self)
+                    out.withUnsafeMutableBufferPointer { o in
+                        for i in 0 ..< m where v[i] > 0 {
+                            let s = Int(slot[i])
+                            if s >= 0, s < n, v[i] > o[s] { o[s] = v[i] }
+                        }
+                    }
+                }
+            }
+            return MLXArray(out)
+        }
         var m = MLX.full([baseRows], values: MLXArray(Float(0)))
         m = m.at[oSlot].maximum(occMask.reshaped([baseOccCount]))
         MLX.eval(m)
@@ -8892,7 +9035,8 @@ public final class VectorStore: @unchecked Sendable {
             guard let fid = fileIDGPULocked(), let md = modifiedGPULocked() else { return nil }
             combine((md .< MLXArray(cut)).asType(Float.self)[fid].reshaped([baseOccCount]))
         }
-        guard let mask = keep else { return nil }
+        guard let keep, let bySlot = slotMaskFromOccMaskLocked(keep) else { return nil }
+        let mask = bySlot .> 0.5
         MLX.eval(mask)
         guard let key else { return mask }
         selectMaskKey = key
@@ -9530,6 +9674,8 @@ public final class VectorStore: @unchecked Sendable {
 
     /// The replica file is gone, so nothing on disk is stale.
     private func dropQuantReplicaLocked() {
+        dropCodesLocked()
+        try? FileManager.default.removeItem(at: codesURL)
         quantReplicaFile.drop(quantReplicaURL)
         lastPersistedBaseRows = -1
         clearQuantPatchedLocked()
@@ -9641,6 +9787,7 @@ public final class VectorStore: @unchecked Sendable {
     /// rewrite the file mid-session: a launch adopts the persisted prefix and scores the tail as
     /// delta, then folds it incrementally.
     private func quantReplicaChangedLocked() {
+        if quantBits == 1 { scheduleCodesClaimLocked(); return }
         // A fold that took in the rows the replica no longer describes is worth a fresh file
         // whenever it happens, not once a process: it empties `quant_patched`, which every launch
         // otherwise hands back to `patchedSlots` to be scored exactly on every search.
@@ -9660,46 +9807,18 @@ public final class VectorStore: @unchecked Sendable {
         }
     }
 
-    /// Write the 1-bit tier's codes through the shared replica file. Same header, same checksum of
-    /// the bf16 prefix it was derived from, `bits: 1` and an empty scales/biases payload.
-    private func persistBitReplicaLocked(_ codes: MLXArray, sync: Bool) {
-        let wqData = codes.asData(access: .copy).data
-        let empty = Data()
-        let header = QuantReplicaHeader(
-            magic: "omni-quant-1", rows: baseRows, dim: dim, group: Self.quantGroup, bits: 1,
-            wqShape: codes.shape, wqDType: "uint32", wqBytes: wqData.count, wqSum: Self.blobChecksum(wqData),
-            scShape: [0], scDType: "float32", scBytes: 0, scSum: Self.blobChecksum(empty),
-            biShape: nil, biDType: nil, biBytes: nil, biSum: nil,
-            checksum: String(prefixChecksumLocked(rows: baseRows), radix: 16),
-            rotate: true)   // the sign tier always rotates; see its note
-        replaceQuantReplicaLocked()
-        lastPersistedBaseRows = baseRows
-        let url = quantReplicaURL
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".tmp")
-        let file = quantReplicaFile, born = file.current
-        let job: @Sendable () -> Void = {
-            guard var head = try? JSONEncoder().encode(header) else { return }
-            head.append(0x0A)
-            let fm = FileManager.default
-            guard fm.createFile(atPath: tmp.path, contents: nil),
-                  let fh = try? FileHandle(forWritingTo: tmp) else { return }
-            do {
-                try fh.write(contentsOf: head)
-                try fh.write(contentsOf: wqData)
-                try fh.close()
-                Self.quantPersistHoldForTest?()
-                try file.install(tmp, at: url, startedUnder: born)
-            } catch {
-                try? fh.close(); try? fm.removeItem(at: tmp)
-            }
-        }
-        if sync { persistIO.sync(execute: job) } else { persistIO.async(execute: job) }
-    }
-
     /// Snapshot (arrays -> Data, checksum) on the store queue; file write on persistIO. `sync`
     /// (the close path) blocks until the file is durably renamed; async leaves only the write
     /// off-queue. No-op when the on-disk replica already covers the current prefix.
     private func persistQuantReplicaLocked(sync: Bool) {
+        // The sign codes keep themselves: what is flushed is claimed, and what is not is on the list.
+        if quantBits == 1 || bitBase != nil {
+            guard sync, bitBase != nil, codes.isPersistent else { return }
+            codes.msyncFile()
+            codesUnflushed = []
+            _ = claimCodesLocked(rows: baseRows)
+            return
+        }
         // A PATCHED BASE DESCRIBES BYTES `flat16` NO LONGER HOLDS - corrected per query by
         // `patchScoresLocked`, which is resident state and does not survive a quit. Persisting it
         // would hand the next launch codes for a content the file no longer holds, and the
@@ -9707,15 +9826,6 @@ public final class VectorStore: @unchecked Sendable {
         // Leaving an OLDER replica behind is the same lie, so the file goes.
         if !patchedSlots.isEmpty {
             dropQuantReplicaLocked()
-            return
-        }
-        // The 1-bit tier persists through the SAME file and header: its packed codes ride the `wq`
-        // slot and `bits: 1` is what tells them apart. A binary that does not know the tier sees a
-        // bits mismatch and rebuilds, which is the existing width-change path - so an upgrade or a
-        // downgrade costs a background replica rebuild and never a reindex.
-        if quantBits == 1, let bb = bitBase, baseRows > 0, dim > 0, Self.quantPersistEnabled,
-           baseRows != lastPersistedBaseRows || quantPatchedOnDisk, flat16.count >= baseRows * dim {
-            persistBitReplicaLocked(bb, sync: sync)
             return
         }
         guard Self.quantPersistEnabled, let qb = quantBase, baseRows > 0, dim > 0,
@@ -9771,6 +9881,11 @@ public final class VectorStore: @unchecked Sendable {
     private func tryAdoptQuantReplicaLocked() {
         guard Self.quantPersistEnabled else { return }
         let url = quantReplicaURL
+        if slotCount > 0, Self.quantBitsFor(baseBytes: slotCount * dim * MemoryLayout<UInt16>.size, rowCount: slotCount) == 1, tryAdoptCodesLocked() {
+            try? FileManager.default.removeItem(at: url)   // an older build's, of the same codes
+            return
+        }
+        deleteCodesLocked()
         // The app quits via _exit (deliberate - see OmniApp.applicationShouldTerminate), which can
         // strand an in-flight .tmp mid-write. It is garbage by construction (never renamed); GBs of
         // it must not accumulate in Application Support.
@@ -9834,15 +9949,19 @@ public final class VectorStore: @unchecked Sendable {
                   // adopted and every coarse score is silently wrong (testCorruptReplicaBlobRejected).
                   Self.blobChecksum(codeData) == header.wqSum
             else { reject(); return }
-            let codes = MLXArray(codeData, header.wqShape, dtype: .uint32)
-            MLX.eval(codes)
-            bitBase = codes
+            // The snapshot an older build wrote, moved into the file that is kept from here on.
+            inheritQuantPatchedLocked(rows: header.rows)
+            dropCodesLocked()
+            codes.mapPersistent(url: codesURL, tailSlackElements: Self.foldThreshold * codeWidth, precommitElements: header.rows * codeWidth)
+            codeData.withUnsafeBytes { raw in codes.append(contentsOf: Array(raw.bindMemory(to: UInt16.self))) }
+            guard let there = viewCodesLocked(header.rows) else { reject(); patchedSlots.removeAll(); return }
+            bitBase = there
             quantBase = nil
             quantBits = 1
             baseRows = header.rows; baseOccCount = occCountCoveringSlotsLocked(baseRows)
             baseDirty = false
-            lastPersistedBaseRows = header.rows
-            inheritQuantPatchedLocked(rows: header.rows)
+            try? FileManager.default.removeItem(at: url)
+            scheduleCodesClaimLocked()
             if Self.searchTiming { print("[search] ADOPT 1-bit replica rows=\(header.rows)") }
             if header.bits != bits { scheduleWidthUpgradeLocked() }
             return
@@ -9913,9 +10032,6 @@ public final class VectorStore: @unchecked Sendable {
     /// only visible in a debug print - which is how a sharing index came to pay the full scan on
     /// every launch with 539 tests passing.
     public private(set) var adoptedRowSidecar = false
-    /// How many files' facts the last open took from the database over the row file's
-    /// (fileFactsToCorrectLocked); nil when the row file said they were right, or none was adopted.
-    public private(set) var fileFactsCorrected: Int?
     /// Whether this open seated its rows from `chunks.slot` rather than from their rank. The
     /// by-slot path is correct everywhere but does not use the row sidecar, so it is the slow one -
     /// which makes "did we take it, and did we need to" a thing tests have to be able to ask.
@@ -9961,6 +10077,7 @@ public final class VectorStore: @unchecked Sendable {
     private var vecCompactURL: URL { dbURL.deletingLastPathComponent().appendingPathComponent(dbURL.lastPathComponent + ".vecs.new") }
     private var lastStampedGen: Int64 = -1
     private var stampToken: UInt64 = 0
+    private var rowStampOwedSince: Date?
 
     // MARK: - VECTOR COVERAGE (which rows no longer need their blob in SQLite)
     //
@@ -10241,7 +10358,7 @@ public final class VectorStore: @unchecked Sendable {
         // A covered position's blob was cleared because the FILE answered for it. It answers for
         // different bytes now, and those bytes are not durable until the next msync - so the new
         // row keeps its pending blob, and the coverage stamp drops it once the file is synced.
-        if p < baseRows { patchedSlots.append(Int32(p)) }
+        if p < baseRows, !baseIsFile { patchedSlots.append(Int32(p)) }
         notePatchedOnDiskLocked(Int32(p))
         if p < coveredRows {
             // And durably which one is owed, in the same transaction: a kill takes the set above
@@ -10295,10 +10412,6 @@ public final class VectorStore: @unchecked Sendable {
     ///
     /// It does NOT suppress READING the split, because a fixture that has one must still open.
     nonisolated(unsafe) public static var legacyWriteForTest = false
-    /// A FILE'S FACTS AS EVERY BUILD BEFORE 0.20.3 KEPT THEM: its last row's, and a row file that
-    /// does not say whose they are. The negative control of FileFactsTests, and how it makes the
-    /// row file an older build left for the open that has to correct it.
-    nonisolated(unsafe) public static var lastRowFactsForTest = false
     /// HAS THE ONE-WAY TRANSLATION ALREADY RUN. Its only job, and it cannot be inferred: a
     /// staged blob's `chunk_id` is just an integer, and the v4 row space and the content space
     /// are both dense, so "does this id exist in `chunk`" is true of most v4 ids too.
@@ -10550,6 +10663,9 @@ public final class VectorStore: @unchecked Sendable {
         }
     }
     func dropQuantReplicaForTest() { queue.sync { dropQuantReplicaLocked() } }
+    func claimCodesForTest() { claimCodes() }
+    /// Rows the scan already has codes for, before any search: what an open took up.
+    var codesTakenUpForTest: Int { queue.sync { bitBase == nil ? 0 : baseRows } }
     func waitForPersistIOForTest() { persistIO.sync {} }
     func markBackfillPendingForTest() { queue.sync { v4BackfillPending = true } }
     func armCoverageStampForTest(after delay: TimeInterval) { queue.sync { scheduleCoverageStampLocked(after: delay) } }
@@ -10596,43 +10712,8 @@ public final class VectorStore: @unchecked Sendable {
     /// And when someone IS searching, get out of the way and look again shortly.
     static let coverageBusyGap: TimeInterval = 5
 
-    private struct RowSidecarHeader: Codable, Sendable {
-        var magic: String, gen: Int64, dim: Int, rowCount: Int, pathCount: Int, kindCount: Int
-        var recordBytes: Int, pathOffBytes: Int, pathBlobBytes: Int, kindOffBytes: Int, kindBlobBytes: Int
-        /// Tombstones carried in the record block. OPTIONAL on purpose: a sidecar written before the
-        /// stamp stopped compacting has no such key, and nil is exactly right for it - it was
-        /// compacted, so it had none. Lets an existing sidecar keep being adopted after an upgrade.
-        var deadCount: Int?
-        /// POSITIONS IN THE VECTOR FILE, which stops being `rowCount` the moment two rows share a
-        /// vector. Optional so a sidecar written before sharing decodes as nil, which means exactly
-        /// what it meant then: one position per row.
-        var vecRows: Int?
-        /// WHICH ID SPACE THE RECORDS' `chunkID` FIELD IS IN, and therefore which model the row
-        /// order and the slots describe: the v4 chunk rows, or the split's contents. Optional
-        /// because every sidecar written before the split existed is v4 by definition.
-        ///
-        /// It has to be in the header rather than inferred, because the two disagree for exactly
-        /// one session: the build publishes mid-session, so a stamp taken afterwards records v4
-        /// ids under a `splitBuilt` store. Adopted blindly on the next open, that sidecar would
-        /// reinstate the uncollapsed v4 positions on an index whose `chunk.slot` says otherwise -
-        /// and, because the stamp would then write the same thing again, it would do so for
-        /// every session after it. The split's 3.77M reclaimed positions would simply never
-        /// arrive, with nothing failing anywhere.
-        var contentIDs: Bool?
-        /// WHOSE FACTS THE RECORDS CARRY for a file: true, its first row's, which is what the
-        /// database holds. A row file written before 0.20.3 has no such key and carries the last
-        /// row's (FileMeta); the open that adopts one takes those files' facts from the database,
-        /// once, and the next stamp writes the key (fileFactsToCorrectLocked).
-        var firstRowFacts: Bool?
-    }
-    /// Fixed-width per-row record; see stampRowSidecarLocked for the field layout.
-    ///
-    /// TWO WIDTHS, and the header's `recordBytes` is what says which - so an existing 48-byte
-    /// sidecar is still adopted rather than rejected into a full SQLite reload. The 56-byte form
-    /// carries the two facts sharing made non-derivable: the row's SLOT (under v4 it is the row's
-    /// own index, under v5 it is not) and its chunk id (needed to write a renumbering back).
-    private static let rowRecordSizeV1 = 48
-    private static let rowRecordSize = 56
+    /// What the row file holds of a row (`RowFile`): file id, ordinal, slot, kind, whether it is a tombstone, chunk id.
+    private static let rowRecordSize = 24
 
     /// True while a stamp is already scheduled. See below for why this is arm-once rather than
     /// the supersede-the-previous-one shape every other debounce here uses.
@@ -10714,9 +10795,14 @@ public final class VectorStore: @unchecked Sendable {
         if let t { print(String(format: "[stamp] flush ahead %.1fms (off the store queue)", -t.timeIntervalSinceNow * 1000)) }
     }
 
-    /// Debounced from bumpGenLocked (i.e. from every mutation): stamp once writes go quiet.
+    /// Debounced from bumpGenLocked (i.e. from every mutation): stamp once writes go quiet, or after ten minutes in
+    /// which they did not. On a home folder in use 90 s without a write may not come all day, and what is lost when the
+    /// app does not end by itself is the next open's file: a scan of every row in place of it.
     private func scheduleRowStampLocked(after delay: TimeInterval = 90) {
         guard Self.rowSidecarEnabled, flat16.isPersistent else { return }
+        let owed = rowStampOwedSince ?? Date()
+        rowStampOwedSince = owed
+        let delay = min(delay, max(1, owed.timeIntervalSinceNow + 600))
         stampToken += 1
         let token = stampToken
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -10728,6 +10814,8 @@ public final class VectorStore: @unchecked Sendable {
                     guard self.stampToken == token else { return }   // superseded: more mutations arrived
                     self.stampVectorCoverageLocked()
                     self.stampRowSidecarLocked(sync: false)
+                    // The page cache a pass of writes filled (up to 256 MB) was kept for the life of the app.
+                    if let db = self.db { sqlite3_db_release_memory(db) }
                 }
             }
         }
@@ -10835,6 +10923,7 @@ public final class VectorStore: @unchecked Sendable {
         vecHoles.removeAll()
         guard dbOpen() else { return }
         exec("DELETE FROM meta WHERE key = '\(Self.coveredRowsKey)';")
+        exec(Self.codesClaimDrop)
         exec("DELETE FROM meta WHERE key = '\(Self.coveredUpToIDKey)';")
         exec("DELETE FROM vec_holes;")
     }
@@ -11293,6 +11382,7 @@ public final class VectorStore: @unchecked Sendable {
         }
         guard ok, written == expected,
               execChecked("DELETE FROM meta WHERE key = '\(Self.coveredRowsKey)';"),
+              execChecked(Self.codesClaimDrop),
               // The watermark goes with the claim it belongs to. Leaving it behind is harmless
               // today - a claim of 0 means nothing reads it - but a fragment of a claim outliving
               // the claim is precisely the shape of the two bugs this scheme has already produced.
@@ -11931,9 +12021,12 @@ public final class VectorStore: @unchecked Sendable {
         let base = dbURL.lastPathComponent
         let fm = FileManager.default
         var freed: Int64 = 0
-        for suffix in ["", "-wal", "-shm", ".vecs", ".vecs.new", ".quant", ".rows", ".rows.tmp",
-                       ".quant.tmp", ".names", ".names-wal", ".names-shm"] {
-            let u = dir.appendingPathComponent(base + suffix)
+        // What moves with an index goes with it, and what a cut-off write left. The files are named for an index of the
+        // usual name.
+        let names = IndexRelocation.fileNames.map { $0.hasPrefix("index.sqlite") ? base + $0.dropFirst("index.sqlite".count) : $0 }
+            + [".vecs.new", ".rows.tmp", ".quant.tmp"].map { base + $0 }
+        for name in names {
+            let u = dir.appendingPathComponent(name)
             guard fm.fileExists(atPath: u.path) else { continue }
             let bytes = ((try? fm.attributesOfItem(atPath: u.path)[.size]) as? Int64) ?? 0
             if (try? fm.removeItem(at: u)) != nil { freed += bytes }
@@ -13215,7 +13308,8 @@ public final class VectorStore: @unchecked Sendable {
         slotsOutOfOrder = true
         // The on-disk scan replica describes the destinations' old bytes, and its adoption check
         // samples too few rows to notice: it goes, and the next quiet moment writes a fresh one.
-        if lastPersistedBaseRows != -1 { dropQuantReplicaLocked() }
+        // The sign codes' file keeps its other rows: the destinations are on its list.
+        if lastPersistedBaseRows != -1, quantBits != 1 { dropQuantReplicaLocked() }
         // MEMORY, IN PLACE. Each row of a moved content takes the new slot; the CSR files it under
         // the new slot (rowsOfSlotLocked skips it under the old one), and the orphan cache moves the
         // live count across and re-reads both slots at the next search.
@@ -13236,10 +13330,10 @@ public final class VectorStore: @unchecked Sendable {
                 orphanPendingSlots.append(pr.src); orphanPendingSlots.append(pr.dst)
             }
             vecHoles.remove(pr.dst); vecHoles.insert(pr.src)
-            if Int(pr.dst) < baseRows { patchedSlots.append(pr.dst) }
+            if Int(pr.dst) < baseRows, !baseIsFile { patchedSlots.append(pr.dst) }
         }
         // Everything else that read the old row -> slot mapping.
-        mlxOccSlot = nil; mlxOccSlotRows = 0; slotLiftKey = ""
+        dropSlotMirrorLocked()
         identityCacheGen = -1
         baseOccCount = occCountCoveringSlotsLocked(baseRows)
         invalidateFreeListLocked()
@@ -13344,7 +13438,7 @@ public final class VectorStore: @unchecked Sendable {
                 (fileRowLo, fileRowHi) = windows; rowWindowCovered = rows.count
                 // Per-ROW arrays on the GPU; the scan base is per position and stays.
                 mlxFileID = nil; mlxFileIDRows = 0; mlxKindCode = nil; mlxKindCodeRows = 0; mlxModified = nil; mlxModifiedRows = 0
-                mlxOccSlot = nil; mlxOccSlotRows = 0; slotLiftKey = ""; mlxDeadOcc = nil; mlxDeadOccRows = 0
+                dropSlotMirrorLocked(); mlxDeadOcc = nil; mlxDeadOccRows = 0
                 identityCacheGen = -1
                 baseOccCount = baseRows == snap.baseRows ? occ : occCountCoveringSlotsLocked(baseRows)
                 oldCSR = (slotRowStart, slotRowIdx)
@@ -13388,7 +13482,7 @@ public final class VectorStore: @unchecked Sendable {
         rebuildRowWindowsLocked()
         // Per-ROW arrays on the GPU; the scan base is per position and stays.
         mlxFileID = nil; mlxFileIDRows = 0; mlxKindCode = nil; mlxKindCodeRows = 0; mlxModified = nil; mlxModifiedRows = 0
-        mlxOccSlot = nil; mlxOccSlotRows = 0; slotLiftKey = ""; mlxDeadOcc = nil; mlxDeadOccRows = 0
+        dropSlotMirrorLocked(); mlxDeadOcc = nil; mlxDeadOccRows = 0
         identityCacheGen = -1
         baseOccCount = occCountCoveringSlotsLocked(baseRows)
         rowWindowAuditLocked("collectTombstones")
@@ -13409,6 +13503,7 @@ public final class VectorStore: @unchecked Sendable {
         laps.lap("tombstones")
         guard execChecked("BEGIN IMMEDIATE;"),
               execChecked("INSERT OR REPLACE INTO meta(key, value) VALUES('\(Self.coveredRowsKey)','\(keep)');"),
+              execChecked("UPDATE meta SET value = MIN(CAST(value AS INTEGER), \(keep)) WHERE key = '\(Self.codesRowsKey)';"),
               execChecked("DELETE FROM vec_holes WHERE slot >= \(keep);")
         else { rollbackTxnLocked(); return false }
         bumpGenLocked()
@@ -13418,7 +13513,12 @@ public final class VectorStore: @unchecked Sendable {
         tailPlan = nil
         // The scan base keeps its first `keep` positions: a slice, not a rebuild.
         if baseRows > keep {
-            if let bb = bitBase { bitBase = bb[0 ..< keep]; MLX.eval(bitBase!) }
+            if bitBase != nil {
+                codes.truncate(toElements: keep * codeWidth)
+                bitBase = viewCodesLocked(keep)
+                lastPersistedBaseRows = Swift.min(lastPersistedBaseRows, keep)
+                codesUnflushed = codesUnflushed.filter { Int($0) < keep }
+            }
             if let qb = quantBase {
                 quantBase = (qb.wq[0 ..< keep], qb.scales[0 ..< keep], qb.biases.map { $0[0 ..< keep] })
             }
@@ -13428,7 +13528,7 @@ public final class VectorStore: @unchecked Sendable {
         patchedSlots.removeAll { Int($0) >= keep }
         flat16.truncate(toElements: keep * dim, shrinkFile: !Self.tailReclaimSkipTruncate)
         baseOccCount = occCountCoveringSlotsLocked(baseRows)
-        mlxOccSlot = nil; mlxOccSlotRows = 0; slotLiftKey = ""
+        dropSlotMirrorLocked()
         invalidateFreeListLocked()
         laps.lap("cut")
         laps.print("reclaim cut to \(keep) of \(n)")
@@ -13620,6 +13720,7 @@ public final class VectorStore: @unchecked Sendable {
         guard execChecked("BEGIN IMMEDIATE;"),
               renumberSlotsByRankLocked(),
               execChecked("INSERT OR REPLACE INTO meta(key, value) VALUES('\(Self.coveredRowsKey)','\(newCount)');"),
+              execChecked(Self.codesClaimDrop),
               execChecked("DELETE FROM vec_holes;"),
               execChecked("DELETE FROM meta WHERE key = '\(Self.compactPendingKey)';"),
               execChecked("DELETE FROM meta WHERE key = '\(Self.compactColumnKey)';"),
@@ -13780,6 +13881,7 @@ public final class VectorStore: @unchecked Sendable {
         guard beginTxnLocked(),
               renumberSlotsByRankLocked(plannedOnContents: column.map { $0 == "chunk" }),
               execChecked("INSERT OR REPLACE INTO meta(key, value) VALUES('\(Self.coveredRowsKey)','\(pending)');"),
+              execChecked(Self.codesClaimDrop),
               execChecked("DELETE FROM vec_holes;"),
               execChecked("DELETE FROM meta WHERE key = '\(Self.compactPendingKey)';"),
               execChecked("DELETE FROM meta WHERE key = '\(Self.compactColumnKey)';"),
@@ -14005,8 +14107,7 @@ public final class VectorStore: @unchecked Sendable {
         }
         // A row whose slot is still -1 has not been through the backfill, and a sidecar that
         // records -1 would hand the next launch a row with no vector. Stamp only a resolved table.
-        if rows.contains(where: { $0.slot < 0 }) { omniPerfLog("row-stamp SKIPPED: unresolved slots"); return }
-        let t0 = omniPerfEnabled ? Date() : nil
+        if _occSlot.contains(where: { $0 < 0 }) { omniPerfLog("row-stamp SKIPPED: unresolved slots"); return }
         // The header describes rows.count vectors, so the FILE has to cover them. Rows appended
         // since the last fold live in the mapping's anonymous tail, and only the fold path
         // (rebuildBaseLocked -> ensureVecScratchLocked) ever extended coverage - so a stamp taken
@@ -14018,85 +14119,59 @@ public final class VectorStore: @unchecked Sendable {
         // is guaranteed to be rejected.
         guard flat16.extendFileCoverage() else { omniPerfLog("row-stamp SKIPPED: coverage"); return }
         flat16.msyncFile()
-        let n = rows.count
-        // Pre-sized [UInt8] buffers, not Data: appending millions of few-byte chunks through
-        // Data's COW machinery measured 21s at 3.8M rows on the store queue; the same build into
-        // raw arrays is ~1s. Converted to Data once, by move, at the end.
-        let hasDeadRows = !deadRows.isEmpty
-        var records = [UInt8](repeating: 0, count: n * Self.rowRecordSize)
-        records.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
-            for i in 0 ..< n {
-                let r = rows[i]
-                let o = i * Self.rowRecordSize
-                raw.storeBytes(of: fileID[i], toByteOffset: o, as: Int32.self)
-                raw.storeBytes(of: Int32(r.chunkIndex), toByteOffset: o + 4, as: Int32.self)
-                raw.storeBytes(of: Int32(Int(metaOf(r).width)), toByteOffset: o + 8, as: Int32.self)
-                raw.storeBytes(of: Int32(Int(metaOf(r).height)), toByteOffset: o + 12, as: Int32.self)
-                raw.storeBytes(of: metaOf(r).modified, toByteOffset: o + 16, as: Double.self)
-                raw.storeBytes(of: metaOf(r).duration, toByteOffset: o + 24, as: Double.self)
-                raw.storeBytes(of: Int64(Int(metaOf(r).size)), toByteOffset: o + 32, as: Int64.self)
-                raw.storeBytes(of: kindCode[i], toByteOffset: o + 40, as: UInt8.self)
-                // Tombstone flag, into one of the record's spare bytes. The block is zero-filled and
-                // offsets 42..43 are never written, so this costs nothing.
-                if hasDeadRows, deadRows.contains(Int32(i)) {
-                    raw.storeBytes(of: UInt8(1), toByteOffset: o + 41, as: UInt8.self)
-                }
-                // The two facts the 48-byte record could derive and this one cannot. `occSlot` is
-                // the mirror every reader scores through, so it - not `rows[i].slot` - is what the
-                // sidecar has to reproduce.
-                raw.storeBytes(of: i < occSlot.count ? occSlot[i] : r.slot, toByteOffset: o + 44, as: Int32.self)
-                raw.storeBytes(of: r.chunkID, toByteOffset: o + 48, as: Int64.self)
-            }
-        }
-        func table(_ strings: [String]) -> (offsets: Data, blob: Data) {
-            var offs = [UInt8](); offs.reserveCapacity((strings.count + 1) * 4)
-            var blob = [UInt8]()
-            for s in strings {
-                withUnsafeBytes(of: UInt32(blob.count).littleEndian) { offs.append(contentsOf: $0) }
-                blob.append(contentsOf: s.utf8)
-            }
-            withUnsafeBytes(of: UInt32(blob.count).littleEndian) { offs.append(contentsOf: $0) }
-            return (Data(offs), Data(blob))
-        }
-        let paths = filePaths.sidecarTable()
-        let kinds = table(idKind)
-        let header = RowSidecarHeader(
-            magic: "omni-rows-2", gen: mutationGen, dim: dim, rowCount: n,
-            pathCount: filePaths.count, kindCount: idKind.count,
-            recordBytes: records.count,
-            pathOffBytes: paths.offsets.count, pathBlobBytes: paths.blob.count,
-            kindOffBytes: kinds.offsets.count, kindBlobBytes: kinds.blob.count,
-            deadCount: deadRows.count, vecRows: vecUnits, contentIDs: residentIDsAreContents,
-            firstRowFacts: Self.lastRowFactsForTest ? nil : true)
+        // THE TABLES AS THEY ARE NOW, by reference, and everything after this off the queue: the 56 bytes a row and
+        // every path were laid out here, a second at 10M rows with every search behind it, and written whole.
+        // A write meanwhile copies what it touches.
+        let rows = rows, slots = _occSlot, facts = fileMeta, paths = filePaths, dead = deadRows
+        let header = RowFile.Header(gen: mutationGen, dim: dim, rowCount: rows.count, pathCount: paths.count, deadCount: dead.count,
+                                    vecRows: vecUnits, contentIDs: residentIDsAreContents, kinds: idKind)
         lastStampedGen = mutationGen
+        rowStampOwedSince = nil
         let url = rowSidecarURL
-        let tmp = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".tmp")
-        if let t0 { omniPerfLog(String(format: "row-stamp build=%.0fms rows=%d", -t0.timeIntervalSinceNow * 1000, n)) }
-        // The array itself, not a copy of it as Data: the block is 56 bytes a row (over half a
-        // gigabyte on the bench index), and the copy was made here, inside the store's hold.
-        let recordsOut = records
         let job: @Sendable () -> Void = {
-            guard var head = try? JSONEncoder().encode(header) else { return }
-            head.append(0x0A)
-            let fm = FileManager.default
-            guard fm.createFile(atPath: tmp.path, contents: nil),
-                  let fh = try? FileHandle(forWritingTo: tmp) else { return }
-            do {
-                try fh.write(contentsOf: head)
-                try fh.write(contentsOf: recordsOut)
-                try fh.write(contentsOf: paths.offsets)
-                try fh.write(contentsOf: paths.blob)
-                try fh.write(contentsOf: kinds.offsets)
-                try fh.write(contentsOf: kinds.blob)
-                try fh.close()
-                try? fm.removeItem(at: url)
-                try fm.moveItem(at: tmp, to: url)
-            } catch {
-                try? fh.close()
-                try? fm.removeItem(at: tmp)
+            let t0 = Date()
+            let dead = dead.sorted(), width = Self.rowRecordSize
+            let sizes = [rows.count * width, facts.count * MemoryLayout<FileMeta>.stride] + (0 ..< PathTable.sectionCount).map { paths.withSection($0) { $0.count } }
+            let wrote = RowFile.write(header, sizes: sizes, to: url) { section, from, into in
+                guard section == 0 else {
+                    if section == 1 { facts.withUnsafeBytes { into.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[from ..< from + into.count])) } }
+                    else { paths.withSection(section - 2) { into.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[from ..< from + into.count])) } }
+                    return
+                }
+                Self.fillRowRecords(rows: rows, slots: slots, dead: dead, from: from, into: into)
             }
+            omniPerfLog(String(format: "row-stamp %.0fms rows=%d wrote=%.1fMB of %.1f", -t0.timeIntervalSinceNow * 1000, rows.count,
+                               Double(wrote ?? 0) / 1e6, Double(sizes.reduce(0, +)) / 1e6))
         }
         if sync { persistIO.sync(execute: job) } else { persistIO.async(execute: job) }
+    }
+
+    /// The records a block of the row file holds. `from` and the block's size need not fall on a record.
+    private static func fillRowRecords(rows: [Row], slots: [Int32], dead: [Int32], from: Int, into: UnsafeMutableRawBufferPointer) {
+        let width = rowRecordSize
+        let lo = from / width, hi = (from + into.count + width - 1) / width
+        withUnsafeTemporaryAllocation(byteCount: (hi - lo) * width, alignment: 8) { whole in
+            rows.withUnsafeBufferPointer { rows in
+                slots.withUnsafeBufferPointer { slots in
+                    for i in lo ..< hi {
+                        let r = rows[i], o = (i - lo) * width
+                        whole.storeBytes(of: r.fid, toByteOffset: o, as: Int32.self)
+                        whole.storeBytes(of: r.ci, toByteOffset: o + 4, as: Int32.self)
+                        // `occSlot` is the mirror every reader scores through, so it is what an open has to get back.
+                        whole.storeBytes(of: slots[i], toByteOffset: o + 8, as: Int32.self)
+                        whole.storeBytes(of: UInt32(r.kc), toByteOffset: o + 12, as: UInt32.self)
+                        whole.storeBytes(of: r.chunkID, toByteOffset: o + 16, as: Int64.self)
+                    }
+                }
+            }
+            var a = 0, b = dead.count
+            while a < b { let m = (a + b) / 2; if Int(dead[m]) < lo { a = m + 1 } else { b = m } }
+            while a < dead.count, Int(dead[a]) < hi {
+                whole.storeBytes(of: UInt8(1), toByteOffset: (Int(dead[a]) - lo) * width + 13, as: UInt8.self)
+                a += 1
+            }
+            into.copyMemory(from: UnsafeRawBufferPointer(rebasing: whole[from - lo * width ..< from - lo * width + into.count]))
+        }
     }
 
     private func removeRowSidecarFiles(keepVectors: Bool = false) {
@@ -14123,7 +14198,6 @@ public final class VectorStore: @unchecked Sendable {
     private func tryAdoptRowSidecarLocked() -> Bool {
         let tAdopt = Date()
         adoptedRowSidecar = false
-        fileFactsCorrected = nil
         guard Self.rowSidecarEnabled else { return false }
         let fm = FileManager.default
         try? fm.removeItem(at: rowSidecarURL.deletingLastPathComponent()
@@ -14144,332 +14218,146 @@ public final class VectorStore: @unchecked Sendable {
             omniPerfLog("store REJECT row sidecar: \(why)")
             flat16.removeAll(); removeRowSidecarFiles(keepVectors: coveredRows > 0); return false
         }
-        guard let fh = try? FileHandle(forReadingFrom: rowSidecarURL) else { return reject("open") }
-        defer { try? fh.close() }
-        guard let headChunk = try? fh.read(upToCount: 4096), let nl = headChunk.firstIndex(of: 0x0A),
-              let header = try? JSONDecoder().decode(RowSidecarHeader.self, from: headChunk[headChunk.startIndex ..< nl])
-        else { return reject("headerdecode") }
+        // Mapped, not read into memory: a block that size is not handed back when it is let go (macOS 27 keeps it,
+        // `malloc_zone_pressure_relief` or not), and an index of 10M rows rested 930 MB heavier for it.
+        guard let (header, file) = RowFile.open(rowSidecarURL) else { return reject("header") }
         // THE MODEL THE RECORDS DESCRIBE MUST BE THE MODEL THIS OPEN WANTS. See the header's
         // `contentIDs` note: a v4-id sidecar adopted on a split-built index would reinstate the
         // uncollapsed positions and then re-stamp itself, so the split's freed space would never
         // be given back and nothing would report anything wrong.
-        guard (header.contentIDs ?? false) == splitBuilt else {
-            return reject("id space: sidecar contentIDs=\(header.contentIDs ?? false) split=\(splitBuilt)")
+        guard header.contentIDs == splitBuilt else {
+            return reject("id space: sidecar contentIDs=\(header.contentIDs) split=\(splitBuilt)")
         }
-        guard header.magic == "omni-rows-2", header.gen == mutationGen,
-              header.rowCount > 0, header.dim > 0, header.dim % Self.quantGroup == 0,
-              header.recordBytes == header.rowCount * Self.rowRecordSize
-                || header.recordBytes == header.rowCount * Self.rowRecordSizeV1,
-              header.pathCount > 0, header.kindCount > 0,
-              header.pathOffBytes == (header.pathCount + 1) * 4,
-              header.kindOffBytes == (header.kindCount + 1) * 4,
-              (openRowCount.flatMap { $0.gen == mutationGen ? $0.count : nil } ?? liveRowCountLocked())
-                == header.rowCount - (header.deadCount ?? 0)
-        else { return reject("header gen=\(header.gen) vs \(mutationGen) rows=\(header.rowCount) recB=\(header.recordBytes) dim=\(header.dim) live=\(liveRowCountLocked()) dead=\(header.deadCount ?? -1)") }
-        // How wide each record is, and therefore whether it carries a slot at all. A 48-byte
-        // sidecar predates sharing, and for it slot == row index is not a guess - it is what the
-        // index it describes actually was.
-        let recSize = header.recordBytes / header.rowCount
-        let slotted = recSize == Self.rowRecordSize
-        let vecRows = header.vecRows ?? header.rowCount
-        guard vecRows > 0, slotted || vecRows == header.rowCount else { return reject("vecRows \(vecRows) slotted=\(slotted)") }
+        let width = Self.rowRecordSize, factWidth = MemoryLayout<FileMeta>.stride
+        guard header.gen == mutationGen, header.rowCount > 0, header.dim > 0, header.dim % Self.quantGroup == 0, header.vecRows > 0,
+              header.pathCount > 0, !header.kinds.isEmpty, header.sections.count == 2 + PathTable.sectionCount,
+              header.sections[0].bytes == header.rowCount * width, header.sections[1].bytes == header.pathCount * factWidth,
+              (openRowCount.flatMap { $0.gen == mutationGen ? $0.count : nil } ?? liveRowCountLocked()) == header.rowCount - header.deadCount
+        else { return reject("header gen=\(header.gen) vs \(mutationGen) rows=\(header.rowCount) dim=\(header.dim) live=\(liveRowCountLocked()) dead=\(header.deadCount)") }
         guard flat16.mapPersistent(url: vecSidecarURL, tailSlackElements: Self.foldThreshold * header.dim,
-                                   adoptElements: vecRows * header.dim) else { return reject("mapPersistent \(vecRows)") }
-        guard (try? fh.seek(toOffset: UInt64(nl - headChunk.startIndex + 1))) != nil,
-              let records = try? fh.read(upToCount: header.recordBytes), records.count == header.recordBytes,
-              let pathOffs = try? fh.read(upToCount: header.pathOffBytes), pathOffs.count == header.pathOffBytes,
-              let pathBlob = try? fh.read(upToCount: header.pathBlobBytes), pathBlob.count == header.pathBlobBytes,
-              let kindOffs = try? fh.read(upToCount: header.kindOffBytes), kindOffs.count == header.kindOffBytes,
-              let kindBlob = try? fh.read(upToCount: header.kindBlobBytes), kindBlob.count == header.kindBlobBytes
-        else { return reject("blocks") }
-        omniPerfLog(String(format: "store adopt read %.0fms", -tAdopt.timeIntervalSinceNow * 1000))
-        // THE BAR MOVES THROUGH EVERY STEP, weighted by what each costs, measured cold on a
-        // 10.7M-row, 2.7M-file index: read 0.15 s, the path table 0.9 s, the 32 sampled lookups
-        // 0.05 s, the row rebuild 0.33 s. It used to sit still until the lookups were done - over a
-        // second in which a launch looks stuck.
+                                   adoptElements: header.vecRows * header.dim) else { return reject("mapPersistent \(header.vecRows)") }
+        // THE BAR MOVES THROUGH EVERY STEP. It used to sit still until the lookups were done, which on a cold file of
+        // 10.7M rows is over a second in which a launch looks stuck.
         reportLoadProgress(0.10)
-        func strings(_ offs: Data, _ blob: Data, _ count: Int) -> [String]? {
-            var out = [String](); out.reserveCapacity(count)
-            var ok = true
-            offs.withUnsafeBytes { (op: UnsafeRawBufferPointer) in
-                blob.withUnsafeBytes { (bp: UnsafeRawBufferPointer) in
-                    var prev = op.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
-                    for i in 1 ... count {
-                        let end = op.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self)
-                        guard end >= prev, Int(end) <= blob.count else { ok = false; return }
-                        let slice = UnsafeRawBufferPointer(rebasing: bp[Int(prev) ..< Int(end)])
-                        out.append(String(decoding: slice, as: UTF8.self))
-                        prev = end
-                    }
-                }
-            }
-            return ok ? out : nil
-        }
-        guard let pathTable = PathTable.decode(offsets: pathOffs, blob: pathBlob, count: header.pathCount,
-                                                progress: { self.reportLoadProgress(0.10 + 0.63 * $0) }),
-              let kindTable = strings(kindOffs, kindBlob, header.kindCount) else { return reject("stringtable") }
-        omniPerfLog(String(format: "store adopt tables decoded %.0fms", -tAdopt.timeIntervalSinceNow * 1000))
+        return file.withUnsafeBytes { whole in
+            let part = header.sections.map { UnsafeRawBufferPointer(rebasing: whole[$0.at ..< $0.at + $0.bytes]) }
+            guard let pathTable = PathTable(sections: Array(part[2...])), pathTable.count == header.pathCount else { return reject("paths") }
+            omniPerfLog(String(format: "store adopt paths %.0fms", -tAdopt.timeIntervalSinceNow * 1000))
+            reportLoadProgress(0.5)
+            let records = part[0], facts = part[1].bindMemory(to: FileMeta.self)
+            if let why = rowsRefuted(records: records, facts: facts, paths: pathTable, header: header) { return reject(why) }
+            omniPerfLog(String(format: "store adopt validated %.0fms", -tAdopt.timeIntervalSinceNow * 1000))
+            reportLoadProgress(0.6)
 
-        // SAMPLED CONTENT VALIDATION against SQLite point lookups (PK btree, ~ms total): vectors,
-        // modified, size, and kind for ~32 evenly spaced rows must match byte-for-byte. This is
-        // the backstop for any missed generation bump - a shifted or altered row set cannot pass.
-        let sampleCount = min(32, header.rowCount)
-        let stride = max(1, header.rowCount / sampleCount)
-        var sampleOK = true
-        var sampleWhy = ""
-        records.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            var stmt: OpaquePointer?
-            // THE SAME FOUR FACTS, ASKED OF WHICHEVER TABLE HOLDS THEM. The sample is what makes
-            // a shifted or altered row set impossible to adopt, so it has to be asked of the row
-            // table the loader would otherwise scan - against `chunks` on a split index it finds
-            // nothing, rejects every sidecar, and every launch pays the full scan it exists to
-            // avoid. That failure is silent: the index opens, just slowly.
-            let sampleSQL = splitBuilt ? """
-                SELECT p.vec, f.modified, f.size, k.kind, \(header.dim)
-                  FROM occurrence o JOIN chunk k ON k.id = o.chunk_id
-                  JOIN files f ON f.id = o.file_id
-                  LEFT JOIN pending_vecs p ON p.chunk_id = o.chunk_id
-                 WHERE o.file_id = \(StoreSchema.fileIDByPath) AND o.ordinal = ?;
-                """ : """
-                SELECT p.vec, f.modified, f.size, c.kind, \(header.dim)
-                  FROM chunks c JOIN files f ON f.id = c.file_id
-                  LEFT JOIN pending_vecs p ON p.chunk_id = c.id
-                 WHERE c.file_id = \(StoreSchema.fileIDByPath) AND c.chunk_index = ?;
-                """
-            guard sqlite3_prepare_v2(db, sampleSQL, -1, &stmt, nil) == SQLITE_OK
-            else { sampleOK = false; sampleWhy = "prepare"; return }
-            defer { sqlite3_finalize(stmt) }
-            var i = 0
-            while i < header.rowCount, sampleOK {
-                let o = i * recSize
-                let fid = Int(raw.loadUnaligned(fromByteOffset: o, as: Int32.self))
-                let ci = raw.loadUnaligned(fromByteOffset: o + 4, as: Int32.self)
-                let modified = raw.loadUnaligned(fromByteOffset: o + 16, as: Double.self)
-                let size = raw.loadUnaligned(fromByteOffset: o + 32, as: Int64.self)
-                let kc = Int(raw.loadUnaligned(fromByteOffset: o + 40, as: UInt8.self))
-                guard fid >= 0, fid < pathTable.count, kc < kindTable.count else { sampleOK = false; sampleWhy = "row \(i) fid/kc out of range"; break }
-                // A TOMBSTONE HAS NOTHING FOR SQLITE TO AGREE ABOUT. The records cover dead rows
-                // too - that is how a delete stays O(edit) - and a dead row's `chunks` row is gone
-                // by definition, so the point lookup below finds nothing and the sidecar is thrown
-                // away. With a fixed stride that is not a coin flip: the same tombstone is sampled
-                // on every open, so an index that has ever deleted enough to land one in the
-                // sample pays the full scan for the rest of its life. Measured on the production
-                // index (10,057,171 records, 206,063 of them dead): rejected on every open,
-                // 11.5 s instead of 0.6 s, with nothing visibly wrong.
-                //
-                // Skipped rather than checked-for-absence: re-indexing a file tombstones its old
-                // rows and writes new ones at the SAME (path, chunk_index), so "a dead record
-                // means no live row" is false, and asserting it would reject honest sidecars.
-                if raw.loadUnaligned(fromByteOffset: o + 41, as: UInt8.self) != 0 { i += stride; continue }
-                sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
-                bindPath(stmt, 1, pathTable[fid])
-                sqlite3_bind_int(stmt, 3, ci)
-                guard sqlite3_step(stmt) == SQLITE_ROW,
-                      sqlite3_column_double(stmt, 1) == modified,
-                      sqlite3_column_int64(stmt, 2) == size,
-                      kindTextLocked(stmt, 3) == kindTable[kc]
-                else { sampleOK = false; sampleWhy = "row \(i) dead=\(raw.loadUnaligned(fromByteOffset: o + 41, as: UInt8.self)) lookup/meta mismatch"; break }
-                // BEFORE asking for the blob pointer, not after. A covered row has no blob left to
-                // compare against - the file IS its vector - and sqlite3_column_blob returns NULL
-                // for a zero-length value, so binding it first failed the guard and rejected the
-                // sidecar. Every launch on a migrated index then did the full SQLite scan instead
-                // of adopting: 5.4 s against 0.6 s at 4.5M rows, with nothing visibly wrong.
-                let blobBytes = Int(sqlite3_column_bytes(stmt, 0))
-                if blobBytes == 0 { i += stride; continue }
-                guard let blob = sqlite3_column_blob(stmt, 0) else { sampleOK = false; sampleWhy = "row \(i) null blob"; break }
-                // WHERE THIS ROW'S VECTOR SITS, which is the row's own index only until two rows
-                // share one. Comparing position i against row i's blob under sharing fails for
-                // every row past the first duplicate - it is comparing two different contents -
-                // so the sidecar was rejected and the launch fell back to the full scan.
-                let pos = slotted ? Int(raw.loadUnaligned(fromByteOffset: o + 44, as: Int32.self)) : i
-                guard pos >= 0, (pos + 1) * header.dim <= flat16.count else { sampleOK = false; sampleWhy = "row \(i) pos \(pos) out of file"; break }
-                let ok: Bool = flat16.withUnsafeBufferPointer { fb in
-                    let row = UnsafeBufferPointer(rebasing: fb[pos * header.dim ..< (pos + 1) * header.dim])
-                    if blobBytes == header.dim * 2 {
-                        return memcmp(row.baseAddress!, blob, header.dim * 2) == 0
-                    } else if blobBytes == header.dim * 4 {   // legacy fp32 row: compare post-conversion
-                        let fp = blob.assumingMemoryBound(to: Float.self)
-                        for j in 0 ..< header.dim where Self.toBF16(fp[j]) != row[j] { return false }
-                        return true
-                    }
-                    return false
+            // Commit: the derived structures exactly as loadIntoMemory would have built them.
+            dim = header.dim
+            filePaths = pathTable
+            resetPathAllowCachesLocked()   // the path table replaced wholesale: the tag-free table is stale
+            idKind = header.kinds
+            kindID = [:]
+            for (i, k) in idKind.enumerated() { kindID[k] = UInt8(i) }
+            let n = header.rowCount, files = header.pathCount
+            slotBackfillCursor = -1
+            fileMeta = Array(facts)
+            rows = [Row](unsafeUninitializedCapacity: n) { out, made in
+                for i in 0 ..< n {
+                    let o = i * width
+                    (out.baseAddress! + i).initialize(to: Row(fid: records.load(fromByteOffset: o, as: Int32.self), kc: records.load(fromByteOffset: o + 12, as: UInt8.self),
+                                                              chunkIndex: Int(records.load(fromByteOffset: o + 4, as: Int32.self)),
+                                                              slot: records.load(fromByteOffset: o + 8, as: Int32.self), chunkID: records.load(fromByteOffset: o + 16, as: Int64.self)))
                 }
-                if !ok { sampleOK = false; sampleWhy = "row \(i) pos \(pos) vector mismatch" }
-                reportLoadProgress(0.73 + 0.04 * Double(i) / Double(max(1, header.rowCount)))
-                i += stride
+                made = n
             }
-        }
-        guard sampleOK else { return reject("sample: \(sampleWhy)") }
-        omniPerfLog(String(format: "store adopt validated %.0fms", -tAdopt.timeIntervalSinceNow * 1000))
-        reportLoadProgress(0.77)   // files read + validated; the row rebuild below is the rest
-
-        // Read before anything is committed, so that what cannot be proven is still a rejection.
-        var factsToCorrect: [Int32: FileMeta] = [:]
-        if header.firstRowFacts != true, !Self.lastRowFactsForTest {
-            let t0 = Date()
-            guard let found = fileFactsToCorrectLocked(records: records, recSize: recSize, rowCount: header.rowCount,
-                                                       paths: pathTable) else { return reject("file facts") }
-            factsToCorrect = found
-            fileFactsCorrected = found.count
-            omniPerfLog(String(format: "store file facts from the database: corrected=%d files=%d ms=%.0f",
-                               found.count, pathTable.count, -t0.timeIntervalSinceNow * 1000))
-        }
-
-        // Commit: rebuild the derived structures exactly as loadIntoMemory would have.
-        dim = header.dim
-        filePaths = pathTable
-        resetPathAllowCachesLocked()   // the path table replaced wholesale: the tag-free table is stale
-        idKind = kindTable
-        kindID = [:]
-        for (i, k) in kindTable.enumerated() { kindID[k] = UInt8(i) }
-        fileChunkCount = [Int32](repeating: 0, count: pathTable.count)
-        firstKindCode = [UInt8](repeating: 0, count: pathTable.count)
-        fileMeta = [FileMeta](repeating: FileMeta(), count: pathTable.count)
-        // Sized off the sidecar's path table, exactly like fileChunkCount, because `fid` is read
-        // straight out of each record and indexes THAT table - it is not re-interned here.
-        fileRowLo = [Int32](repeating: Self.noRowLo, count: pathTable.count)
-        fileRowHi = [Int32](repeating: 0, count: pathTable.count)
-        rowWindowCovered = 0
-        rows.removeAll(); rows.reserveCapacity(header.rowCount); occSlot.removeAll(); resetTombstonesLocked()
-        slotBackfillCursor = -1
-        fileID.removeAll(); fileID.reserveCapacity(header.rowCount)
-        kindCode.removeAll(); kindCode.reserveCapacity(header.rowCount)
-        resetAggregatesLocked()
-        records.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            do {
-                for i in 0 ..< header.rowCount {
-                    if onLoadProgress != nil, i % 262_144 == 0 {
-                        reportLoadProgress(0.77 + 0.23 * Double(i) / Double(header.rowCount))
-                    }
-                    let o = i * recSize
-                    let fid = raw.loadUnaligned(fromByteOffset: o, as: Int32.self)
-                    let kc = raw.loadUnaligned(fromByteOffset: o + 40, as: UInt8.self)
-                    let kind = idKind[Int(kc)]
-                    let isDead = raw.loadUnaligned(fromByteOffset: o + 41, as: UInt8.self) != 0
-                    let slot = slotted ? raw.loadUnaligned(fromByteOffset: o + 44, as: Int32.self) : Int32(i)
-                    let cid = slotted ? raw.loadUnaligned(fromByteOffset: o + 48, as: Int64.self) : 0
-                    // `fid` and `kc` index the sidecar's own tables, installed above - NOT
-                    // re-interned, so a duplicated path in the table cannot re-point a row.
-                    setFileMetaLocked(fid, FileMeta(
-                        modified: raw.loadUnaligned(fromByteOffset: o + 16, as: Double.self),
-                        size: Int(raw.loadUnaligned(fromByteOffset: o + 32, as: Int64.self)),
-                        width: Int(raw.loadUnaligned(fromByteOffset: o + 8, as: Int32.self)),
-                        height: Int(raw.loadUnaligned(fromByteOffset: o + 12, as: Int32.self)),
-                        duration: raw.loadUnaligned(fromByteOffset: o + 24, as: Double.self)))
-                    rows.append(Row(fid: fid, kc: kc,
-                                    chunkIndex: Int(raw.loadUnaligned(fromByteOffset: o + 4, as: Int32.self)),
-                                    slot: slot, chunkID: cid))
-                    if isDead {
-                        // Holds the row's SLOT without counting toward its file: the vector stays
-                        // where it is (that is the point of a tombstone) but nothing may return it.
-                        appendDeadRowMetaLocked(fid, kindCode: kc, slot: slot)
-                        deadRows.insert(Int32(i))
-                    } else {
-                        appendRowMetaLocked(fid, kindCode: kc, kind: kind, slot: slot, deferAggregates: true)
-                    }
-                }
+            fileID = rows.map(\.fid)
+            kindCode = rows.map(\.kc)
+            occSlot = rows.map(\.slot)
+            reportLoadProgress(0.8)
+            resetTombstonesLocked()
+            resetAggregatesLocked()
+            var chunks = [Int32](repeating: 0, count: files), first = [UInt8](repeating: 0, count: files)
+            var lo = [Int32](repeating: Self.noRowLo, count: files), hi = [Int32](repeating: 0, count: files)
+            var dead = Set<Int32>(minimumCapacity: header.deadCount)
+            for i in 0 ..< n {
+                // A tombstone holds its row's SLOT and counts for nothing: the vector stays where it is, and nothing may
+                // return it.
+                if records.load(fromByteOffset: i * width + 13, as: UInt8.self) != 0 { dead.insert(Int32(i)); continue }
+                let f = Int(fileID[i])
+                if chunks[f] == 0 { first[f] = kindCode[i]; lo[f] = Int32(i) }   // rows come in order, so the first is the lowest
+                chunks[f] += 1
+                hi[f] = Int32(i) + 1
             }
+            deadRows = dead
+            fileChunkCount = chunks; firstKindCode = first; fileRowLo = lo; fileRowHi = hi
+            rowWindowCovered = n
+            settleAggregatesLocked()
+            deadIdxCache = nil
+            omniPerfLog(String(format: "store adopt rows built %.0fms", -tAdopt.timeIntervalSinceNow * 1000))
+            lastStampedGen = mutationGen
+            invalidateBase()
+            reportLoadProgress(1)
+            residentIDsAreContents = header.contentIDs
+            adoptedRowSidecar = true
+            if Self.searchTiming { print("[search] ADOPT row sidecar rows=\(n) files=\(files)") }
+            return true
         }
-        settleAggregatesLocked()
-        deadIdxCache = nil
-        for (fid, facts) in factsToCorrect where Int(fid) < fileMeta.count {
-            fileMeta[Int(fid)].width = facts.width
-            fileMeta[Int(fid)].height = facts.height
-            fileMeta[Int(fid)].duration = facts.duration
-        }
-        omniPerfLog(String(format: "store adopt rows built %.0fms", -tAdopt.timeIntervalSinceNow * 1000))
-        // A row file that did not say whose facts it carries is written again, corrected or found
-        // right, so that the database is asked once and not at every open.
-        lastStampedGen = header.firstRowFacts == true ? mutationGen : -1
-        invalidateBase()
-        reportLoadProgress(1)
-        residentIDsAreContents = header.contentIDs ?? false
-        adoptedRowSidecar = true
-        if Self.searchTiming { print("[search] ADOPT row sidecar rows=\(header.rowCount) files=\(filePaths.count)") }
-        return true
     }
 
-    /// THE FILES WHOSE FACTS IN A ROW FILE ARE NOT THE DATABASE'S, each with what the database
-    /// holds: the size and length of a file are its first row's (FileMeta), and a row file written
-    /// before 0.20.3 carries its last row's - a screenshot with its words read has no size there.
+    /// Why a row file is not this index's, or nil.
     ///
-    /// Proven or refused, never guessed: nil rejects the row file, and the open reads the database,
-    /// which is always right. Every file the database gives a size or a length is found among the
-    /// row file's live files by its path; one that is not, and has rows, is the refusal. A file the
-    /// row file gives a size and the database did not is asked for by its path, and missing is the
-    /// refusal too. Reads only; nothing here is committed.
-    ///
-    /// One scan of the files with a size or a length (the pictures, recordings and films: 587,000
-    /// of the bench index's 2.68M files), at the first open after the update and never again.
-    private func fileFactsToCorrectLocked(records: Data, recSize: Int, rowCount: Int,
-                                          paths: PathTable) -> [Int32: FileMeta]? {
-        let n = paths.count
-        var live = [Bool](repeating: false, count: n)
-        var held = [FileMeta](repeating: FileMeta(), count: n)
-        records.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            for i in 0 ..< rowCount {
-                let o = i * recSize
-                let fid = Int(raw.loadUnaligned(fromByteOffset: o, as: Int32.self))
-                guard fid >= 0, fid < n, !live[fid],
-                      raw.loadUnaligned(fromByteOffset: o + 41, as: UInt8.self) == 0 else { continue }
-                live[fid] = true
-                held[fid].width = raw.loadUnaligned(fromByteOffset: o + 8, as: Int32.self)
-                held[fid].height = raw.loadUnaligned(fromByteOffset: o + 12, as: Int32.self)
-                held[fid].duration = raw.loadUnaligned(fromByteOffset: o + 24, as: Double.self)
+    /// Every id in it must name something, and about 32 evenly spaced rows are looked up in the database (the primary key,
+    /// milliseconds together): vector, date, size and kind must be the same. This is the backstop for any missed
+    /// generation bump - a shifted or altered row set cannot pass.
+    private func rowsRefuted(records: UnsafeRawBufferPointer, facts: UnsafeBufferPointer<FileMeta>, paths: PathTable, header: RowFile.Header) -> String? {
+        let width = Self.rowRecordSize, n = header.rowCount, kinds = header.kinds
+        func fid(_ i: Int) -> Int { Int(records.load(fromByteOffset: i * width, as: Int32.self)) }
+        func slot(_ i: Int) -> Int { Int(records.load(fromByteOffset: i * width + 8, as: Int32.self)) }
+        func kind(_ i: Int) -> Int { Int(records.load(fromByteOffset: i * width + 12, as: UInt8.self)) }
+        var sound = true
+        for i in 0 ..< n { sound = sound && fid(i) >= 0 && fid(i) < facts.count && slot(i) >= 0 && slot(i) < header.vecRows && kind(i) < kinds.count }
+        guard sound else { return "a row names what is not there" }
+        // THE SAME FOUR FACTS, ASKED OF WHICHEVER TABLE HOLDS THEM: against `chunks` on a split index the sample finds
+        // nothing and refuses every row file, and every launch pays the scan it exists to avoid, with nothing said.
+        let sql = splitBuilt ? """
+            SELECT p.vec, f.modified, f.size, k.kind
+              FROM occurrence o JOIN chunk k ON k.id = o.chunk_id
+              JOIN files f ON f.id = o.file_id
+              LEFT JOIN pending_vecs p ON p.chunk_id = o.chunk_id
+             WHERE o.file_id = \(StoreSchema.fileIDByPath) AND o.ordinal = ?;
+            """ : """
+            SELECT p.vec, f.modified, f.size, c.kind
+              FROM chunks c JOIN files f ON f.id = c.file_id
+              LEFT JOIN pending_vecs p ON p.chunk_id = c.id
+             WHERE c.file_id = \(StoreSchema.fileIDByPath) AND c.chunk_index = ?;
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return "prepare" }
+        defer { sqlite3_finalize(stmt) }
+        for i in Swift.stride(from: 0, to: n, by: max(1, n / 32)) {
+            // A TOMBSTONE HAS NOTHING FOR SQLITE TO AGREE ABOUT: its database row is gone by definition. Sampled at a
+            // fixed stride, the same one is met on every open, and an index with one in the sample paid the full scan
+            // for the rest of its life (10,057,171 records, 206,063 of them dead: 11.5 s instead of 0.6 s).
+            // Skipped rather than checked for absence: a file indexed again has new rows at the same (path, ordinal).
+            if records.load(fromByteOffset: i * width + 13, as: UInt8.self) != 0 { continue }
+            sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
+            bindPath(stmt, 1, paths[fid(i)])
+            sqlite3_bind_int(stmt, 3, records.load(fromByteOffset: i * width + 4, as: Int32.self))
+            guard sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_double(stmt, 1) == facts[fid(i)].modified,
+                  sqlite3_column_int64(stmt, 2) == facts[fid(i)].size, kindTextLocked(stmt, 3) == kinds[kind(i)] else { return "sample: row \(i) is not the database's" }
+            // A covered row has no blob: the vector file is its vector. (Asked before the pointer: sqlite3_column_blob is
+            // NULL for no bytes, and refusing on that refused every migrated index: 5.4 s against 0.6 at 4.5M rows.)
+            let bytes = Int(sqlite3_column_bytes(stmt, 0))
+            if bytes == 0 { continue }
+            guard let blob = sqlite3_column_blob(stmt, 0), (slot(i) + 1) * header.dim <= flat16.count else { return "sample: row \(i) has no vector" }
+            let same: Bool = flat16.withUnsafeBufferPointer { fb in
+                let row = UnsafeBufferPointer(rebasing: fb[slot(i) * header.dim ..< (slot(i) + 1) * header.dim])
+                if bytes == header.dim * 2 { return memcmp(row.baseAddress!, blob, bytes) == 0 }
+                guard bytes == header.dim * 4 else { return false }   // an fp32 row of an old build: compared as converted
+                let fp = blob.assumingMemoryBound(to: Float.self)
+                return (0 ..< header.dim).allSatisfy { Self.toBF16(fp[$0]) == row[$0] }
             }
+            if !same { return "sample: row \(i) has another vector" }
         }
-        var scan: OpaquePointer?, hasRows: OpaquePointer?, byPath: OpaquePointer?
-        defer { sqlite3_finalize(scan); sqlite3_finalize(hasRows); sqlite3_finalize(byPath) }
-        guard sqlite3_prepare_v2(db, """
-                SELECT \(StoreSchema.pathExpr), f.width, f.height, f.duration, f.id
-                  FROM files f JOIN dirs d ON d.id = f.dir_id
-                 WHERE f.width != 0 OR f.height != 0 OR f.duration != 0;
-                """, -1, &scan, nil) == SQLITE_OK,
-              sqlite3_prepare_v2(db, "SELECT 1 FROM \(rowTableLocked) WHERE file_id = ? LIMIT 1;",
-                                 -1, &hasRows, nil) == SQLITE_OK,
-              sqlite3_prepare_v2(db, """
-                SELECT f.width, f.height, f.duration FROM files f JOIN dirs d ON d.id = f.dir_id
-                 WHERE d.path = ? AND f.name = ?;
-                """, -1, &byPath, nil) == SQLITE_OK
-        else { return nil }
-        var out: [Int32: FileMeta] = [:]
-        var matched = [Bool](repeating: false, count: n)
-        func differs(_ a: FileMeta, _ b: FileMeta) -> Bool {
-            a.width != b.width || a.height != b.height || a.duration != b.duration
-        }
-        while true {
-            let rc = sqlite3_step(scan)
-            if rc == SQLITE_DONE { break }
-            guard rc == SQLITE_ROW, let text = sqlite3_column_text(scan, 0) else { return nil }
-            let truth = FileMeta(width: Int(sqlite3_column_int(scan, 1)), height: Int(sqlite3_column_int(scan, 2)),
-                                 duration: sqlite3_column_double(scan, 3))
-            if let id = paths.id(String(cString: text)).map(Int.init), id < n, live[id], !matched[id] {
-                matched[id] = true
-                if differs(held[id], truth) { out[Int32(id)] = truth }
-                continue
-            }
-            // Not one of the row file's live files. A file row that no row hangs from is nothing
-            // a search can return; one with rows is a file this cannot place.
-            sqlite3_reset(hasRows)
-            sqlite3_bind_int64(hasRows, 1, sqlite3_column_int64(scan, 4))
-            switch sqlite3_step(hasRows) {
-            case SQLITE_DONE: continue
-            default: return nil
-            }
-        }
-        // A size or a length the database did not give: a later row's (a PDF's pictured page, a
-        // deck's slide), where the file's first row is its words.
-        for id in 0 ..< n where live[id] && !matched[id] && differs(held[id], FileMeta()) {
-            let (dir, name) = StoreSchema.splitPath(paths[id])
-            sqlite3_reset(byPath)
-            sqlite3_bind_text(byPath, 1, dir, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(byPath, 2, name, -1, SQLITE_TRANSIENT)
-            guard sqlite3_step(byPath) == SQLITE_ROW else { return nil }
-            let truth = FileMeta(width: Int(sqlite3_column_int(byPath, 0)), height: Int(sqlite3_column_int(byPath, 1)),
-                                 duration: sqlite3_column_double(byPath, 2))
-            if differs(held[id], truth) { out[Int32(id)] = truth }
-        }
-        return out
+        return nil
     }
 
     /// Group-quantize flat16 rows [range) in SLABS: converting through one full bf16 MLXArray
@@ -14570,31 +14458,197 @@ public final class VectorStore: @unchecked Sendable {
         return packed
     }
 
-    private func packSignBitsLocked(_ range: Range<Int>) -> MLXArray? {
-        guard dim > 0, dim % 32 == 0, !range.isEmpty else { return nil }
+    /// Each slab is handed to `take` as it is packed: a whole index's codes are never in memory at once.
+    private func packSignBitsLocked(_ range: Range<Int>, take: (MLXArray) -> Void) -> Bool {
+        guard dim > 0, dim % 32 == 0, !range.isEmpty else { return false }
         let words = bitWords
         let pow2 = MLXArray((0 ..< 32).map { UInt32(1) << UInt32($0) }, [1, 1, 32])
-        var parts: [MLXArray] = []
         let slab = 65_536
         var off = range.lowerBound
         flat16.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return }
             while off < range.upperBound {
                 let count = Swift.min(slab, range.upperBound - off)
+                if range.count > slab { flat16.readSoon((off + count) * dim, Swift.min(range.upperBound, off + count + 3 * slab) * dim) }
                 let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: base.advanced(by: off * dim * MemoryLayout<UInt16>.size)),
                                 count: count * dim * MemoryLayout<UInt16>.size, deallocator: .none)
                 let r = rotateForBitsLocked(MLXArray(data, [count, dim], dtype: .bfloat16))
                 let bit = MLX.which(r .>= MLXArray(Float(0)), MLXArray(UInt32(1)), MLXArray(UInt32(0)))
                 let packed = (bit.reshaped([count, words, 32]) * pow2).sum(axis: 2).asType(.uint32)
                 MLX.eval(packed)
-                parts.append(packed)
+                take(packed)
                 off += count
             }
         }
-        guard !parts.isEmpty else { return nil }
-        let out = parts.count == 1 ? parts[0] : MLX.concatenated(parts, axis: 0)
-        MLX.eval(out)
-        return out
+        return off == range.upperBound
+    }
+
+    // MARK: - The sign codes, in a file of their own
+
+    // THE COMPACT COPY IS KEPT, NOT MADE AGAIN. It was an array of the GPU's (650 MB at 6.7M contents), copied whole
+    // to take in each fold, and a snapshot of it written beside the index (`.quant`) for the next launch - which was
+    // dropped whenever a position was rewritten and not yet folded in at the moment of the write, on a Mac in use
+    // nearly always. Without it the first search packed every vector again: 42 s on a cold file of 9.7M.
+    //
+    // `.codes` holds a row of signs for each position of the vector file, and `bitBase` is a view of it. A fold writes
+    // the rows that changed where they are. The bytes are the system's to drop and read back, as the vectors' are.
+    //
+    // WHAT THE FILE IS GOOD FOR IS SAID IN THE DATABASE. `codes_rows` claims a prefix, made after a flush and never past
+    // the vectors' own durable range (`coveredRows`), and dropped in the transaction of whatever moves vectors
+    // (`codesClaimDrop`). A position rewritten under the claim is listed in `quant_patched` in the transaction that
+    // rewrites it, and stays there until its new code has been flushed. A code is a function of the vector at its
+    // position and nothing else, so an open that takes the claim packs the listed ones and what lies past it.
+    private let codes = Vec16Buffer()
+    private var codesURL: URL { dbURL.deletingLastPathComponent().appendingPathComponent(dbURL.lastPathComponent + ".codes") }
+    private static let codesRowsKey = "codes_rows"
+    static let codesClaimDrop = "DELETE FROM meta WHERE key = 'codes_rows';"
+    /// Elements (16 bits) of one position's code.
+    private var codeWidth: Int { dim / 16 }
+    /// Positions whose codes were written since the last flush: under a claim, still to be redone after a power cut.
+    private var codesUnflushed = Set<Int32>()
+    /// Moves when the codes are of other vectors: a claim begun before does not hold.
+    private var codesEpoch = 0
+    private var codesClaimScheduled = false
+
+    /// `bitBase` over the first `n` rows of the file. A copy only when there is no file to be had.
+    private func viewCodesLocked(_ n: Int) -> MLXArray? {
+        guard n > 0, codes.count >= n * codeWidth else { return nil }
+        codes.willMove = { [weak self] in self?.bitBase = nil }
+        codes.ensureScratch(dir: dbURL.deletingLastPathComponent(), tailSlackElements: Self.foldThreshold * codeWidth)
+        if let there = codes.gpuRows(n, dim: bitWords, as: .uint32) { MLX.eval(there); return there }
+        let copy = codes.withUnsafeBytes { raw in
+            MLXArray(Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: raw.baseAddress!), count: n * codeWidth * 2, deallocator: .none), [n, bitWords], dtype: .uint32)
+        }
+        MLX.eval(copy)
+        return copy
+    }
+
+    private func appendCodesLocked(_ packed: MLXArray) {
+        packed.asData(access: .noCopyIfContiguous).data.withUnsafeBytes { raw in
+            codes.append(contentsOf: Array(raw.bindMemory(to: UInt16.self)))
+        }
+    }
+
+    /// Codes for the rows from `lo` on, and for `patched`, which lie below it. False if they could not be packed.
+    private func writeCodesLocked(from lo: Int, to n: Int, patched: [Int]) -> Bool {
+        guard codes.count >= lo * codeWidth else { return false }
+        if !patched.isEmpty {
+            guard let rows = packSignBitsLocked(positions: patched) else { return false }
+            let w = codeWidth
+            rows.asData(access: .noCopyIfContiguous).data.withUnsafeBytes { raw in
+                let from = raw.bindMemory(to: UInt16.self).baseAddress!
+                codes.withUnsafeMutableBufferPointer { to in
+                    for (j, p) in patched.enumerated() { (to.baseAddress! + p * w).update(from: from + j * w, count: w) }
+                }
+            }
+            codesUnflushed.formUnion(patched.map(Int32.init))
+        }
+        if n > lo {
+            codes.removeLast(codes.count - lo * codeWidth)
+            guard packSignBitsLocked(lo ..< n, take: appendCodesLocked) else { return false }
+        }
+        return true
+    }
+
+    /// Every row's code, from the vectors.
+    private func buildCodesLocked(_ n: Int) -> MLXArray? {
+        dropCodesLocked()
+        codes.mapPersistent(url: codesURL, tailSlackElements: Self.foldThreshold * codeWidth, precommitElements: n * codeWidth)
+        guard flat16.withSequentialAdvice({ writeCodesLocked(from: 0, to: n, patched: []) }) else { return nil }
+        return viewCodesLocked(n)
+    }
+
+    /// The codes are of vectors that are not there any more.
+    private func dropCodesLocked() {
+        codesEpoch += 1
+        codesUnflushed = []
+        bitBase = nil
+        if dbOpen(), lastPersistedBaseRows > 0 || scalarQuery("SELECT COUNT(*) FROM meta WHERE key = '\(Self.codesRowsKey)'") > 0 { exec(Self.codesClaimDrop) }
+        lastPersistedBaseRows = -1
+        codes.removeAll()
+    }
+
+    /// Another tier from here on (the index has shrunk, the Mac has more memory): nobody keeps the codes up, and a claim left
+    /// standing would be believed by an open that comes back to them.
+    private func deleteCodesLocked() {
+        guard codes.count > 0 || FileManager.default.fileExists(atPath: codesURL.path) else { return }
+        dropCodesLocked()
+        try? FileManager.default.removeItem(at: codesURL)
+    }
+
+    /// Take up the file at open, where the database claims it.
+    private func tryAdoptCodesLocked() -> Bool {
+        let n = slotCount, claim = Swift.min(scalarQuery("SELECT CAST(value AS INTEGER) FROM meta WHERE key = '\(Self.codesRowsKey)'"), coveredRows, n)
+        guard claim > 0, dim > 0, dim % 32 == 0, Self.hadamardCompatible(dim), flat16.count >= claim * dim,
+              FileManager.default.fileExists(atPath: codesURL.path),
+              codes.mapPersistent(url: codesURL, tailSlackElements: Self.foldThreshold * codeWidth, adoptElements: claim * codeWidth) else { return false }
+        inheritQuantPatchedLocked(rows: claim)
+        // The claim is the word for it; a few rows spread over the file are packed again to see that it is kept.
+        let known = Set(patchedSlots), sample = Swift.stride(from: 0, to: claim, by: Swift.max(1, claim / 256)).filter { !known.contains(Int32($0)) }
+        _ = sample.map(Int32.init).withUnsafeBufferPointer { flat16.readAhead(rows: $0, rowElems: dim) }
+        let w = codeWidth
+        let kept = packSignBitsLocked(positions: sample).map { again in
+            again.asData(access: .noCopyIfContiguous).data.withUnsafeBytes { raw in
+                codes.withUnsafeBytes { have in
+                    sample.enumerated().allSatisfy { j, p in memcmp(have.baseAddress! + p * w * 2, raw.baseAddress! + j * w * 2, w * 2) == 0 }
+                }
+            }
+        } ?? sample.isEmpty
+        guard kept, let there = viewCodesLocked(claim) else {
+            omniPerfLog("codes NOT TAKEN UP: they are not of these vectors")
+            patchedSlots.removeAll(); dropCodesLocked(); clearQuantPatchedLocked()
+            return false
+        }
+        bitBase = there
+        quantBase = nil
+        quantBits = 1
+        baseRows = claim; baseOccCount = occCountCoveringSlotsLocked(baseRows)
+        baseDirty = false
+        lastPersistedBaseRows = claim
+        if Self.searchTiming { print("[search] ADOPT codes rows=\(claim) of \(n), \(patchedSlots.count) to redo") }
+        return true
+    }
+
+    /// Claim what is written, once it is flushed. Asked for after each fold; one at a time.
+    private func scheduleCodesClaimLocked(after delay: TimeInterval = 5) {
+        guard Self.quantPersistEnabled, codes.isPersistent, !codesClaimScheduled else { return }
+        codesClaimScheduled = true
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.writeGate.hold { self.claimCodes() }
+        }
+    }
+
+    /// Flushed off the store's queue, as the vectors are ahead of a stamp (`flushVectorsAhead`), then claimed on it.
+    private func claimCodes() {
+        let begun: (span: (base: UnsafeMutableRawPointer, bytes: Int), rows: Int, epoch: Int, flushed: Set<Int32>)? = queue.sync {
+            codesClaimScheduled = false
+            guard dbOpen(), bitBase != nil, quantBits == 1, let span = codes.fileSpan else { return nil }
+            defer { codesUnflushed = [] }
+            return (span, baseRows, codesEpoch, codesUnflushed)
+        }
+        guard let begun else { return }
+        _ = Darwin.msync(begun.span.base, begun.span.bytes, MS_SYNC)
+        queue.sync {
+            guard dbOpen(), begun.epoch == codesEpoch, claimCodesLocked(rows: begun.rows) else {
+                if begun.epoch == codesEpoch { codesUnflushed.formUnion(begun.flushed) }
+                return
+            }
+        }
+    }
+
+    /// The claim, and with it the list of what is under it and not good: rewritten since the flush began.
+    private func claimCodesLocked(rows: Int) -> Bool {
+        let rows = Swift.min(rows, coveredRows)
+        guard rows > 0, beginTxnLocked() else { return false }
+        var ok = execChecked("INSERT OR REPLACE INTO meta(key, value) VALUES('\(Self.codesRowsKey)', '\(rows)');")
+            && execChecked("DELETE FROM quant_patched;")
+        let owed = Set(patchedSlots).union(codesUnflushed).filter { Int($0) < rows }
+        for p in owed where ok { ok = execChecked("INSERT OR IGNORE INTO quant_patched(slot) VALUES(\(p));") }
+        guard ok, execChecked("COMMIT;") else { rollbackTxnLocked(); return false }
+        lastPersistedBaseRows = rows
+        quantPatchedOnDisk = !owed.isEmpty
+        return true
     }
 
     /// One thread per row: unpack each bit and accumulate +-q[j]. Reads 96 B/row.
@@ -14854,28 +14908,17 @@ public final class VectorStore: @unchecked Sendable {
         // position, and 150 of them per indexing batch cost 50 ms of separate MLX calls on the
         // first search after the write (index.md, "Heavy CRUD review").
         var foldLaps = Laps()
-        if bits == 1, quantBits == 1, let bb = bitBase, !baseDirty,
+        // Both are written into the codes' own file, where they are: nothing else of it is touched or copied.
+        if bits == 1, quantBits == 1, bitBase != nil, !baseDirty,
            rowCount >= baseRows, flat16.count >= rowCount * dim {
             let deltaRows = rowCount - baseRows
-            var merged = bb
-            var refreshed = true
-            if deltaRows > 0 {
-                if let add = packSignBitsLocked(baseRows ..< rowCount) { merged = MLX.concatenated([bb, add], axis: 0) }
-                else { refreshed = false }
-            }
-            foldLaps.lap("pack")
             let patched = patchedPositionsLocked()
-            if refreshed, !patched.isEmpty {
-                if let rows = packSignBitsLocked(positions: patched) { merged[MLXArray(patched.map { Int32($0) })] = rows }
-                else { refreshed = false }
-            }
-            foldLaps.lap("patch\(patched.count)")
+            let written = writeCodesLocked(from: baseRows, to: rowCount, patched: patched)
+            foldLaps.lap("pack \(deltaRows)+\(patched.count)")
             // A failure falls THROUGH to the full rebuild below rather than committing a base with
             // known-stale rows in it.
-            if refreshed {
-                MLX.eval(merged)
-                foldLaps.lap("eval")
-                bitBase = merged
+            if written, let there = viewCodesLocked(rowCount) {
+                bitBase = there
                 patchedSlots.removeAll(keepingCapacity: true)
                 baseRows = rowCount; baseOccCount = occCountCoveringSlotsLocked(baseRows)
                 foldLaps.lap("occ")
@@ -14927,7 +14970,7 @@ public final class VectorStore: @unchecked Sendable {
         // that hurts most on 8GB machines. Safe under `queue`: search reads scores out synchronously
         // before returning, so no in-flight graph references the old array here. The freed buffer
         // returns to MLX's cache and is often reused by the new allocation outright.
-        mlxBase = nil
+        mlxBase = nil; baseIsFile = false
         mlxFileID = nil
         mlxKindCode = nil
         mlxKindCodeRows = 0
@@ -14936,8 +14979,9 @@ public final class VectorStore: @unchecked Sendable {
         mlxModifiedRows = 0
         quantBase = nil
         bitBase = nil
+        if bits != 1 { deleteCodesLocked() }
         if bits == 1, dim % 32 == 0, Self.hadamardCompatible(dim) {
-            bitBase = packSignBitsLocked(0 ..< rowCount)
+            bitBase = buildCodesLocked(rowCount)
             if bitBase != nil {
                 quantBits = 1
                 ensureVecScratchLocked()   // the exact rerank still reads bf16 out of the mapping
@@ -14967,10 +15011,16 @@ public final class VectorStore: @unchecked Sendable {
             // tier above: evictable, a vector file the coverage stamp can claim, and appends that
             // grow the mapping instead of the heap.
             ensureVecScratchLocked()
-            flat16.withUnsafeBytes { raw in
-                let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: raw.baseAddress!),
-                                count: byteCount, deallocator: .none)
-                mlxBase = MLXArray(data, [rowCount, dim], dtype: .bfloat16)
+            flat16.willMove = { [weak self] in self?.dropFileBaseLocked() }
+            if let there = flat16.gpuRows(rowCount, dim: dim) {
+                mlxBase = there
+                baseIsFile = true
+            } else {
+                flat16.withUnsafeBytes { raw in
+                    let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: raw.baseAddress!),
+                                    count: byteCount, deallocator: .none)
+                    mlxBase = MLXArray(data, [rowCount, dim], dtype: .bfloat16)
+                }
             }
             MLX.eval(mlxBase!)
             quantBits = 0
@@ -15067,9 +15117,7 @@ public final class VectorStore: @unchecked Sendable {
         // the store queue with searches behind it (measured 2026-10-07).
         // AND THE PATCHED COUNT, the search path's third reason to rebuild. Missing here, a save
         // that reused freed positions left the fold to the next search every time.
-        guard baseDirty || (mlxBase == nil && quantBase == nil && bitBase == nil)
-                || (n - baseRows) + patchedSlots.count > Self.foldThreshold
-                || patchedSlots.count > Self.patchedRebuildThreshold else { return }
+        guard baseIsStaleLocked(n) else { return }
         // Rate limit: the high-rate writers (text full pass, reconcile) batch many files per write, so
         // in practice this fires at most ~once per flush window. The floor only matters for residual
         // PER-FILE writers (media stores) - without it, ~10 stores/s during active search would spend
@@ -15114,6 +15162,8 @@ public final class VectorStore: @unchecked Sendable {
         exec("PRAGMA wal_checkpoint(TRUNCATE);")
         if let t { print(String(format: "[ckpt] HARD CAP wal=%dMB %.1fms", wal >> 20, -t.timeIntervalSinceNow * 1000)) }
     }
+    /// Not longer for a bulk delete, whose random pages a long log would write once instead of ten times: at 512 MB a folder of
+    /// 2.4M files went in 330 s for 360, and searches beside it from 8 to 60 ms, one 3.4 s behind the flush of it all.
     private static let walSoftCapBytes = 64 << 20
     private static let walHardCapBytes = 1 << 30
     /// What a restarted WAL's file is cut back to.
@@ -15676,12 +15726,12 @@ public final class VectorStore: @unchecked Sendable {
         // Grouping is by content, so the two scan-tier files sit together and the two lookup
         // caches sit together, and the irreplaceable pair stays separate because that is the
         // distinction the chart exists to show.
-        let scanCodes = size(base + ".quant") + size(base + ".rows")
+        let scanCodes = size(base + ".quant") + size(base + ".codes") + size(base + ".rows")
         // The lookups: filenames, identifiers (IDIndex), the enrichment ledger, the long-file
         // cursors and time-left costs - all rebuilt from the files.
         let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
         var lookupNames: [String] = ["streams.json", "costs.json"]
-        for side in [".names", ".ids", ".enriched"] {
+        for side in [".names", ".terms", ".ids", ".enriched"] {
             lookupNames += [base + side, base + side + "-wal", base + side + "-shm"]
         }
         let lookups = lookupNames.reduce(Int64(0)) { $0 + size($1) }
@@ -15726,7 +15776,7 @@ public final class VectorStore: @unchecked Sendable {
         // Anything else in the folder, so nothing is invisible. The model directory is excluded:
         // it is not the index, and it is reported in its own right elsewhere.
         let known = Set(lookupNames + labelNames
-            + [base, base + "-wal", base + "-shm", base + ".vecs", base + ".quant", base + ".rows",
+            + [base, base + "-wal", base + "-shm", base + ".vecs", base + ".quant", base + ".codes", base + ".rows",
                "nano", "query-images", ".omniignore"])
         var otherBytes: Int64 = 0
         var otherNames: [String] = []
@@ -15813,6 +15863,8 @@ public final class VectorStore: @unchecked Sendable {
         /// The resident scan matrix, whichever form is live: `mlxBase` (bf16), `quantBase`
         /// (group-quantized) or `bitBase` (packed sign bits).
         public var scanBase = 0
+        /// The part of what MLX counts for the scan that is a file, mapped (`.vecs`, `.codes`): not memory of this process.
+        public var scanMapped = 0
         /// Per-row GPU sidecars: `mlxFileID`, `mlxKindCode`, `mlxModified`, `mlxOccSlot`,
         /// `mlxDeadOcc`, `deadIdxCache`, `orphanCache`.
         public var gpuMirrors = 0
@@ -15824,8 +15876,9 @@ public final class VectorStore: @unchecked Sendable {
             rowTable + rowSlack + rowMirrors + contentEdge + deadSet
                 + pathBytes + pathTables + fileTables + vectorTail
         }
-        public var gpu: Int { scanBase + gpuMirrors + gpuFilters }
-        public var total: Int { cpu + gpu }
+        /// What MLX counts, `scanMapped` in it; `total` is what this process holds.
+        public var gpu: Int { scanBase + scanMapped + gpuMirrors + gpuFilters }
+        public var total: Int { cpu + gpu - scanMapped }
 
         public init() {}
 
@@ -16042,8 +16095,8 @@ public final class VectorStore: @unchecked Sendable {
             m.scanBase += q.scales.nbytes
             m.scanBase += q.biases?.nbytes ?? 0
         }
-        m.scanBase += mlxBase?.nbytes ?? 0
-        m.scanBase += bitBase?.nbytes ?? 0
+        if baseIsFile { m.scanMapped += mlxBase?.nbytes ?? 0 } else { m.scanBase += mlxBase?.nbytes ?? 0 }
+        if codes.isPersistent { m.scanMapped += bitBase?.nbytes ?? 0 } else { m.scanBase += bitBase?.nbytes ?? 0 }
         func nb(_ a: MLXArray?) -> Int { a?.nbytes ?? 0 }
         var mirrors = nb(mlxFileID)
         mirrors += nb(mlxKindCode)
@@ -16582,9 +16635,12 @@ public final class VectorStore: @unchecked Sendable {
             }
             let gathered = bb.take(MLXArray(survivors), axis: 0)
             MLX.eval(gathered)
-            bitBase = gathered
+            dropCodesLocked()
+            codes.mapPersistent(url: codesURL, tailSlackElements: Self.foldThreshold * codeWidth, precommitElements: survivors.count * codeWidth)
+            appendCodesLocked(gathered)
+            guard let there = viewCodesLocked(survivors.count) else { return false }
+            bitBase = there
             baseRows = survivors.count; baseOccCount = occCountCoveringSlotsLocked(baseRows)
-            lastPersistedBaseRows = -1
             replicaLaunchPersistScheduled = false
             if Self.searchTiming { print("[search] GATHER 1-bit survivors=\(survivors.count)") }
             return true
@@ -16710,8 +16766,15 @@ public final class VectorStore: @unchecked Sendable {
     /// runs before the conversion, and every other query runs after it.
     private var legacyLayout: Bool { hasColumnLocked("chunks", "path") }
 
+    /// Load, and hand back what it read: the row file is read whole (950 MB at 10M rows), and a block Foundation
+    /// allocated is let go with the pool it was made in, which was after the freed pages had been handed back, so
+    /// they stayed the app's until something else asked for them.
     private func loadIntoMemory() {
-        defer { Self.releaseFreedHeap("open") }
+        autoreleasepool { loadRowsIntoMemory() }
+        Self.releaseFreedHeap("open")
+    }
+
+    private func loadRowsIntoMemory() {
         rows.removeAll(); flat16.removeAll(); fileID.removeAll(); filePaths.removeAll()
         // WITH THE ROWS IT DESCRIBES. Every loader below assigns it, but the paths that give up -
         // a coverage claim that cannot be read - return without loading anything, and a stale

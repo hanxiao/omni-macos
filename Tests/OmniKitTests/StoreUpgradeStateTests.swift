@@ -781,6 +781,7 @@ final class StoreUpgradeStateTests: XCTestCase {
 
     /// A persist already running must not put back a replica that was dropped while it wrote.
     func testADroppedReplicaIsNotPutBackByAPersistInFlight() throws {
+        VectorStore.quantBaseOverride = 3   // the tiers that are written whole; tearDown puts it back
         let url = tempDB()
         let s = try VectorStore(dbURL: url); defer { s.close() }
         for i in 0 ..< 8 { try s.replace(path: "/q/f\(i).txt", chunks: newFile("/q/f\(i).txt", seed: 8600 + i)) }

@@ -5,9 +5,6 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model: AppModel
-    /// The two typing timers, in a reference the view holds rather than as `@State`: they are
-    /// replaced on every keystroke, and a state write is a reason to re-render the window.
-    @State private var timers = TypingTimers()
     @State private var fileDropTargeted = false
     /// Owned rather than left to the system, so the toggle that hides the drawer can also bring it
     /// back - see `sidebarToggleButton`.
@@ -28,39 +25,6 @@ struct ContentView: View {
     @State private var columnsBeforeDrawerFold: NavigationSplitViewVisibility?
     @State private var holdFoldUntil: Date?
 
-    /// Apply a user edit of the search box: parse it into the semantic query + qualifiers, apply the
-    /// filters, clear a file query if real text was typed, and schedule the (debounced) search. The
-    /// box binds to the RAW typed string; `set` (user edits only) routes here.
-    private func handleQueryEdit(_ typed: String) {
-        if !model.suggestionsAllowed { model.suggestionsAllowed = true }   // this fires only on real keystrokes (the .searchable set:), so arm the dropdown
-        // The field holds the SEMANTIC text; finished filters live beside it as chips. A qualifier
-        // becomes a chip only once a space ends it - mid-word, `type:i` has to stay editable text
-        // or the chip is made from half a word and cannot be corrected.
-        let before = model.query
-        model.setSemanticText(typed)
-        // ONLY when a finished word really is a qualifier. Re-parsing on every space also
-        // re-normalises the text, which swallowed the space itself and ran the next word into the
-        // last one: "a very long" typed straight through arrived as "averylong".
-        if SearchQueryParser.hasFinishedQualifier(typed, previous: before) {
-            model.promoteQualifiers()
-            // The parse joins words with one space and drops a trailing one. The space just typed
-            // is kept, or the next word runs into the last: "photos type:image " then "beach". Not
-            // twice: plain-text mode keeps the box verbatim, its space included.
-            if typed.last?.isWhitespace ?? false, let end = model.query.last, !end.isWhitespace {
-                model.setSemanticText(model.query + " ")
-            }
-        }
-        let raw = typed
-        if !model.query.isEmpty, model.fileQuery != nil { model.fileQuery = nil; model.queryError = nil }
-        // Instant search off: typing still parses filters and pops suggestions, but the search
-        // itself waits for Return (.onSubmit) - kinder to low-end GPUs. Clearing the box always
-        // runs (its empty-query path clears the stale results); auto-history records only what
-        // actually searched (Return records via onSubmit).
-        let cleared = raw.trimmingCharacters(in: .whitespaces).isEmpty
-        if model.fileQuery == nil, model.instantSearchEnabled || cleared { scheduleSearch() }
-        if model.instantSearchEnabled { scheduleHistoryRecord() }
-    }
-
     var body: some View {
         // ONE split view, never swapped. This used to be three branches - OCR, search, neither -
         // each holding its own `split` with a different `.searchable`, so turning OCR mode on (and
@@ -73,7 +37,7 @@ struct ContentView: View {
             // query, and read from this body every keystroke re-ran the whole window - the split
             // view, the results list and each visible row, ~60 ms a character (measured with the
             // stall detector's body counters, 2026-09-22). A modifier re-runs without its content.
-            .modifier(SearchField(onEdit: handleQueryEdit, suggest: searchSuggestions))
+            .modifier(SearchField(onEdit: model.typed, suggest: searchSuggestions))
             .onSubmit(of: .search) {
                 // In OCR mode Return steps to the next match, Preview's find. In search mode it
                 // finishes the word too: a qualifier typed without a trailing space still becomes
@@ -449,26 +413,6 @@ struct ContentView: View {
         return .none
     }
 
-    private func scheduleSearch() {
-        timers.search?.cancel()
-        timers.search = Task {
-            try? await Task.sleep(nanoseconds: 180_000_000)
-            if !Task.isCancelled { model.search() }
-        }
-    }
-
-    // Auto-record (history mode .auto) only after the query has been settled for 3s, so a search has
-    // to be one the user actually dwelled on - quick type-and-click-through queries aren't stored.
-    // Cancelled on every keystroke, so it only fires once typing stops. (No effect in .onSubmit /
-    // .manual modes, which record on Return / the bookmark button instead.)
-    private func scheduleHistoryRecord() {
-        timers.history?.cancel()
-        timers.history = Task {
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            if !Task.isCancelled { model.recordCurrentSearchToHistory() }
-        }
-    }
-
     // MARK: - Query-language autocomplete
 
     /// `chip` is rendered as a capsule after the label, the way the search field draws a
@@ -610,12 +554,6 @@ private struct SearchField: ViewModifier {
             }
             .searchSuggestions { QuerySuggestions(suggest: suggest) }
     }
-}
-
-@MainActor
-private final class TypingTimers {
-    var search: Task<Void, Never>?
-    var history: Task<Void, Never>?
 }
 
 /// The search field's suggestion list. See `.searchSuggestions` in ContentView for why it is its own

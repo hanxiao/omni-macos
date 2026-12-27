@@ -12,7 +12,7 @@ import os
 /// logs the main thread's own CPU time for each step (`OMNI_PERF_LOG=1` to see it).
 ///
 /// Steps: `browse:<folder>`, `view:list|grid`, `sidebar` (toggle), `search:<text>`, `clear`,
-/// `wait:<seconds>`, `intent:<text>` (the Shortcuts search action's own search, logged). For recording the intro video: `type:<text>` (a key at a time, searching at
+/// `keys:<text>[|<ms between keys>]` (the box's own path, key by key: logs `typed-to-drawn`), `wait:<seconds>`, `intent:<text>` (the Shortcuts search action's own search, logged). For recording the intro video: `type:<text>` (a key at a time, searching at
 /// each word), `similar:<path>`, `select:<result index>`, `map:<folder>`, `frame:<w>x<h>[@clear]`
 /// (window size, centered), `front`, `appearance:light|dark`, `ocrview:raw|rendered|split|triple`, `ocrpage:<n>`, `history:<n>`, `sort:<order>`,
 /// `bsort:<name|column rawValue>`, `settings:<tab>`, `kind:<kind>:<on|off>[:keep|purge]`, `set:<name>=<value>`, `sidebarselect:<n>`, `sidebarhistory:<n>`, `dumpui:<path>`, `menu:<title>`, `historybench:<n>`, `seedhistory:<n>[:<m>]`, `note:<text>`, `menustate:<menu>`, `copypath`, `pasteboard`, `historyfold:<n>`, `sidebarscroll:<top|bottom|f>`, `recents`, `clipboard:on|off`, `screenshots:on|off|clear`, `shotfeed:<dir>[|hoursAgo[|seconds apart]]`, `shotselect:<n>`, `shotscrub:<n>`, `shotday:<-1|1>`, `shotdisplay:<n>`, `shotzoom:<factor|reset>`, `shotpan:<fraction>`, `shotdragfile`, `shotdelete:<shot|session|day>`, `shotdeleteask:<shot|session|day>`, `shotdeleteresult[:ask]`, `promptanswer:<button>[|<seconds>]`, `shotexclude:<bundle ids>`, `powerhold:hot|lowpower|battery|none`, `about`, `logoclick:<n>[:<ms apart>]`, `shotwin:<main|settings|about>|<path>[|noshadow]`, `ocrrun:on|off`, `decisiondownload:on|off`, `stall:queue:<path>|flag`. Each step is followed by `OMNI_PERF_SCRIPT_SETTLE` seconds (default 2) before its
@@ -37,6 +37,7 @@ enum PerfScript {
                     let t0 = Date()
                     HangWatch.step = raw
                     if raw.hasPrefix("type:") { await type(String(raw.dropFirst(5)), model) }
+                    else if raw.hasPrefix("keys:") { await keys(String(raw.dropFirst(5)), model) }
                     else if raw.hasPrefix("listen:") { await listen(String(raw.dropFirst(7)), model) }
                     else if raw.hasPrefix("intent:") {   // the App Intents search, as Shortcuts runs it
                         let files = (try? await OmniIntentSearch.run(String(raw.dropFirst(7)), limit: 5)) ?? []
@@ -795,6 +796,16 @@ enum PerfScript {
 
     /// A key at a time, as a person types: the box shows each character and a search runs at each
     /// word boundary, so results change the way they do under real typing.
+    /// The box typed into as a hand does it: every key through `AppModel.typed`, at `ms` apart (120).
+    private static func keys(_ arg: String, _ model: AppModel) async {
+        let parts = arg.split(separator: "|", maxSplits: 1).map(String.init)
+        let ms = parts.count > 1 ? Int(parts[1]) ?? 120 : 120
+        for n in 1 ... max(1, parts[0].count) {
+            model.typed(String(parts[0].prefix(n)))
+            try? await Task.sleep(for: .milliseconds(ms))
+        }
+    }
+
     private static func type(_ text: String, _ model: AppModel) async {
         // The box shows what is left after parsing: a finished qualifier becomes a chip and leaves the
         // text, so each key is appended to the box and the whole typed string is parsed at each space.

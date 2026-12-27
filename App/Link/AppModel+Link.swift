@@ -291,11 +291,13 @@ extension LinkServed {
         guard filter.folderPrefixes.isEmpty else {
             return explicit ? out + peers.map { LinkedSearchAnswer(mac: $0.name, hits: [], note: "a folder scope applies to this Mac only") } : out
         }
+        let reachable = peers.filter { isOnline($0.id) && $0.theyAllowSearch }.map(\.id)
+        let v = await ServedWork.run { self.vector(of: q, for: reachable) }
         await withTaskGroup(of: LinkedSearchAnswer.self) { group in
             for p in peers {
                 let online = isOnline(p.id), shared = p.theyAllowSearch
                 let closed = p.theyAllowHereOnly == true ? "shares its files only on the same network" : "does not share its files with this Mac"
-                let req = LinkWire.SearchRequest(query: q.isEmpty ? nil : q, vector: nil, filter: LinkWire.Filter(filter, folders: nil),
+                let req = LinkWire.SearchRequest(query: q.isEmpty ? nil : q, vector: takesVector(p.id) ? v : nil, filter: LinkWire.Filter(filter, folders: nil),
                                                  topK: topK, exclude: nil)
                 group.addTask {
                     guard online else { return LinkedSearchAnswer(mac: p.name, hits: [], note: "offline") }

@@ -2121,7 +2121,7 @@ is on, submit result to remote is off by default, so opt-in not opt-out)".
 - FIVE CLICKS IN A ROW on the logo switch `AppModel.developerMode` (`omni.developerMode`), five
   more switch it back. A row is clicks at most 1.5 s apart (`developerModeClickGap`); a pause
   starts the count again. The fifth gives the level-change haptic.
-- THE HINT is one caption under the icon, "Developer mode on", always laid out so the window does
+- THE HINT (since 2026-12-26 on the version's line, "Version x, developer mode") was one caption under the icon, "Developer mode on", always laid out so the window does
   not change size on the fifth click, drawn and spoken only in the mode.
 - WHAT THE MODE SHOWS: the Benchmark section of Settings > Performance (Benchmark this Mac, Run
   Benchmark, Show Results, Share results). Nothing else reads the flag. A run under way when the
@@ -2468,3 +2468,26 @@ chaotic), so a folder's map is only the same while it is cached.
   builder, or walking the timeline would write one a shot.
 - Tested by events through the window (`shotpress:<left|right|option>|x,y[|x,y]`, the menu that opens logged and closed).
   The first press on a window that is not in front is the system's: `front` first.
+
+## A letter to a drawn list (2026-12-26)
+
+The search field waited 180 ms after the last key before it searched, whatever the Mac. Measured from the key to the drawn
+list (`keys:<text>[|ms]` in the perf script, `typed-to-drawn` in the perf log), 0.25.0 and this build alternating: ~235 -> ~115 ms once warm.
+
+- THE QUERY'S VECTOR IS STARTED AT THE KEY (`embedAhead`), not after the wait; a search costs 4 ms on top of it.
+- THE WAIT IS WHAT THIS MAC'S LIST TAKES TO DRAW (`typingPause`): 1.5 times the drawing it measures, damped, between 60 and 180 ms.
+  Shorter than the drawing, a fast typist's lists would queue up behind each other.
+- WHAT IS LEFT IS SWIFTUI drawing the list.
+
+## Sponsor, and the mole that digs (2026-12-26)
+
+Han: sponsor links in the README, the Omni menu and About, "lean and mean, don't explain", and "a small easter egg that click
+Omni icon in about dialog multiple times will show some cool animated effects".
+
+- ONE WORD, "Sponsor" (the menu: "Sponsor Omni"), to github.com/sponsors/hanxiao.
+- THE MOLE DIGS (`MoleDig`): earth from the first click, files from the second, more with each of a row, everything on the tenth and
+  the mole once round. Ten, because five switch developer mode and ten switch it back. Behind the words, which stay
+  readable (in front, they and the mole were buried). Nothing moves under Reduce Motion; no CPU once the last clod has landed.
+- THE RING is a shader (`Ripple.metal`, the app's first: MLX asks for its own bundle's default.metallib by name, before any other). A shader draws
+  a yellow placeholder for an AppKit view, and `Link` is one, so About's links are SwiftUI buttons (`AboutLink`).
+- `about;logoclick:<n>[:<ms>];shotwin:about|<png>` in the perf script, steps 0.02 s apart, is how to see it a frame at a time.

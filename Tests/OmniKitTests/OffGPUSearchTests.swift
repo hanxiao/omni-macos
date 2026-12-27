@@ -80,11 +80,20 @@ final class OffGPUSearchTests: XCTestCase {
                 let p = "/f\(i).txt", kind = i % 3 == 0 ? "image" : "text"
                 batch.append((p, [IndexedChunk(path: p, modified: 1, size: 1, kind: kind, chunkIndex: 0, snippet: p, embedding: rvec(dim, &rng))]))
             }
+            // Copies of the first in a folder of their own (one vector, several files), and files gone again (positions
+            // nobody points at): the masks by position are made from both.
+            for i in 0 ..< 200 {
+                let p = "/copies/c\(i).txt"
+                batch.append((p, [IndexedChunk(path: p, modified: 1, size: 1, kind: i % 3 == 0 ? "image" : "text", chunkIndex: 0, snippet: "/f\(i).txt", embedding: batch[i].chunks[0].embedding)]))
+            }
             try store.replaceMany(batch)
-            let queries = (0 ..< 8).map { _ in rvec(dim, &rng) }
+            XCTAssertTrue(store.deletePaths(Set((1_000 ..< 1_400).map { "/f\($0).txt" })))
+            let queries = (0 ..< 8).map { _ in rvec(dim, &rng) } + [batch[7].chunks[0].embedding, batch[1_100].chunks[0].embedding]
             var images = SearchFilter(); images.kinds = ["image"]
+            var copies = SearchFilter(); copies.folderPrefix = "/copies"
+            var others = SearchFilter(); others.excludeFolders = ["/copies"]
             func run() -> [[SearchHit]] {
-                queries.map { store.search($0, topK: 20, markActive: false) } + queries.map { store.search($0, filter: images, topK: 20, markActive: false) }
+                [SearchFilter(), images, copies, others, copies].flatMap { f in queries.map { store.search($0, filter: f, topK: 20, markActive: false) } }
             }
             let onGPU = run()
             OmniCompute.offGPU = true

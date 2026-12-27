@@ -294,8 +294,7 @@ final class AppModel {
     private static func shouldPrefetchVectors(bytes: Int) -> Bool {
         bytes > 0 && bytes <= Int(ProcessInfo.processInfo.physicalMemory) / 4
     }
-    /// Total GPU bytes this launch will materialize: the weights file plus the persisted quant
-    /// replica. The denominator for the engine-side fraction.
+    /// Total GPU bytes this launch will materialize: the weights file. The denominator for the engine-side fraction.
     ///
     /// Nil when the weights cannot be sized. Returning 0 and letting the caller `max(1, ...)` it
     /// made the fraction `min(1, bytes / 1)`, i.e. 100% on the first sample - a full bar before any
@@ -304,10 +303,7 @@ final class AppModel {
         func size(_ url: URL) -> Int? {
             ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? Int).flatMap { $0 > 0 ? $0 : nil }
         }
-        guard let weights = size(modelDir.appendingPathComponent("model.safetensors")) else { return nil }
-        guard let idx = try? Self.indexURL() else { return weights }
-        let replica = size(idx.deletingLastPathComponent().appendingPathComponent(idx.lastPathComponent + ".quant"))
-        return weights + (replica ?? 0)
+        return size(modelDir.appendingPathComponent("model.safetensors"))
     }
 
     /// Close the open index before anything works on its files directly (repair, delete, move):
@@ -320,6 +316,7 @@ final class AppModel {
         indexState = .idle
         serving.detach()
         link.responder.detach()
+        link.served.embeds(with: nil)
         store?.close()
         store = nil
     }
@@ -2298,7 +2295,7 @@ final class AppModel {
 
     /// What Settings shows only to someone who went looking: the Benchmark section of the
     /// Performance pane (Han, 2026-12-02). Off on every install. Five clicks in a row on the About
-    /// window's logo turn it on, five more turn it off, and the About window says which.
+    /// window's logo turn it on, five more turn it off, and the About window's version line says so.
     var developerMode: Bool = UserDefaults.standard.bool(forKey: AppModel.developerModeKey) {
         didSet { if developerMode != oldValue { OmniPrefs.set(developerMode, forKey: Self.developerModeKey) } }
     }
@@ -2311,15 +2308,15 @@ final class AppModel {
 
     /// A click on the About window's logo. The fifth of a row (each within `developerModeClickGap`
     /// of the one before) switches the mode; a pause starts the count again.
-    func logoClicked(at now: Date = Date()) {
+    /// Returns how many it makes.
+    func logoClicked(at now: Date = Date()) -> Int {
         logoClicks = now.timeIntervalSince(lastLogoClick) <= Self.developerModeClickGap ? logoClicks + 1 : 1
         lastLogoClick = now
-        guard logoClicks >= Self.developerModeClicks else { return }
-        logoClicks = 0
-        lastLogoClick = .distantPast
+        guard logoClicks % Self.developerModeClicks == 0 else { return logoClicks }
         developerMode.toggle()
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .default)
         omniPerfLog("developer mode \(developerMode ? "on" : "off")")
+        return logoClicks
     }
     /// Past searches shown in the sidebar: bookmarks, and recents for as long as Settings > History
     /// keeps them, with NO COUNT CAP (Han, 2026-10-25). NEWEST FIRST by `lastUsed`, always: every
@@ -3254,11 +3251,12 @@ final class AppModel {
             // INDEX, not the model. Move it across, or the Model slice absorbs 1.4 GB of search
             // data and the user is told the weights are twice their real size.
             s.indexFresh = fresh
-            s.indexGPU = search.gpu
+            s.indexGPU = search.gpu - search.scanMapped
             s.indexCPU = search.cpu
-            s.index = search.cpu + search.gpu
+            s.index = search.total
             s.parts = search.parts
-            s.model = max(0, omniGPUActiveMemory() - search.gpu)
+            // And MLX counts what it only maps: the weights and the scan lie in their files, whose pages are the system's.
+            s.model = max(0, omniGPUActiveMemory() - search.gpu - omniMappedModelBytes())
             // Clamp before subtracting: the three measured parts come from different clocks (MLX
             // can allocate between the footprint read and its own), so a momentary overshoot must
             // shrink a slice rather than produce a negative remainder that breaks the bar.
@@ -4975,8 +4973,10 @@ final class AppModel {
     private func reconcileTowersOnce() async {
         guard let engine = self.engine else { await self.bootstrap(); return }
         let towers = self.enabledKindTowers
-        if towers.vision == engine.supportsImages && towers.audio == engine.supportsAudio { return }   // converged
-        let needsAbsentTower = (towers.vision && !engine.supportsImages) || (towers.audio && !engine.supportsAudio)
+        // Without its part for sound a reload would bring none either: that is a download (downloadAudioPart).
+        let hears = engine.supportsAudio || engine.lacksAudioPart && !ModelDownloader.hasAudio(in: URL(fileURLWithPath: modelPath))
+        if towers.vision == engine.supportsImages && towers.audio == hears { return }   // converged
+        let needsAbsentTower = (towers.vision && !engine.supportsImages) || (towers.audio && !hears)
         if needsAbsentTower {
             // Check again only after a load that worked: a model that fails to load would otherwise
             // be retried in a loop. The old engine keeps serving; the next toggle tries again.
@@ -5062,7 +5062,7 @@ final class AppModel {
             let indexer = Indexer(store: store, embedder: loaded)
             store.mediaGeneration = loaded.generation   // the scale its media rows are lifted by (kindScale)
             indexer.onPolicyFile = Self.policyFileReporter(self)
-            indexer.deferredKinds = { [weak loaded] in loaded?.deferredKinds ?? [] }
+            self.wire(indexer, to: loaded)
             self.indexer = indexer
             self.passageRecovery = PassageRecovery(indexer: indexer, store: store, settings: self.effectiveSettings())
             self.serving.attach(engine: loaded, store: store, modelName: "omni-\(self.modelVariant.rawValue)",
@@ -5194,7 +5194,7 @@ final class AppModel {
         // not, and this runs on every search and every keystroke: the toolbar and the filter menu
         // read these, and the unguarded writes rebuilt them twice per search for nothing.
         assign(\.rawQuery, raw)
-        assign(\.suggestionsAllowed, false)   // programmatic box write by default; handleQueryEdit re-arms it for real typing
+        assign(\.suggestionsAllowed, false)   // programmatic box write by default; `typed` re-arms it for real typing
         if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { assign(\.literalQuery, false) }
         // minScore and sortOrder are CLIENT-SIDE post-filters whose only publish path is
         // recomputeResults, reached through their didSets - which the suppression below turns off.
@@ -5740,7 +5740,7 @@ final class AppModel {
         let footprint = SystemProbe.footprintBytes()
         engineRestBytes = max(0, active - search.gpu)
         residentMLXBytes = active
-        appBaselineBytes = max(200_000_000, footprint - active - cache - search.cpu)
+        appBaselineBytes = max(200_000_000, footprint - (active - search.scanMapped - omniMappedModelBytes()) - cache - search.cpu)
         // AND THE WORKING FLOOR. MLX's limit is resident + floor + headroom (omniSetMemoryHeadroom),
         // so one batch's floor is always on top of the headroom the user sees. Left out of what Omni
         // needs, the process ran up to 1 GB past what Settings said it would (2026-10-09, memory trace).
@@ -5773,6 +5773,16 @@ final class AppModel {
     /// meanwhile. The other size is other vectors altogether, and the index is made again.
     func chooseModel(_ to: EmbeddingModel, on window: NSWindow? = NSApp.keyWindow) {
         guard to != loadedModel, !embeddingDownload.running else { return }
+        Task {
+            // With recordings or videos in the index the part for sound follows at once.
+            let store = self.store
+            let hears = await Task.detached { (store?.fileCount(kinds: [FileKind.audio.rawValue, FileKind.video.rawValue]) ?? 0) > 0 }.value
+            self.askToChoose(to, hears: hears, on: window)
+        }
+    }
+
+    private func askToChoose(_ to: EmbeddingModel, hears: Bool, on window: NSWindow?) {
+        guard to != loadedModel, !embeddingDownload.running else { return }
         let there = ModelLocator.resolve(to, ownOnly: true) != nil
         // Back to the size the index was built with, before it was made again: nothing is lost by it.
         let back = indexObsolete && to.variant == indexBuiltVariant
@@ -5781,7 +5791,10 @@ final class AppModel {
         let upgrade = to.variant == modelVariant
         a.messageText = "\(upgrade ? "Upgrade" : "Switch") to \(to.shortName)?"
         var says: [String] = []
-        if !there { says.append("Downloads \(ByteSize.file(to.variant.downloadBytes - ModelDownloader.begun(to.variant))).") }
+        if !there {
+            let bytes = to.variant.downloadBytes - ModelDownloader.begun(to.variant) + (hears ? to.variant.audioBytes : 0)
+            says.append("Downloads \(ByteSize.file(bytes)).")
+        }
         if upgrade {
             says.append("Pictures, videos and recordings are indexed again. Text stays, and search keeps working.")
         } else if !back {
@@ -5810,6 +5823,43 @@ final class AppModel {
         embeddingDownload.start(ModelDownloader(), leftover: { ModelDownloader.begun(variant) }) { d, note in
             try await d.download(variant: variant, to: dest, onProgress: note)
         } finished: { self.setModelDir(dest) }
+    }
+
+    /// The part of the model that hears (ModelParts), fetched by itself the first time a folder holds a recording or a film:
+    /// those files wait for it (OmniEngine.deferredKinds) and nothing else does. Cancelled, it is not asked for again before the
+    /// next launch, but from Settings.
+    let audioDownload = ModelDownload()
+    private(set) var lacksAudioPart = false
+    @ObservationIgnored private var audioPartRefused = false
+
+    func somethingToHear() {
+        guard lacksAudioPart, !audioPartRefused, !audioDownload.running else { return }
+        downloadAudioPart()
+    }
+
+    func downloadAudioPart() {
+        guard lacksAudioPart, !audioDownload.running, !modelPath.isEmpty else { return }
+        let dir = URL(fileURLWithPath: modelPath), variant = modelVariant
+        audioPartRefused = true   // until it is there
+        audioDownload.start(ModelDownloader(), leftover: { ModelDownloader.begunAudio(in: dir) }) { d, note in
+            try await d.downloadAudio(variant: variant, to: dir, onProgress: note)
+        } finished: {
+            self.audioPartRefused = false
+            Task { await self.reconcileTowers() }   // and the reload's pass takes the files that waited
+        }
+    }
+
+    /// What an indexer needs to know of the engine it works with.
+    private func wire(_ indexer: Indexer, to engine: OmniEngine) {
+        indexer.deferredKinds = { [weak engine] in engine?.deferredKinds ?? [] }
+        if engine.lacksAudioPart {
+            let told = OSAllocatedUnfairLock(initialState: false)   // once an engine: a library of recordings leaves each of them
+            indexer.onLeft = { kind in
+                guard kind == .audio || kind == .video, !told.withLock({ let was = $0; $0 = true; return was }) else { return }
+                Task { @MainActor in AppModel.shared?.somethingToHear() }
+            }
+        }
+        if lacksAudioPart != engine.lacksAudioPart { lacksAudioPart = engine.lacksAudioPart }
     }
 
     // MARK: - The OCR and decision models (optional add-ons)
@@ -5945,7 +5995,7 @@ final class AppModel {
         modelGeneration = found?.generation ?? .v5
         // REAL launch progress, not an animation: the store reports its row-load fraction directly,
         // and the engine side is MLX's live GPU allocation against the total bytes KNOWN up front
-        // (weights file + persisted quant replica - everything that must materialize before ready).
+        // (the weights file).
         storeLoadFrac = 0; engineLoadFrac = 0; warmFrac = 0
         engineTotalBytes = Self.expectedGPULoadBytes(modelDir: dir)
         residentMLXBytes = nil; engineRestBytes = nil
@@ -6069,7 +6119,7 @@ final class AppModel {
             self.indexer = Indexer(store: store, embedder: engine)
             store.mediaGeneration = engine.generation   // the scale its media rows are lifted by (kindScale)
             self.indexer?.onPolicyFile = Self.policyFileReporter(self)
-            self.indexer?.deferredKinds = { [weak engine] in engine?.deferredKinds ?? [] }
+            if let indexer = self.indexer { self.wire(indexer, to: engine) }
             // Hand the live engine and store to the serving layer. attach() swaps in the new
             // backend and reconciles: it auto-starts the server if serving was enabled last
             // session, and on a variant switch (bootstrap reruns) it replaces the backend under
@@ -8156,8 +8206,100 @@ final class AppModel {
         }
     }
 
+    // MARK: - Typing
+
+    /// A key pressed in the search box: parse it into the semantic query and its qualifiers, apply the filters, clear a
+    /// file query if real text was typed, and search once the hand rests. The box binds to the RAW typed string.
+    func typed(_ typed: String) {
+        if !suggestionsAllowed { suggestionsAllowed = true }   // this fires only on real keystrokes (the .searchable set:), so arm the dropdown
+        // The field holds the SEMANTIC text; finished filters live beside it as chips. A qualifier
+        // becomes a chip only once a space ends it - mid-word, `type:i` has to stay editable text
+        // or the chip is made from half a word and cannot be corrected.
+        let before = query
+        setSemanticText(typed)
+        // ONLY when a finished word really is a qualifier. Re-parsing on every space also
+        // re-normalises the text, which swallowed the space itself and ran the next word into the
+        // last one: "a very long" typed straight through arrived as "averylong".
+        if SearchQueryParser.hasFinishedQualifier(typed, previous: before) {
+            promoteQualifiers()
+            // The parse joins words with one space and drops a trailing one. The space just typed
+            // is kept, or the next word runs into the last: "photos type:image " then "beach". Not
+            // twice: plain-text mode keeps the box verbatim, its space included.
+            if typed.last?.isWhitespace ?? false, let end = query.last, !end.isWhitespace { setSemanticText(query + " ") }
+        }
+        if !query.isEmpty, fileQuery != nil { fileQuery = nil; queryError = nil }
+        // Instant search off: typing still parses filters and pops suggestions, but the search
+        // itself waits for Return (.onSubmit) - kinder to low-end GPUs. Clearing the box always
+        // runs (its empty-query path clears the stale results); auto-history records only what
+        // actually searched (Return records via onSubmit).
+        let cleared = typed.trimmingCharacters(in: .whitespaces).isEmpty
+        if fileQuery == nil, instantSearchEnabled || cleared {
+            keyAt = Date()
+            if instantSearchEnabled { embedAhead() }
+            scheduleSearch(after: typingPause)
+        }
+        if instantSearchEnabled { scheduleHistoryRecord() }
+    }
+
+    /// How long the hand has to rest before the list changes. It was 180 ms on every Mac, with nothing done meanwhile. The
+    /// words are embedded as they come (`embedAhead`), so what is left to wait for is the hand; and a list redrawn at each key
+    /// is only worth it on a Mac that has drawn it by the next one: one and a half times what drawing one takes here, measured.
+    private var typingPause: Int { Int(min(180, max(60, drawTime * 1_500))) }
+    @ObservationIgnored private var drawTime = 0.05
+    @ObservationIgnored private var keyAt: Date?
+
+    /// The vector of what is in the box, made while it is still being typed: the search finds it held. One at a time, the newest
+    /// words next, so a fast hand or a busy GPU leaves out the words in between rather than queuing them.
+    private func embedAhead() {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let engine, !q.isEmpty, engine.cachedQueryVector(q) == nil else { aheadOf = nil; return }
+        aheadOf = q
+        guard !aheadRuns else { return }
+        aheadRuns = true
+        Task.detached(priority: .userInitiated) { [weak self] in
+            while let q = await self?.nextAhead() { _ = engine.embedQuery(q) }
+        }
+    }
+    @ObservationIgnored private var aheadOf: String?
+    @ObservationIgnored private var aheadRuns = false
+    private func nextAhead() -> String? {
+        defer { aheadOf = nil }
+        if aheadOf == nil { aheadRuns = false }
+        return aheadOf
+    }
+
+    /// From here to the end of this turn of the run loop, with SwiftUI's update and the commit in it: what a new list costs.
+    private func timeTheDrawing() {
+        let from = Date(), key = keyAt
+        keyAt = nil
+        let end = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let took = -from.timeIntervalSinceNow
+                self.drawTime = self.drawTime * 0.8 + min(took, self.drawTime * 2) * 0.2   // one slow picture is not the Mac
+                if omniPerfEnabled, let key {
+                    omniPerfLog(String(format: "typed-to-drawn %.0fms (drawing %.0f, pause now %d)", -key.timeIntervalSinceNow * 1000, took * 1000, self.typingPause))
+                }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), end, .commonModes)
+    }
+
+    /// Auto-record (history mode .auto) only after the query has been settled for 3s, so a search has
+    /// to be one the user actually dwelled on - quick type-and-click-through queries aren't stored.
+    /// Cancelled on every keystroke, so it only fires once typing stops. (No effect in .onSubmit /
+    /// .manual modes, which record on Return / the bookmark button instead.)
+    private func scheduleHistoryRecord() {
+        historyDebounce?.cancel()
+        historyDebounce = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.recordCurrentSearchToHistory() }
+        }
+    }
+    @ObservationIgnored private var historyDebounce: Task<Void, Never>?
+
     @ObservationIgnored private var projectionFitID = 0
-    private var searchDebounce: Task<Void, Never>?
+    @ObservationIgnored private var searchDebounce: Task<Void, Never>?
     /// The in-flight search's worker. Cancelled when a newer search starts so a superseded query
     /// (rapid history/folder/typing switching) skips its remaining embed + store scan instead of
     /// running to completion and only having its result dropped. Without this, fast switching on a
@@ -8294,7 +8436,7 @@ final class AppModel {
                                sidebarShown ? "true" : "false", localHits.count, -searchStartedAt.timeIntervalSinceNow * 1000))
         }
         // A live refresh that found exactly what is on screen changes nothing; see recomputeResults.
-        if rawResults != hits { rawResults = hits }
+        if rawResults != hits { timeTheDrawing(); rawResults = hits }
         if resolvedQuery != resolved { resolvedQuery = resolved }
         let token = resolved + "\u{1}" + filterSignature()
         if resultsToken != token { resultsToken = token }
@@ -8344,6 +8486,7 @@ final class AppModel {
     func attachLink(engine: OmniEngine, store: VectorStore) {
         link.startIfItCanNow()   // the index folder may have been unavailable until now
         link.responder.attach(engine: engine, store: store, modelName: "omni-\(modelVariant.rawValue)")
+        link.served.embeds { engine.embedQuery($0) }
         link.onPeerReady = { [weak self] _ in
             guard let self, self.hasQuery || self.fileQuery != nil else { return }
             self.search()
@@ -8476,7 +8619,11 @@ final class AppModel {
                     // is real memory pressure. It now reclaims ~OMNI_IDLE_TRIM s after the user stops.
                     self.engine?.indexingIdle()
                     guard let vec, let hits else {
-                        self.queryError = "Couldn\u{2019}t read \(url.lastPathComponent) as a query."
+                        let recording = FileExtractor.kind(forExtension: url.pathExtension) == .audio
+                        if recording { self.downloadAudioPart() }
+                        self.queryError = recording && self.audioDownload.running
+                            ? "Omni is downloading its audio part. Try again when it is here."
+                            : "Couldn\u{2019}t read \(url.lastPathComponent) as a query."
                         self.rawResults = []; self.resolvedQuery = self.fileToken(url)
                         return
                     }

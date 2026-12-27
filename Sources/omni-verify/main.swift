@@ -305,6 +305,9 @@ if args.count >= 4 && args[1] == "exportmerged" {
 if args.count >= 4 && args[1] == "mediaparity" {
     exit(try mediaParityRun(URL(fileURLWithPath: args[2]), URL(fileURLWithPath: args[3])))
 }
+// A model's release: omni-verify packmodel <exported model> <nano|small> <out dir>. Its file cut in two (ModelParts) and packed
+// (ModelPack), with the manifest the app's downloader reads; then all of it unpacked again and compared, tensor by tensor.
+if args.count >= 5 && args[1] == "packmodel" { exit(try packModelRun(URL(fileURLWithPath: args[2]), args[3], URL(fileURLWithPath: args[4]))) }
 if args.count >= 4 && args[1] == "fetchmodel" {
     exit(try await fetchModelRun(args[2], URL(fileURLWithPath: args[3]), stopAfterMB: args.count > 4 ? Int64(args[4]) : nil))
 }
@@ -4140,6 +4143,33 @@ if args.count >= 5 && args[1] == "coverage" {
     exit(0)
 }
 
+// The identifiers of a real index (a CLONE), taken over from the FTS5 file of builds up to 0.25.0 and asked:
+// omni-verify idtake <index.sqlite> <identifiers.txt, one a line> [out.txt: what each was answered with]
+if args.count >= 4 && args[1] == "idtake" {
+    let words = try String(contentsOfFile: args[3], encoding: .utf8).split(separator: "\n").map(String.init)
+    let store = try VectorStore(dbURL: URL(fileURLWithPath: args[2]))
+    func size() -> String {
+        [".ids", ".terms"].map { e in "\(e) \((((try? FileManager.default.attributesOfItem(atPath: args[2] + e)[.size]) as? Int) ?? 0) / 1_000_000) MB" }.joined(separator: ", ")
+    }
+    print("before: \(size())")
+    let t = Date()
+    _ = store.idIndex.lookup(["nothing-0001"])   // opens it, and begins the taking over
+    store.idIndex.settle()
+    print(String(format: "taken over and merged in %.0f s: %@", -t.timeIntervalSinceNow, size()))
+    var ms: [Double] = [], out = ""
+    for w in words {
+        let t = CFAbsoluteTimeGetCurrent()
+        let got = store.idIndex.lookup([w])
+        ms.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+        out += "\(w)\t" + got.map { "\($0.contentKey):\($0.chunk)" }.sorted().joined(separator: ",") + "\n"
+    }
+    ms.sort()
+    if !ms.isEmpty { print(String(format: "%d lookups: p50 %.2f ms, p99 %.2f ms", ms.count, ms[ms.count / 2], ms[ms.count * 99 / 100])) }
+    if args.count >= 5 { try out.write(toFile: args[4], atomically: true, encoding: .utf8) }
+    store.close()
+    exit(0)
+}
+
 // How long a real index takes to open: omni-verify opentime <index.sqlite>
 if args.count >= 3 && args[1] == "opentime" {
     let t = Date()
@@ -7844,6 +7874,49 @@ if args.count >= 6 && args[1] == "gapdump" {
 // The engine with no self-test; `text` (default) embeds three queries, then a picture and a sound
 // twice each; `media` the picture and the sound first. One order a process: the first forward of a
 // process is the one that reads the weights it uses (index.md, "The performance pass": Small).
+// What the engine holds at rest, and whether its answers are the same to the bit: `restmem <model>`. The memory
+// macOS bills it for once loaded and once a query, a picture and a sound have been through it, a digest of the
+// three vectors, and the time of a query after that.
+if args.count >= 3 && args[1] == "restmem" {
+    let engine = try await OmniEngine.loadValidated(modelDir: URL(fileURLWithPath: args[2]))
+    func mb(_ what: String) { MLX.Memory.clearCache(); usleep(1_500_000); print(String(format: "RESTMEM %@: %.0f MB", what, Double(SystemProbe.footprintBytes()) / 1e6)) }
+    mb("loaded")
+    var digest: UInt64 = 14_695_981_039_346_656_037
+    func add(_ v: [Float]) { for f in v { digest = (digest ^ UInt64(f.bitPattern)) &* 1_099_511_628_211 } }
+    for t in ["tax checklist", "the invoice for the trade fair", String(repeating: "rainfall by month and by region, ", count: 60)] { add(engine.embedText(t, as: .query)); add(engine.embedText(t, as: .passage)) }
+    let ctx = CGContext(data: nil, width: 640, height: 448, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    for i in 0 ..< 40 { ctx.setFillColor(CGColor(red: CGFloat(i) / 40, green: 0.3, blue: 1 - CGFloat(i) / 40, alpha: 1)); ctx.fill(CGRect(x: i * 16, y: i * 11, width: 90, height: 60)) }
+    for v in engine.embedImages([OmniVisionPreprocess.preprocessRaw(ctx.makeImage()!)]) ?? [] { add(v) }
+    if engine.supportsAudio, let v = engine.embedAudioMel((0 ..< 128 * 400).map { sinf(Float($0) * 0.013) }, frames: 400) { add(v) }
+    print(String(format: "RESTMEM digest %016llx", digest))
+    mb("used")
+    var ms: [Double] = []
+    for i in 0 ..< 200 { let t = CFAbsoluteTimeGetCurrent(); _ = engine.embedText("query number \(i) about rainfall", as: .query); ms.append((CFAbsoluteTimeGetCurrent() - t) * 1000) }
+    ms.sort(); print(String(format: "RESTMEM query p50 %.2f p90 %.2f ms", ms[100], ms[180]))
+    let text = (0 ..< 400).map { "passage \($0) " + String(repeating: "of a longer text about ships and harbours, ", count: 24) }
+    let t = CFAbsoluteTimeGetCurrent(); for b in stride(from: 0, to: 400, by: 8) { _ = engine.embedTextBatch(Array(text[b ..< b + 8]), as: .passage) }
+    print(String(format: "RESTMEM 400 passages %.0f ms", (CFAbsoluteTimeGetCurrent() - t) * 1000))
+    exit(0)
+}
+// What a store holds at rest: `storerest <db>`. Opened, searched, then left alone.
+if args.count >= 3 && args[1] == "storerest" {
+    omniSetMemoryLimit(6_000_000_000)
+    let before = SystemProbe.footprintBytes(), t = Date()
+    // On a queue, as the app opens it: this thread has no pool that drains, and every file read at open stayed.
+    let store = try DispatchQueue.global().sync { try autoreleasepool { try VectorStore(dbURL: URL(fileURLWithPath: args[2])) } }
+    print(String(format: "STOREREST opened in %.0f ms, %ld chunks", -t.timeIntervalSinceNow * 1000, store.count))
+    func say(_ what: String) { print(String(format: "STOREREST %@: %.0f MB", what, Double(SystemProbe.footprintBytes() - before) / 1e6)) }
+    say("opened")
+    var q = [Float](repeating: 0, count: store.vectorDim)
+    for k in 0 ..< 40 { for i in q.indices { q[i] = sinf(Float(i * (k + 3)) * 0.37) }; let n = sqrtf(q.reduce(0) { $0 + $1 * $1 }); _ = store.search(q.map { $0 / n }, filter: SearchFilter(), topK: 120) }
+    say("searched")
+    MLX.Memory.clearCache(); sleep(8); MLX.Memory.clearCache()
+    say("at rest")
+    for (name, bytes) in store.residentSearchMemory().parts { print(String(format: "STOREREST   %@ %.0f MB", name, Double(bytes) / 1e6)) }
+    print(String(format: "STOREREST   gpu active %.0f MB", Double(MLX.Memory.activeMemory) / 1e6))
+    if let hold = ProcessInfo.processInfo.environment["HOLD"].flatMap(UInt32.init) { print("pid \(getpid())"); fflush(stdout); sleep(hold) }
+    store.close(); exit(0)
+}
 if args.count >= 3 && args[1] == "firstforward" {
     let t0 = CFAbsoluteTimeGetCurrent()
     let engine = try await OmniEngine(modelDir: URL(fileURLWithPath: args[2]))

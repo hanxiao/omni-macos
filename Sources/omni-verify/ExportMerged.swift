@@ -49,6 +49,37 @@ func exportMergedRun(_ src: URL, _ out: URL, name: String? = nil) throws -> Int3
     return bad == 0 ? 0 : 1
 }
 
+func packModelRun(_ model: URL, _ size: String, _ out: URL) throws -> Int32 {
+    let fm = FileManager.default, work = out.appendingPathComponent("work-\(size)", isDirectory: true)
+    try fm.createDirectory(at: work, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: work) }
+    try ModelParts.split(model.appendingPathComponent(ModelParts.model), into: work)
+    try fm.copyItem(at: model.appendingPathComponent("tokenizer.json"), to: work.appendingPathComponent("tokenizer.json"))
+    var packs: [String: Int64] = [:]
+    for (f, lanes) in [(ModelParts.model, 2), (ModelParts.audio, 2), ("tokenizer.json", 1)] {
+        let from = work.appendingPathComponent(f), pack = out.appendingPathComponent("\(size)-\(f).pack"), t = Date()
+        try ModelPack.pack(from, to: pack, lanes: lanes)
+        let packed = -t.timeIntervalSinceNow, t1 = Date(), back = work.appendingPathComponent(f + ".back")
+        try ModelPack.unpack(pack, to: back)
+        guard fm.contentsEqual(atPath: from.path, andPath: back.path) else { print("\(f) does not come back as it was"); return 1 }
+        func mb(_ u: URL) -> Double { Double((try? fm.attributesOfItem(atPath: u.path)[.size] as? Int64) ?? 0) / 1e6 }
+        packs[f] = try fm.attributesOfItem(atPath: pack.path)[.size] as? Int64
+        print(String(format: "%@: %.0f MB -> %.0f MB, packed in %.0f s, opened in %.1f s", f, mb(from), mb(pack), packed, -t1.timeIntervalSinceNow))
+    }
+    try JSONEncoder().encode(["packs": packs]).write(to: out.appendingPathComponent("\(size)-omni-model.json"))
+    for f in ["config.json", "tokenizer_config.json"] {
+        let to = out.appendingPathComponent("\(size)-\(f)")
+        try? fm.removeItem(at: to)
+        try fm.copyItem(at: model.appendingPathComponent(f), to: to)
+        if f == "config.json" { try? fm.copyItem(at: to, to: work.appendingPathComponent(f)) }
+    }
+    // The two files are the one: every tensor, type and shape, as the app loads them.
+    let one = try WeightStore(modelDir: model, mapsTokens: false), two = try WeightStore(modelDir: work, mapsTokens: false)
+    let bad = one.weights.filter { k, a in two.weights[k].map { $0.dtype != a.dtype || $0.shape != a.shape || !arrayEqual($0, a).item(Bool.self) } ?? true }
+    print("packmodel \(size): \(one.weights.count) tensors, \(bad.isEmpty && one.weights.count == two.weights.count ? "the same" : "\(bad.count) DIFFERENT")")
+    return bad.isEmpty && one.weights.count == two.weights.count ? 0 : 1
+}
+
 /// omni-verify fetchmodel <nano|small|ocr|decision> <outDir> [stop after MB]: the app's own download
 /// into a scratch directory. Stopped part-way (as Cancel does, or by a kill) and run again, it goes on.
 func fetchModelRun(_ what: String, _ out: URL, stopAfterMB: Int64?) async throws -> Int32 {

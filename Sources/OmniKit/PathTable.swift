@@ -31,15 +31,15 @@ import Foundation
 struct PathTable: Sendable {
     // Directories: the path up to and including its last "/", interned. "" for a path with none.
     private var dirBlob: [UInt8] = []
-    private var dirEnd: [Int] = []           // dir d spans dirBlob[dirStart(d) ..< dirEnd[d]]
+    private var dirEnd: [UInt32] = []        // dir d spans dirBlob[dirStart(d) ..< dirEnd[d]]
     private var dirHash: [UInt64] = []
     private var dirIndex: [Int32] = []       // open addressing, id + 1, 0 = empty
 
     // Files: the rest of the path, and which directory it sits in.
     private var nameBlob: [UInt8] = []
-    private var nameEnd: [Int] = []
+    private var nameEnd: [UInt32] = []
     private var fileDir: [Int32] = []
-    private var fileHash: [Int] = []         // Swift's canonical String hash of the full path
+    private var fileHash: [UInt32] = []      // the low half of Swift's canonical String hash of the full path
     private var index: [Int32] = []          // open addressing over fileHash, id + 1, 0 = empty
 
     /// Number of ids, including any a duplicated append left unreachable by key. `idPath.count`.
@@ -55,13 +55,18 @@ struct PathTable: Sendable {
 
     // MARK: - Reading
 
-    @inline(__always) private func dirStart(_ d: Int) -> Int { d == 0 ? 0 : dirEnd[d - 1] }
-    @inline(__always) private func nameStart(_ i: Int) -> Int { i == 0 ? 0 : nameEnd[i - 1] }
+    @inline(__always) private func dirStart(_ d: Int) -> Int { d == 0 ? 0 : Int(dirEnd[d - 1]) }
+    @inline(__always) private func dirStop(_ d: Int) -> Int { Int(dirEnd[d]) }
+    @inline(__always) private func nameStart(_ i: Int) -> Int { i == 0 ? 0 : Int(nameEnd[i - 1]) }
+    @inline(__always) private func nameStop(_ i: Int) -> Int { Int(nameEnd[i]) }
+
+    /// What `id`, `equals` and a kept id are compared by. Swift's own hash, so that equal Strings have equal ones.
+    @inline(__always) static func hash(_ p: String) -> UInt32 { UInt32(truncatingIfNeeded: p.hashValue) }
 
     /// The path for id `i`, as a new String. One allocation; use the byte accessors in loops.
     subscript(i: Int) -> String {
         let d = Int(fileDir[i])
-        let ds = dirStart(d), de = dirEnd[d], ns = nameStart(i), ne = nameEnd[i]
+        let ds = dirStart(d), de = dirStop(d), ns = nameStart(i), ne = nameStop(i)
         let n = (de - ds) + (ne - ns)
         return String(unsafeUninitializedCapacity: n) { buf in
             dirBlob.withUnsafeBufferPointer { db in
@@ -80,7 +85,7 @@ struct PathTable: Sendable {
 
     /// A directory's bytes, including its trailing "/".
     @inline(__always) func withDirBytes<R>(_ d: Int, _ body: (UnsafeBufferPointer<UInt8>) -> R) -> R {
-        let s = dirStart(d), e = dirEnd[d]
+        let s = dirStart(d), e = dirStop(d)
         return dirBlob.withUnsafeBufferPointer { body(UnsafeBufferPointer(rebasing: $0[s ..< e])) }
     }
 
@@ -129,29 +134,29 @@ struct PathTable: Sendable {
 
     /// A file's name bytes: the path after its last "/".
     @inline(__always) func withNameBytes<R>(_ i: Int, _ body: (UnsafeBufferPointer<UInt8>) -> R) -> R {
-        let s = nameStart(i), e = nameEnd[i]
+        let s = nameStart(i), e = nameStop(i)
         return nameBlob.withUnsafeBufferPointer { body(UnsafeBufferPointer(rebasing: $0[s ..< e])) }
     }
 
     /// Byte length of the full path.
     @inline(__always) func byteCount(_ i: Int) -> Int {
         let d = Int(fileDir[i])
-        return (dirEnd[d] - dirStart(d)) + (nameEnd[i] - nameStart(i))
+        return (dirStop(d) - dirStart(d)) + (nameStop(i) - nameStart(i))
     }
 
     /// Does path `i` equal `s` under Swift's String equality? No allocation unless the hashes agree
     /// and one side is not ASCII.
     /// The path's hash as stored: lets a caller holding an id across a reload of the table check
     /// that the id still names the file it resolved, without building the path.
-    func hashOf(_ i: Int) -> Int { fileHash[i] }
+    func hashOf(_ i: Int) -> UInt32 { fileHash[i] }
 
-    func equals(_ i: Int, _ s: String, hash: Int) -> Bool {
+    func equals(_ i: Int, _ s: String, hash: UInt32) -> Bool {
         guard fileHash[i] == hash else { return false }
         var s = s
         let fast: Bool? = s.withUTF8 { q -> Bool? in
             guard q.count == byteCount(i) else { return allASCII(q) && pathIsASCII(i) ? false : nil }
             let d = Int(fileDir[i])
-            let dl = dirEnd[d] - dirStart(d)
+            let dl = dirStop(d) - dirStart(d)
             let dirSame = dl == 0 || withDirBytes(d) { memcmp($0.baseAddress, q.baseAddress, dl) == 0 }
             let nameSame = withNameBytes(i) { nb in
                 nb.isEmpty || memcmp(nb.baseAddress, q.baseAddress! + dl, nb.count) == 0
@@ -180,10 +185,10 @@ struct PathTable: Sendable {
         let di = Int(fileDir[i]), dj = Int(fileDir[j])
         return dirBlob.withUnsafeBufferPointer { db -> Int? in
             nameBlob.withUnsafeBufferPointer { nb -> Int? in
-                let a0 = UnsafeBufferPointer(rebasing: db[dirStart(di) ..< dirEnd[di]])
-                let a1 = UnsafeBufferPointer(rebasing: nb[nameStart(i) ..< nameEnd[i]])
-                let b0 = UnsafeBufferPointer(rebasing: db[dirStart(dj) ..< dirEnd[dj]])
-                let b1 = UnsafeBufferPointer(rebasing: nb[nameStart(j) ..< nameEnd[j]])
+                let a0 = UnsafeBufferPointer(rebasing: db[dirStart(di) ..< dirStop(di)])
+                let a1 = UnsafeBufferPointer(rebasing: nb[nameStart(i) ..< nameStop(i)])
+                let b0 = UnsafeBufferPointer(rebasing: db[dirStart(dj) ..< dirStop(dj)])
+                let b1 = UnsafeBufferPointer(rebasing: nb[nameStart(j) ..< nameStop(j)])
                 let la = a0.count + a1.count, lb = b0.count + b1.count
                 @inline(__always) func at(_ x0: UnsafeBufferPointer<UInt8>, _ x1: UnsafeBufferPointer<UInt8>,
                                           _ k: Int) -> UInt8 { k < x0.count ? x0[k] : x1[k - x0.count] }
@@ -207,9 +212,9 @@ struct PathTable: Sendable {
     /// The id a path maps to, by canonical equality. `pathID[p]`.
     func id(_ p: String) -> Int32? {
         guard !index.isEmpty else { return nil }
-        let h = p.hashValue
+        let h = Self.hash(p)
         let mask = index.count - 1
-        var b = Int(UInt(bitPattern: h) & UInt(mask))
+        var b = Int(h) & mask
         while true {
             let e = index[b]
             if e == 0 { return nil }
@@ -232,7 +237,7 @@ struct PathTable: Sendable {
     /// Add an id for `p` and point its key at it. Does NOT deduplicate - see the type comment.
     @discardableResult
     mutating func append(_ p: String) -> Int32 {
-        let h = p.hashValue
+        let h = Self.hash(p)
         var p = p
         p.withUTF8 { q in
             // Split after the last "/": that is the directory part, the rest is the name.
@@ -241,7 +246,7 @@ struct PathTable: Sendable {
             let d = internDir(UnsafeBufferPointer(rebasing: q[0 ..< cut]))
             fileDir.append(d)
             nameBlob.append(contentsOf: UnsafeBufferPointer(rebasing: q[cut ..< q.count]))
-            nameEnd.append(nameBlob.count)
+            nameEnd.append(UInt32(nameBlob.count))
         }
         let id = Int32(count)
         fileHash.append(h)
@@ -249,7 +254,7 @@ struct PathTable: Sendable {
         if (keyCount + 1) * 10 > index.count * 7 { growIndex() }
         // Re-point an existing equal key, or claim the first empty bucket.
         let mask = index.count - 1
-        var b = Int(UInt(bitPattern: h) & UInt(mask))
+        var b = Int(h) & mask
         while true {
             let e = index[b]
             if e == 0 { index[b] = id + 1; keyCount += 1; break }
@@ -266,7 +271,7 @@ struct PathTable: Sendable {
         let mask = n - 1
         // Each bucket's CURRENT target, so a key re-pointed by a duplicate append stays re-pointed.
         for e in index where e != 0 {
-            var b = Int(UInt(bitPattern: fileHash[Int(e - 1)]) & UInt(mask))
+            var b = Int(fileHash[Int(e - 1)]) & mask
             while fresh[b] != 0 { b = (b + 1) & mask }
             fresh[b] = e
         }
@@ -282,7 +287,7 @@ struct PathTable: Sendable {
             let e = dirIndex[b]
             if e == 0 { break }
             let d = Int(e - 1)
-            if dirHash[d] == h, dirEnd[d] - dirStart(d) == q.count,
+            if dirHash[d] == h, dirStop(d) - dirStart(d) == q.count,
                withDirBytes(d, { q.count == 0 || memcmp($0.baseAddress, q.baseAddress, q.count) == 0 }) {
                 return Int32(d)
             }
@@ -290,7 +295,7 @@ struct PathTable: Sendable {
         }
         let d = Int32(dirEnd.count)
         dirBlob.append(contentsOf: q)
-        dirEnd.append(dirBlob.count)
+        dirEnd.append(UInt32(dirBlob.count))
         dirHash.append(h)
         dirIndex[b] = d + 1
         return d
@@ -450,45 +455,60 @@ struct PathTable: Sendable {
 
     // MARK: - Sidecar encoding
 
-    /// The row sidecar's string table, byte-identical to what `[String]` produced: UInt32 little-
-    /// endian offsets, one per id plus the end, over the concatenated UTF-8. Built from the blobs
-    /// directly, with no String per path.
-    func sidecarTable() -> (offsets: Data, blob: Data) {
-        var offs = [UInt8](); offs.reserveCapacity((count + 1) * 4)
-        var blob = [UInt8](); blob.reserveCapacity(textBytes + count * 16)
-        for i in 0 ..< count {
-            withUnsafeBytes(of: UInt32(truncatingIfNeeded: blob.count).littleEndian) { offs.append(contentsOf: $0) }
-            withDirBytes(Int(fileDir[i])) { blob.append(contentsOf: $0) }
-            withNameBytes(i) { blob.append(contentsOf: $0) }
+    // MARK: - The table in a file
+
+    /// The arrays as they are kept in the row file (`RowFile`), in this order.
+    static let sectionCount = 5
+    func withSection<R>(_ k: Int, _ body: (UnsafeRawBufferPointer) -> R) -> R {
+        switch k {
+        case 0: return dirBlob.withUnsafeBytes(body)
+        case 1: return dirEnd.withUnsafeBytes(body)
+        case 2: return nameBlob.withUnsafeBytes(body)
+        case 3: return nameEnd.withUnsafeBytes(body)
+        default: return fileDir.withUnsafeBytes(body)
         }
-        withUnsafeBytes(of: UInt32(truncatingIfNeeded: blob.count).littleEndian) { offs.append(contentsOf: $0) }
-        return (Data(offs), Data(blob))
     }
 
-    /// Decode that table. Each String lives only long enough to be hashed and split, so opening an
-    /// index no longer holds every path twice at its peak. Appends in order, so duplicated entries
-    /// re-point their key exactly as the dictionary assignment they replace did. nil on a
-    /// malformed table.
-    static func decode(offsets: Data, blob: Data, count n: Int,
-                       progress: ((Double) -> Void)? = nil) -> PathTable? {
-        guard offsets.count >= (n + 1) * 4 else { return nil }
-        var t = PathTable()
-        t.reserveCapacity(n)
-        var ok = true
-        offsets.withUnsafeBytes { op in
-            blob.withUnsafeBytes { bp in
-                var prev = op.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
-                for i in 1 ... max(1, n) where n > 0 {
-                    let end = op.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self)
-                    guard end >= prev, Int(end) <= bp.count else { ok = false; return }
-                    t.append(String(decoding: UnsafeRawBufferPointer(rebasing: bp[Int(prev) ..< Int(end)]),
-                                    as: UTF8.self))
-                    prev = end
-                    if let progress, i % 131_072 == 0 { progress(Double(i) / Double(n)) }
-                }
+    /// The table those sections are of. Swift's String hash is seeded anew in every process, so the paths are hashed
+    /// again, on every core (2.7M: 1.06 s one after another). A path that is there twice points at its later id, as
+    /// appending it did. nil when the sections do not describe one table.
+    init?(sections s: [UnsafeRawBufferPointer]) {
+        guard s.count == Self.sectionCount, s[1].count % 4 == 0, s[3].count % 4 == 0, s[2].count <= Int(UInt32.max), s[4].count == s[3].count else { return nil }
+        dirBlob = Array(s[0]); dirEnd = Array(s[1].bindMemory(to: UInt32.self))
+        nameBlob = Array(s[2]); nameEnd = Array(s[3].bindMemory(to: UInt32.self)); fileDir = Array(s[4].bindMemory(to: Int32.self))
+        func rises(_ ends: [UInt32], to n: Int) -> Bool {
+            var prev: UInt32 = 0, ok = true
+            for e in ends { ok = ok && e >= prev; prev = e }
+            return ok && Int(prev) == n
+        }
+        let dirs = dirEnd.count
+        guard rises(dirEnd, to: dirBlob.count), rises(nameEnd, to: nameBlob.count), fileDir.allSatisfy({ $0 >= 0 && Int($0) < dirs }) else { return nil }
+        count = fileDir.count
+        dirHash = (0 ..< dirs).map { withDirBytes($0, Self.fnv) }
+        dirIndex = []
+        if dirs > 0 { growDirIndex() }
+
+        let n = count, slab = 16_384, table = self
+        fileHash = [UInt32](unsafeUninitializedCapacity: n) { out, made in
+            nonisolated(unsafe) let out = out
+            DispatchQueue.concurrentPerform(iterations: (n + slab - 1) / slab) { t in
+                for i in t * slab ..< Swift.min(n, (t + 1) * slab) { (out.baseAddress! + i).initialize(to: Self.hash(table[i])) }
+            }
+            made = n
+        }
+        var room = 16
+        while n * 10 > room * 7 { room *= 2 }
+        index = [Int32](repeating: 0, count: n == 0 ? 0 : room)
+        let mask = room - 1
+        for i in 0 ..< n {
+            var b = Int(fileHash[i]) & mask
+            while true {
+                let e = index[b]
+                if e == 0 { index[b] = Int32(i) + 1; keyCount += 1; break }
+                if fileHash[Int(e - 1)] == fileHash[i], self[Int(e - 1)] == self[i] { index[b] = Int32(i) + 1; break }
+                b = (b + 1) & mask
             }
         }
-        return ok ? t : nil
     }
 
     /// `(self[i] as NSString).pathExtension.lowercased()`, read off the name's bytes.
@@ -499,7 +519,7 @@ struct PathTable: Sendable {
     /// `.bashrc`, a space, non-ASCII, a trailing dot) is answered by NSString itself, so the result
     /// is identical by construction. Checked against NSString on 2,739,258 real paths: 0 mismatches.
     func lowercasedExtension(_ i: Int) -> String {
-        let ns = nameStart(i), ne = nameEnd[i]
+        let ns = nameStart(i), ne = nameStop(i)
         let fast: String? = nameBlob.withUnsafeBufferPointer { b in
             var dot = -1
             var j = ne - 1
@@ -523,7 +543,7 @@ struct PathTable: Sendable {
     /// Every byte this table holds, by capacity - which is what is resident.
     var residentBytes: Int {
         dirBlob.capacity + nameBlob.capacity
-            + (dirEnd.capacity + nameEnd.capacity + fileHash.capacity) * MemoryLayout<Int>.stride
+            + (dirEnd.capacity + nameEnd.capacity + fileHash.capacity) * MemoryLayout<UInt32>.stride
             + dirHash.capacity * MemoryLayout<UInt64>.stride
             + (dirIndex.capacity + index.capacity + fileDir.capacity) * MemoryLayout<Int32>.stride
     }

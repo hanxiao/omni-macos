@@ -11,21 +11,29 @@ public enum IndexRelocation {
 
     /// Every file the index is made of, in a given folder.
     ///
-    /// The sqlite database and its sidecars: `.vecs` (the vectors, irreplaceable), `.quant` and
-    /// `.rows` (the scan tier), `.names` (the filename index), and the WAL/SHM companions of both
-    /// databases. `.vecs.new` is deliberately excluded - it is a compaction temp and means nothing
+    /// The sqlite database and its sidecars: `.vecs` (the vectors, irreplaceable), `.codes`, `.quant` and
+    /// `.rows` (the scan tier), `.names` (the filename index), `.terms` (the identifiers; `.ids` until it is taken over),
+    /// `.enriched` (whose text and soundtrack have been read), the WAL/SHM companions of the databases, and what
+    /// is known of files read a part at a time and of what indexing costs. The last four were left behind until 2026-12-26: a
+    /// moved index read every text file again for its identifiers and every screenshot for its words, and 5 GB stayed
+    /// in the old folder. `.vecs.new` is deliberately excluded - it is a compaction temp and means nothing
     /// outside the compaction that wrote it.
     public static let fileNames = [
         "index.sqlite", "index.sqlite-wal", "index.sqlite-shm",
         "index.sqlite.names", "index.sqlite.names-wal", "index.sqlite.names-shm",
-        "index.sqlite.vecs", "index.sqlite.quant", "index.sqlite.rows",
+        "index.sqlite.vecs", "index.sqlite.quant", "index.sqlite.codes", "index.sqlite.rows",
+        "index.sqlite.terms", "index.sqlite.terms-wal", "index.sqlite.terms-shm",
+        "index.sqlite.ids", "index.sqlite.ids-wal", "index.sqlite.ids-shm",
+        "index.sqlite.enriched", "index.sqlite.enriched-wal", "index.sqlite.enriched-shm",
+        "streams.json", "costs.json",
     ]
 
     /// Folders that live beside the index and go where it goes. `link` is this Mac's identity on
     /// Linked Macs and the Macs it trusts (LinkController.linkDirectory follows the index folder). Not
     /// index files, and not counted as such; left behind, the next launch made a new key and every
-    /// linked Mac went on pinning the old one, with nothing to say why.
-    public static let companionFolders = ["link"]
+    /// linked Mac went on pinning the old one, with nothing to say why. `turns` holds the texts of long files being read in
+    /// turns, which streams.json counts on.
+    public static let companionFolders = ["link", "turns"]
 
     public static func files(in dir: URL) -> [URL] {
         let fm = FileManager.default

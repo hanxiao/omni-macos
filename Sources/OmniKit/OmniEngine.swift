@@ -11,8 +11,9 @@ public enum ModelVariant: String, CaseIterable, Sendable {
     public var title: String { self == .small ? "Small" : "Nano" }
     /// The text width, which is how a model folder's config tells the two sizes apart.
     var textWidth: Int { self == .small ? 1024 : 768 }
-    /// What the current generation's download is, every file of its release (embed-weights-v5.1).
-    public var downloadBytes: Int64 { self == .small ? 3_130_277_175 : 1_912_516_573 }
+    /// What the first download of the current generation is (ModelDownloader), and what its part for sound adds.
+    public var downloadBytes: Int64 { self == .small ? 1_262_755_300 : 427_178_900 }
+    public var audioBytes: Int64 { self == .small ? 846_314_107 : 842_040_255 }
 }
 
 /// Which checkpoint of the model. v5.1 keeps v5's text vectors bit for bit (up to a merge's last-place
@@ -337,9 +338,12 @@ public func omniLiveMemoryLimitMB() -> Int { MLX.Memory.memoryLimit >> 20 }
 public func omniPhysicalMemory() -> Int { Int(ProcessInfo.processInfo.physicalMemory) }
 
 /// Bytes of live (non-cache) MLX GPU allocations. The launch progress bar reads this while the
-/// model weights + resident index materialize: total GPU bytes to come are known up front (weights
-/// file + persisted quant replica), so active/total is a REAL progress fraction, not an animation.
+/// model weights materialize: the bytes to come are known up front (the weights file), so active/total is a REAL
+/// progress fraction, not an animation.
 public func omniGPUActiveMemory() -> Int { MLX.Memory.activeMemory }
+
+/// The part of those that is the model's file, mapped (ModelFile): not memory of this process.
+public func omniMappedModelBytes() -> Int { ModelFile.viewed.withLock { $0 } }
 
 /// Bytes MLX is holding in its RECLAIMABLE buffer cache - freed allocations kept for reuse rather
 /// than returned to the OS. It is part of the process footprint and is usually the second-largest
@@ -478,6 +482,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         // modality is simply unavailable (and unloaded) rather than special-cased everywhere.
         self._imageEncoder = OmniImageEncoder(weights: weights, config: config)
         self._audioEncoder = OmniAudioEncoder(weights: weights, config: config)
+        self.lacksAudioPart = keepAudio && !weights.has("audio_tower.conv1.weight")
         self.dim = config.text.hiddenSize
         self.audioMelBins = config.audio.numMelBins
         // Headless tools take the app's setting from the environment (the app calls setComputeUnit).
@@ -1036,11 +1041,18 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     /// The kinds Neural Engine mode cannot embed yet (their functions still compiling): an indexing
     /// pass leaves their files for the pass the next phase starts, rather than embedding them on the
     /// GPU. Empty on the GPU and once everything is in.
+    ///
+    /// And what needs the part of the model that hears, while it is not here (`lacksAudioPart`): recordings, and films, whose
+    /// pictures and sound are read in one go.
     public var deferredKinds: Set<FileKind> {
         let (unit, phase) = aneLock.withLock { (_computeUnit, _anePhase) }
-        guard unit == .neuralEngine, phase < .video else { return [] }
-        return phase < .media ? [.image, .audio, .video] : [.video]
+        let deaf: Set<FileKind> = lacksAudioPart ? [.audio, .video] : []
+        guard unit == .neuralEngine, phase < .video else { return deaf }
+        return phase < .media ? [.image, .audio, .video] : deaf.union([.video])
     }
+
+    /// Sound is wanted and its part of the model has not been fetched (ModelParts).
+    public let lacksAudioPart: Bool
 
     /// Run every model on `unit`. For the Neural Engine the programs are written from this engine's
     /// own weights and every function compiled once on this Mac (minutes; `progress` reports it), a
