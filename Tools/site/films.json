@@ -1,0 +1,800 @@
+{
+ "playlist": null,
+ "films": [
+  {
+   "key": "01-teaser",
+   "slug": "search-your-mac-by-meaning",
+   "title": "Omni: Search Your Mac by Meaning (Photos, PDFs, Audio, Video)",
+   "h": "Search your Mac by meaning",
+   "line": "A photo, a page, a voice and a scene, each found by describing it.",
+   "description": "Omni is a free, open source Mac app that finds photos, PDF pages, voice memos and video scenes by describing them. One model on the Mac reads them all.",
+   "text": [
+    "You remember what was in the file, not what it was called. Omni is a free, open source Mac app that finds files by what is in them: a photo you can only describe, the page that answers a question, something said in a voice memo, a scene in the middle of a film.",
+    "One embedding model reads words, pictures, sound and video into the same space, so one question ranks everything in one list. It runs on the Mac, on the GPU or the Neural Engine, and your files stay where they are. AI agents such as Claude Code and Codex can use the same search."
+   ],
+   "guide": "spotlight-cannot-find-file",
+   "length": 57.01,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "Find a photo by describing it"
+    ],
+    [
+     12.27,
+     "A page, a voice, a scene"
+    ],
+    [
+     26.18,
+     "One model for all of it"
+    ],
+    [
+     36.34,
+     "On your Mac, and for your agents"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.45,
+     "id": "remember",
+     "text": "You remember what was in the file. Not what it was called."
+    },
+    {
+     "t": 5.62,
+     "id": "omni",
+     "text": "Omni searches your Mac by meaning."
+    },
+    {
+     "t": 8.3,
+     "id": "photo",
+     "text": "A photo you can only describe."
+    },
+    {
+     "t": 12.57,
+     "id": "page",
+     "text": "The one page that answers the question."
+    },
+    {
+     "t": 17.39,
+     "id": "said",
+     "text": "Something that was only ever said out loud."
+    },
+    {
+     "t": 21.67,
+     "id": "scene",
+     "text": "Or a scene, somewhere in a film."
+    },
+    {
+     "t": 26.48,
+     "id": "model",
+     "text": "One model reads all of it: words, pictures, sound and video, into one space. So one question ranks everything you have, in one list."
+    },
+    {
+     "t": 36.64,
+     "id": "local",
+     "text": "It runs on your Mac, on its GPU or its Neural Engine. Your files stay where they are."
+    },
+    {
+     "t": 43.06,
+     "id": "agents",
+     "text": "And your agents can ask, too."
+    },
+    {
+     "t": 47.33,
+     "id": "end",
+     "text": "Omni. Free, open source, and explained in a NeurIPS workshop paper."
+    }
+   ]
+  },
+  {
+   "key": "02-video",
+   "slug": "search-inside-videos-and-recordings",
+   "title": "Search Inside Videos and Recordings on Your Mac",
+   "h": "Search inside videos and recordings",
+   "line": "Describe a scene or a sentence, and open the film where it happens.",
+   "description": "Find a scene in a video or something said in a voice memo by describing it. How Omni indexes film and sound on a Mac, without making a transcript.",
+   "text": [
+    "Describe a scene, and Omni opens the film at that part. Ask for something that was only ever said, and it finds the voice memo.",
+    "Omni cuts a video into parts of up to four minutes and looks at frames spread across each. The soundtrack is cut by the minute and read as sound, without a transcript. Words, frames and sound land in one space with your question, and the closest part wins. Against a question, a good picture scores lower than a good paragraph, so Omni puts every kind of file on one scale before it ranks them."
+   ],
+   "guide": "search-inside-videos-mac",
+   "length": 69.96,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "A mole on the Moon, at 4:00"
+    ],
+    [
+     15.03,
+     "Something only said out loud"
+    ],
+    [
+     25.94,
+     "How a film is indexed"
+    ],
+    [
+     47.12,
+     "One scale for every kind"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "This film is five minutes long. Somewhere in it, a mole climbs down a ladder onto the Moon."
+    },
+    {
+     "t": 7.63,
+     "id": "find",
+     "text": "Describe the scene, and Omni takes you to that part of the film."
+    },
+    {
+     "t": 15.33,
+     "id": "said",
+     "text": "It works for sound as well. The time of this ferry is written down nowhere. It was only said, in a voice memo."
+    },
+    {
+     "t": 26.24,
+     "id": "cut",
+     "text": "Here is how. Omni cuts a film into parts of up to four minutes, and looks at frames spread across each one."
+    },
+    {
+     "t": 33.94,
+     "id": "sound",
+     "text": "The soundtrack is cut by the minute and read as sound. No transcript is made."
+    },
+    {
+     "t": 39.72,
+     "id": "space",
+     "text": "The same model reads your question. Words, frames and sound land in one space, and the closest part wins."
+    },
+    {
+     "t": 47.41,
+     "id": "scale",
+     "text": "One detail matters here. Against a question, a good picture scores lower than a good paragraph. So Omni puts every kind on one scale before it ranks them."
+    },
+    {
+     "t": 57.68,
+     "id": "paper",
+     "text": "The measurements are in our NeurIPS workshop paper."
+    },
+    {
+     "t": 61.53,
+     "id": "end",
+     "text": "Search inside videos and recordings, on your own Mac."
+    }
+   ]
+  },
+  {
+   "key": "03-onebit",
+   "slug": "no-vector-database",
+   "title": "No Vector Database: Searching a Million Passages With 1 Bit per Dimension",
+   "h": "No vector database",
+   "line": "Every passage read for every question, at one bit a number.",
+   "description": "How Omni searches almost a million passages in 9 ms on an M4 Pro without a vector database: rotate the embeddings, keep one bit per dimension, scan them all.",
+   "text": [
+    "Most semantic search runs on a vector database. A database builds a graph so that it can skip most of your files, but files change all day, and the graph has to be repaired every time. Omni has no graph.",
+    "It keeps a second, tiny copy of the index. Each embedding is rotated, so that every number carries its share, and only the signs are kept: one bit a dimension, a sixteenth of the size. A question is compared with every passage by counting bits on the GPU, and the best few are scored again with the exact numbers. On an M4 Pro, a question over 946,568 passages takes 9.2 ms at the median, and that includes embedding the question."
+   ],
+   "guide": null,
+   "length": 68.83,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "Why no vector database"
+    ],
+    [
+     14.43,
+     "Rotate, then keep the signs"
+    ],
+    [
+     30.11,
+     "Reading every passage"
+    ],
+    [
+     47.27,
+     "9 ms over a million passages"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "Most semantic search runs on a vector database. Omni has none."
+    },
+    {
+     "t": 5.9,
+     "id": "why",
+     "text": "A database builds a graph, so that it can skip most of your files. But files change all day, and the graph has to be repaired every time."
+    },
+    {
+     "t": 14.73,
+     "id": "copy",
+     "text": "Omni keeps a second, tiny copy of the index instead. Each passage is a list of numbers. Rotate the list, so that every number carries its share, and keep only the signs."
+    },
+    {
+     "t": 26.0,
+     "id": "bit",
+     "text": "Plus or minus. One bit each, a sixteenth of the size."
+    },
+    {
+     "t": 30.41,
+     "id": "scan",
+     "text": "Now a question can read the whole copy. Comparing signs is only counting bits, and a GPU counts them by the billion. No passage is skipped."
+    },
+    {
+     "t": 40.71,
+     "id": "exact",
+     "text": "The best few are then scored again with the exact numbers, so the first look is allowed to be rough."
+    },
+    {
+     "t": 47.57,
+     "id": "speed",
+     "text": "On an M4 Pro, a question over almost a million passages takes nine milliseconds, and that includes reading the question."
+    },
+    {
+     "t": 56.88,
+     "id": "paper",
+     "text": "The method and its limits are in our NeurIPS workshop paper."
+    },
+    {
+     "t": 60.8,
+     "id": "end",
+     "text": "No vector database. Just your Mac, counting."
+    }
+   ]
+  },
+  {
+   "key": "04-current",
+   "slug": "an-index-that-keeps-up",
+   "title": "Semantic Search That Keeps Up With Every Edit",
+   "h": "An index that keeps up",
+   "line": "Save a file and search for the sentence you just wrote.",
+   "description": "Change a sentence and save: Omni reads one passage again. Content-defined chunking, content hashes and indexing that yields to your search, explained.",
+   "text": [
+    "You change one sentence and save. How much of the document has to be read again? In Omni, one passage.",
+    "A rolling hash over the text decides where it is cut, so an edit moves only the cuts beside it. Each passage is named by its content, and content that Omni has seen before, in this file or any other, is not embedded again. While you type, indexing hands the GPU a few layers of the model at a time, and your search goes in between. On an M4 Pro, indexing a saved edit takes 15 ms at the median, on an index of 946,568 passages."
+   ],
+   "guide": null,
+   "length": 64.44,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "One sentence changed"
+    ],
+    [
+     10.03,
+     "Cut and named by content"
+    ],
+    [
+     35.32,
+     "Indexing steps aside, 15 ms a save"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "You change one sentence and save. How much of the document has to be read again?"
+    },
+    {
+     "t": 6.22,
+     "id": "one",
+     "text": "In Omni, one passage."
+    },
+    {
+     "t": 10.33,
+     "id": "cut",
+     "text": "The text itself decides where it is cut. A rolling hash runs over it, and cuts wherever the hash hits a pattern. So an edit moves only the cuts right beside it."
+    },
+    {
+     "t": 20.33,
+     "id": "name",
+     "text": "Each passage is then named by its content. If Omni has seen that content before, in this file or in any other, there is nothing to do."
+    },
+    {
+     "t": 29.15,
+     "id": "copies",
+     "text": "Four versions of one report hold twenty-four passages. Omni stores eight."
+    },
+    {
+     "t": 35.62,
+     "id": "yield",
+     "text": "And while you type, indexing steps aside. It hands the GPU a few layers of the model at a time, and your search goes in between."
+    },
+    {
+     "t": 44.44,
+     "id": "speed",
+     "text": "On an M4 Pro, indexing a saved edit takes fifteen milliseconds."
+    },
+    {
+     "t": 49.74,
+     "id": "paper",
+     "text": "The paper measures it on five Macs."
+    },
+    {
+     "t": 55.62,
+     "id": "end",
+     "text": "Save the file, and search for what you just wrote."
+    }
+   ]
+  },
+  {
+   "key": "05-ocr",
+   "slug": "scans-into-markdown",
+   "title": "Turn Scanned PDFs Into Markdown on Your Mac, Offline",
+   "h": "Scans into Markdown",
+   "line": "Headings, tables and formulas, written out beside the page.",
+   "description": "Turn a scanned PDF into Markdown on a Mac, offline: tables, formulas and headings beside the page. How speculative decoding makes the OCR model faster.",
+   "text": [
+    "A scan is a photograph of a page: no text, no table, nothing to copy. Open it in Omni, and the OCR model jina-ocr-v1 writes it out as Markdown, with headings, tables and formulas, beside the page.",
+    "The model writes one small piece at a time, and every piece costs a full pass through the network. So a small helper guesses the next three, and the large model checks all three in one pass and keeps what is right. The text stays the large model's own, and it comes faster: forty pages take 44 s on an M3 Ultra. Finding a scan needs none of this, because every scanned page is indexed as a picture together with the words on it."
+   ],
+   "guide": "search-scanned-pdfs-mac",
+   "length": 67.39,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "A scan has no text"
+    ],
+    [
+     17.76,
+     "Three guesses, one check"
+    ],
+    [
+     43.53,
+     "Finding a scan, and checking a digit"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "A scan is only a photograph of a page. There is no text in it, no table, nothing you could copy."
+    },
+    {
+     "t": 7.41,
+     "id": "write",
+     "text": "Open it in Omni, and an OCR model writes it out. Headings, tables and formulas become Markdown, right beside the page."
+    },
+    {
+     "t": 18.06,
+     "id": "slow",
+     "text": "A model like this writes one small piece at a time, and every piece costs a full pass through the network."
+    },
+    {
+     "t": 25.34,
+     "id": "guess",
+     "text": "So a small helper guesses the next three. The large model checks all three in a single pass, keeps what is right, and writes the rest itself."
+    },
+    {
+     "t": 34.3,
+     "id": "speed",
+     "text": "The text stays the large model's own, and it comes faster. A scan of forty pages takes forty-four seconds on an M3 Ultra."
+    },
+    {
+     "t": 43.83,
+     "id": "search",
+     "text": "Finding a scan needs none of this. Every scanned page in your folders is indexed as a picture, together with the words on it."
+    },
+    {
+     "t": 52.23,
+     "id": "check",
+     "text": "A misread digit looks as sure as a right one. That is why the page and the text stay side by side."
+    },
+    {
+     "t": 58.95,
+     "id": "end",
+     "text": "Turn scans into text, on your Mac, offline."
+    }
+   ]
+  },
+  {
+   "key": "06-map",
+   "slug": "a-folder-as-a-map",
+   "title": "See a Folder as a Map: UMAP on Your Own Files",
+   "h": "A folder as a map",
+   "line": "Files about the same thing become a place, with a name.",
+   "description": "See what is in a folder before you open it: Omni lays files out by meaning with UMAP and names each place in one word. How the map is made, on the Mac.",
+   "text": [
+    "The same folder, by what is in it. Files about the same thing lie together and rise as land, and the model names each place in a word.",
+    "Omni has already given every file a place in the model's space of 768 dimensions. UMAP lays them out in two and keeps close files close. For a name, Omni takes the middle of a place, subtracts what all places have in common, and looks up the nearest of 25,465 words. Zoom in for the places inside a place, or click a file for the ten most like it. 66,281 files are laid out in 0.55 s on an M3 Ultra."
+   ],
+   "guide": "find-photos-by-description-mac",
+   "length": 67.13,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "The same folder, by meaning"
+    ],
+    [
+     18.04,
+     "From 768 dimensions to two"
+    ],
+    [
+     32.6,
+     "How a place gets its name"
+    ],
+    [
+     45.83,
+     "The ten nearest, and 66,281 files in 0.55 s"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 2.2,
+     "id": "hook",
+     "text": "This is a folder, the way you know it. And this is the same folder, by what is in it."
+    },
+    {
+     "t": 7.75,
+     "id": "space",
+     "text": "Omni has already read every file, and each one has a place in the model's space. That space has seven hundred and sixty-eight dimensions. A map has two."
+    },
+    {
+     "t": 18.34,
+     "id": "flat",
+     "text": "So the map keeps one thing true: files that are close in there stay close out here."
+    },
+    {
+     "t": 24.96,
+     "id": "land",
+     "text": "Files about the same thing rise as land. And the model names each place, in one word."
+    },
+    {
+     "t": 32.9,
+     "id": "name",
+     "text": "It takes the middle of a place, subtracts what all places have in common, and looks up the nearest of twenty-five thousand words."
+    },
+    {
+     "t": 40.84,
+     "id": "zoom",
+     "text": "Zoom in, and a place opens into smaller ones."
+    },
+    {
+     "t": 46.13,
+     "id": "near",
+     "text": "Click a file, and the ten files most like it gather around."
+    },
+    {
+     "t": 52.09,
+     "id": "speed",
+     "text": "Nothing is read again. Sixty-six thousand files are laid out in about half a second on an M3 Ultra."
+    },
+    {
+     "t": 59.36,
+     "id": "end",
+     "text": "See what is in a folder, before you open anything."
+    }
+   ]
+  },
+  {
+   "key": "07-screen",
+   "slug": "rewind-your-screen",
+   "title": "Rewind Your Mac: Search Everything That Was on Your Screen",
+   "h": "Rewind your screen",
+   "line": "Describe what you saw on Tuesday and go back to it.",
+   "description": "A private screen history for the Mac: Omni keeps your screen as video, on the Mac only, and finds a moment by what was on it. Off until you turn it on.",
+   "text": [
+    "It was on your screen on Tuesday, and you never saved it. With Screenshots turned on, Omni keeps a picture of your screen every five seconds while you work, and nothing when nothing has changed. Scrub back through the day, or describe what you saw.",
+    "The pictures are stored as HEVC video, so only what changes takes up room: on a stretch of typing, a shot measured 5 KB instead of the 103 KB of a separate picture. The words on the screen are read in overlapping squares at full resolution, so small print is found too. It is off until you turn it on, you choose which apps are left out, a locked screen is never recorded, and shots are deleted after thirty days."
+   ],
+   "guide": "search-screenshots-mac",
+   "length": 60.99,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "You never saved it"
+    ],
+    [
+     12.85,
+     "Scrub, or describe it"
+    ],
+    [
+     29.03,
+     "Small print, and a part of a shot"
+    ],
+    [
+     43.74,
+     "Off until you turn it on"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "It was on your screen on Tuesday, and you never saved it."
+    },
+    {
+     "t": 4.33,
+     "id": "keep",
+     "text": "Turn on Screenshots, and Omni keeps a picture of your screen every five seconds while you work. When nothing has changed, it keeps nothing."
+    },
+    {
+     "t": 13.15,
+     "id": "scrub",
+     "text": "Scrub back through the day."
+    },
+    {
+     "t": 16.83,
+     "id": "search",
+     "text": "Or just describe what you saw."
+    },
+    {
+     "t": 21.98,
+     "id": "video",
+     "text": "The pictures are stored as video, so only what changes takes up room. A shot where little moved is a few kilobytes."
+    },
+    {
+     "t": 29.33,
+     "id": "read",
+     "text": "The words on the screen are read as well, one square at a time, so that small print survives."
+    },
+    {
+     "t": 36.68,
+     "id": "part",
+     "text": "Drag over any part of a shot to search by it, copy it, or turn it into text."
+    },
+    {
+     "t": 44.04,
+     "id": "yours",
+     "text": "It is off until you turn it on. You choose which apps are left out, a locked screen is never recorded, and after thirty days it is gone."
+    },
+    {
+     "t": 53.6,
+     "id": "end",
+     "text": "Go back to what you saw. Only on your Mac."
+    }
+   ]
+  },
+  {
+   "key": "08-agents",
+   "slug": "search-for-your-agents",
+   "title": "Give Claude Code and Codex a Search Engine for Your Mac (MCP)",
+   "h": "Search for your agents",
+   "line": "Claude Code, Codex and Cursor get the page and the passage.",
+   "description": "Give Claude Code, Codex or Cursor local semantic search over your Mac: files, pages, photos and recordings through MCP, a command line or HTTP.",
+   "text": [
+    "Your agent can grep your code. It cannot grep a photo, a scan or a voice memo. Omni gives it one search over everything on your Mac.",
+    "The agent asks in its own words and gets back a place: the file, the page and the passage that matched, so it reads one page instead of the whole document. In our test, Claude searched with Omni and answered 23 of 24 questions when it got the passage and the page, and 16 when it did not. Photos come back together on one numbered sheet. The search runs on your Mac; what the agent then reads goes to its model, so you choose the folders.",
+    "MCP: claude mcp add --transport http omni http://127.0.0.1:51234/mcp",
+    "Command line: omni search 'boats at sunset' --kinds image"
+   ],
+   "guide": "search-mac-files-from-claude-codex-cursor",
+   "length": 60.26,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "What grep cannot find"
+    ],
+    [
+     10.35,
+     "A question, a page, an answer"
+    ],
+    [
+     30.98,
+     "Twenty photos on one sheet"
+    ],
+    [
+     46.18,
+     "What leaves your Mac"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "Your agent can grep your code. It cannot grep a photo, a scan or a voice memo."
+    },
+    {
+     "t": 6.85,
+     "id": "give",
+     "text": "Omni gives it one search over everything on your Mac."
+    },
+    {
+     "t": 10.65,
+     "id": "ask",
+     "text": "Ask a question in your own words. The agent searches by meaning, and gets back a place: the file, the page, and the passage that matched."
+    },
+    {
+     "t": 22.05,
+     "id": "read",
+     "text": "So it reads one page instead of the whole document. In our test, Claude answered twenty-three of twenty-four questions that way, and sixteen without it."
+    },
+    {
+     "t": 31.28,
+     "id": "sheet",
+     "text": "Pictures come back together on one numbered sheet, so the agent can look at all of them at once."
+    },
+    {
+     "t": 37.8,
+     "id": "ways",
+     "text": "It works over MCP, on the command line, and over HTTP. Claude Code, Codex and Cursor can all use it."
+    },
+    {
+     "t": 46.48,
+     "id": "honest",
+     "text": "The search runs on your Mac. What the agent then reads goes to its model, so you choose the folders."
+    },
+    {
+     "t": 53.0,
+     "id": "end",
+     "text": "Give your agent a search engine for your Mac."
+    }
+   ]
+  },
+  {
+   "key": "09-linked",
+   "slug": "linked-macs",
+   "title": "Linked Macs: One Search Across All Your Macs",
+   "h": "One search, every Mac",
+   "line": "Six digits link two Macs. Each keeps its own index.",
+   "description": "Search all your Macs at once: link them with six digits, and each searches its own index. TLS 1.3, no server in between, and what the six digits prove.",
+   "text": [
+    "The file you need is on your other Mac. Link the two with six digits, and one search asks both. Each Mac searches its own index on its own chip; only the question and the answers travel, and a file stays where it is until you open it.",
+    "The digits prove that nobody is sitting between the two Macs. After that, each knows the other by its key, over TLS 1.3. With no network in common, two Macs near each other talk directly over Wi-Fi, and a third Mac of yours can carry the connection without being able to read it. Omni times every way there is and takes the fastest. If a Mac is asleep, your search goes on without it."
+   ],
+   "guide": "search-files-on-another-mac",
+   "length": 54.48,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "Two Macs, one search"
+    ],
+    [
+     18.05,
+     "What the six digits prove"
+    ],
+    [
+     30.86,
+     "Direct Wi-Fi, or through a third Mac"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "The file you need is on your other Mac."
+    },
+    {
+     "t": 3.1,
+     "id": "link",
+     "text": "Link the two with six digits. From then on, one search asks both."
+    },
+    {
+     "t": 7.98,
+     "id": "each",
+     "text": "Each Mac searches its own index, on its own chip. Only the question travels, and the answers. A file stays where it is until you open it."
+    },
+    {
+     "t": 18.35,
+     "id": "proof",
+     "text": "Why the digits? They prove that nobody is sitting between your two Macs. After that, each one knows the other by its key."
+    },
+    {
+     "t": 26.28,
+     "id": "wifi",
+     "text": "No network in common? Two Macs near each other talk directly, over Wi-Fi."
+    },
+    {
+     "t": 31.16,
+     "id": "relay",
+     "text": "And when they are far apart, a third Mac of yours can carry the connection. It passes everything on, and can read none of it."
+    },
+    {
+     "t": 39.09,
+     "id": "best",
+     "text": "Omni times every way there is, and takes the fastest."
+    },
+    {
+     "t": 43.36,
+     "id": "asleep",
+     "text": "If a Mac is asleep, your search goes on without it."
+    },
+    {
+     "t": 47.63,
+     "id": "end",
+     "text": "One search. All of your Macs."
+    }
+   ]
+  },
+  {
+   "key": "10-ane",
+   "slug": "search-on-the-neural-engine",
+   "title": "Semantic Search on the Apple Neural Engine: 21 W Instead of 134",
+   "h": "On the Neural Engine",
+   "line": "Half the speed, under a third of the energy, and a free GPU.",
+   "description": "Omni moves its embedding model to the Apple Neural Engine: 21 W instead of 134 on an M3 Ultra while indexing. Fixed shapes, 16 bits, and the results.",
+   "text": [
+    "Reading your files takes work. While Omni indexes text on an M3 Ultra, the Mac draws 134 W above idle. Flip one switch, and it draws 21. The work moves to the Neural Engine: half the speed (39,623 tokens a second instead of 78,279), under a third of the energy (0.52 kJ per million tokens instead of 1.71), and the GPU is free for everything else.",
+    "The Neural Engine only runs programs of a fixed shape, so Omni builds one for every length of text, and they share one set of weights. It counts with sixteen bits, where a large number overflows, so each row is scaled down before it is squared. Search moves to the CPU: a question asked while Omni is indexing is answered in 5.8 ms instead of 65.9. On our labeled test the results are as good: an MRR of 0.905 against 0.896."
+   ],
+   "guide": null,
+   "length": 67.71,
+   "date": "2026-12-27",
+   "youtube": null,
+   "chapters": [
+    [
+     0.0,
+     "134 watts, and 21"
+    ],
+    [
+     11.85,
+     "What the Neural Engine is"
+    ],
+    [
+     25.97,
+     "One program for every length"
+    ],
+    [
+     37.15,
+     "Sixteen bits, and search on the CPU"
+    ]
+   ],
+   "lines": [
+    {
+     "t": 0.5,
+     "id": "hook",
+     "text": "Reading your files takes work. On an M3 Ultra, it draws a hundred and thirty-four watts."
+    },
+    {
+     "t": 6.86,
+     "id": "switch",
+     "text": "Flip one switch in Omni, and it draws twenty-one."
+    },
+    {
+     "t": 12.15,
+     "id": "what",
+     "text": "The work moves to the Neural Engine, a part of every Apple chip that is built for exactly this kind of arithmetic."
+    },
+    {
+     "t": 18.62,
+     "id": "half",
+     "text": "It reads at half the speed, for less than a third of the energy. And your GPU is free for everything else."
+    },
+    {
+     "t": 26.27,
+     "id": "shape",
+     "text": "Getting it there is the hard part. The Neural Engine only runs programs of a fixed shape. So Omni builds one for every length of text, and they all share one set of weights."
+    },
+    {
+     "t": 37.45,
+     "id": "sixteen",
+     "text": "It also counts with sixteen bits, where a large number simply overflows. So each row is scaled down before it is squared."
+    },
+    {
+     "t": 45.68,
+     "id": "search",
+     "text": "Search moves too, to the CPU. A question asked while Omni is indexing is answered in about six milliseconds."
+    },
+    {
+     "t": 53.92,
+     "id": "same",
+     "text": "And the results are as good: our paper scores both on the same test."
+    },
+    {
+     "t": 59.21,
+     "id": "end",
+     "text": "Search by meaning, for twenty-one watts."
+    }
+   ]
+  }
+ ]
+}

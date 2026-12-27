@@ -8,6 +8,7 @@
   help/           every question in faq.json
   benchmarks/     every row of every Mac's benchmark
   guides/         a page for each file of Tools/site/guides, and the same text as Markdown beside it
+  films/          a page for each film of films.json (Tools/video/series/publish.py writes it), with what is said in it
   index.md        the home page as Markdown, for agents
   SKILL.md        the skill of this repository (skills/), at an address of its own
   sitemap.xml     every page, with the day its words last changed (pages.json)
@@ -22,6 +23,7 @@ SITE = os.path.join(HERE, "..", "..", "site", "omni")
 BENCH = os.path.join(HERE, "bench.json")
 GUIDES = os.path.join(HERE, "guides")
 PAGES = os.path.join(HERE, "pages.json")
+FILMS = os.path.join(HERE, "films.json")
 SKILL = os.path.join(HERE, "..", "..", "skills", "omni-local-search", "SKILL.md")
 URL = "https://hanxiao.io/omni/"
 HOME_QUESTIONS = ["Does anything leave my Mac?", "How is Omni different from Spotlight?", "Which Macs does Omni run on?",
@@ -99,11 +101,11 @@ def speed_html(b):
 def answer(a): return re.sub(r"(https?://[^\s)]+[^\s).,])", r"<code>\1</code>", esc(a, quote=False))
 
 # ------------------------------------------------------------------ the pages
-def subpage(title, description, path, body, h1=None, ld=None, md=None, kind=""):
+def subpage(title, description, path, body, h1=None, ld=None, md=None, kind="", image="assets/og-image.jpg", size=(2400, 1260), script=""):
     up = "../" * (path.count("/") + 1)
     ld = [{"@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": n + 1, "name": name, "item": URL + at} for n, (name, at) in enumerate(
-            [("Omni", "")] + ([("Guides", "guides/")] if path.startswith("guides/") else []) + [(h1 or title, path + "/")])]}] + (ld or [])
+            [("Omni", "")] + ([("Guides", "guides/")] if path.startswith("guides/") else [("Films", "films/")] if path.startswith("films/") else []) + [(h1 or title, path + "/")])]}] + (ld or [])
     data = json.dumps({"@context": "https://schema.org", "@graph": ld}, ensure_ascii=False).replace("</", "<\\/")
     alternate = f'\n  <link rel="alternate" type="text/markdown" href="{URL}{md}" title="This page as Markdown" />' if md else ""
     title, description = esc(title), esc(description)
@@ -122,9 +124,9 @@ def subpage(title, description, path, body, h1=None, ld=None, md=None, kind=""):
   <meta property="og:title" content="{title}" />
   <meta property="og:description" content="{description}" />
   <meta property="og:url" content="{URL}{path}/" />
-  <meta property="og:image" content="{URL}assets/og-image.jpg" />
-  <meta property="og:image:width" content="2400" />
-  <meta property="og:image:height" content="1260" />
+  <meta property="og:image" content="{URL}{image}" />
+  <meta property="og:image:width" content="{size[0]}" />
+  <meta property="og:image:height" content="{size[1]}" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/png" href="{up}assets/favicon.png" />
   <link rel="apple-touch-icon" href="{up}assets/apple-touch-icon.png" />
@@ -134,13 +136,13 @@ def subpage(title, description, path, body, h1=None, ld=None, md=None, kind=""):
 <body>
   <header class="bar" id="bar"><div class="wrap">
     <a class="brand" href="{up}"><img src="{up}assets/mole-mark.webp" alt="" width="30" height="28" />Omni</a>
-    <nav aria-label="Pages"><a href="{up}">Overview</a><a href="{up}guides/">Guides</a><a href="{up}help/">Help</a><a href="{up}benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <nav aria-label="Pages"><a href="{up}">Overview</a><a href="{up}films/">Films</a><a href="{up}guides/">Guides</a><a href="{up}help/">Help</a><a href="{up}benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
     <a class="btn go small" href="{up}#download">Download</a>
   </div></header>
   <main class="wrap doc{' ' + kind if kind else ''}">
 {body}
   </main>
-  <footer class="wrap foot"><a href="{up}">Overview</a><a href="{up}guides/">Guides</a><a href="{up}help/">Help</a><a href="{up}benchmarks/">Benchmarks</a><a href="{up}llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
+  <footer class="wrap foot"><a href="{up}">Overview</a><a href="{up}films/">Films</a><a href="{up}guides/">Guides</a><a href="{up}help/">Help</a><a href="{up}benchmarks/">Benchmarks</a><a href="{up}llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
   <script src="{up}assets/site.js" defer></script>
 </body>
 </html>
@@ -220,7 +222,7 @@ def guide_body(g, up):
 
 day = lambda d: time.strftime("%B %-d, %Y", time.strptime(d, "%Y-%m-%d"))
 
-def guide_page(g, every, changed):
+def guide_page(g, every, changed, films):
     up, path = "../../", f"guides/{g['slug']}"
     intro, body, toc, steps, shot = guide_body(g, up)
     article = {"@type": "TechArticle", "headline": g["h1"], "description": g["description"], "url": f"{URL}{path}/", "mainEntityOfPage": f"{URL}{path}/",
@@ -231,12 +233,15 @@ def guide_page(g, every, changed):
     if steps:
         ld.append({"@type": "HowTo", "name": g["h1"], "description": g["description"], "tool": {"@type": "HowToTool", "name": "Omni"},
                    "step": [{"@type": "HowToStep", "position": n + 1, "text": plain(t)} for n, t in enumerate(steps)]})
+    f = next((f for f in films if f["guide"] == g["slug"]), None); film = f'<h2 id="film">The film</h2><div class="film-box">{film_player(f, up)}<p>{esc(f["line"], quote=False)}</p></div>' if f else ""
+    if f: ld.append(film_ld(f))
     more = "".join(f'<li><a href="../{o["slug"]}/">{esc(o["h1"], quote=False)}</a> {esc(o["short"], quote=False)}</li>' for o in every if o is not g)
     return subpage(g["title"], g["description"], path, f'''<p class="crumbs"><a href="{up}">Omni</a> <span aria-hidden="true">/</span> <a href="../">Guides</a></p>
 <h1>{esc(g["h1"], quote=False)}</h1>
 {intro}
 <div class="cols"><ul class="toc">{toc}</ul><div class="text">
 {body}
+{film}
 <p class="fine">Last changed {day(changed)}. Something wrong here? <a href="https://github.com/hanxiao/omni-macos/issues">Tell us</a>.</p>
 <nav class="others" aria-label="Other guides"><h2>Other guides</h2><ul>{more}</ul></nav>
 </div></div>''', h1=g["h1"], ld=ld, md=f"{path}.md", kind="guide")
@@ -288,7 +293,7 @@ def bench_page(b, updated):
 <p class="fine">Search under load is a search every 50 ms while the index takes one bulk change. The runs share the Mac with whatever else is open on it.</p>
 <p class="after">To add yours, click the logo in Omni &gt; About Omni five times, open Settings &gt; Performance, turn on Share results and run the benchmark.</p>''')
 
-def markdown(home, faq, b):
+def markdown(home, faq, b, films):
     """The home page's own words, tables included, then every question."""
     text = lambda s: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</?code>", "`", s)))).strip()
     grab = lambda pat, s: [text(x) for x in re.findall(pat, s, flags=re.S)]
@@ -305,7 +310,7 @@ def markdown(home, faq, b):
     s = sec("places"); out += [f"## {title(s)}", intro(s), table(s)]
     s = sec("features"); out += [f"## {title(s)}", "\n".join(f"- {h}: {p}" for h, p in zip(grab(r"<h3>(.*?)</h3>", s), grab(r"<h3>.*?</h3><p>(.*?)</p>", s))),
                                  "\n".join(f"- {h}: {p}" for h, p in zip(grab(r"<dt>(.*?)</dt>", s), grab(r"<dd>(.*?)</dd>", s)))]
-    s = sec("films"); out += [f"## {title(s)}", "\n".join(f"- [{h}]({URL}{f}): {p}" for h, f, p in zip(grab(r"<h3>(.*?)</h3>", s), re.findall(r'data-film="([^"?]+)', s), grab(r"<h3>.*?</h3>\s*<p>(.*?)</p>", s)))]
+    s = sec("films"); out += [f"## {title(s)}", intro(s), "\n".join(f"- [{f['h']}]({URL}films/{f['slug']}/) ({mmss(round(f['length']))}): {f['line']} {f['description']}" for f in films)]
     s = sec("agents"); out += [f"## {title(s)}", intro(s), "\n".join(f"- {h}: `{c}`" for h, c in zip(grab(r"<dt>(.*?)</dt>", s), grab(r'<dd class="cmd"><code>(.*?)</code>', s))), grab(r'<p class="fine[^"]*">(.*?)</p>', s)[0],
                                  "\n".join(f"- {h}: {p}" for h, p in zip(grab(r"<dt>(<code>.*?</code>)</dt>", s), grab(r"<dt><code>.*?</code></dt><dd>(.*?)</dd>", s)))]
     s = sec("privacy"); out += [f"## {title(s)}", intro(s), table(s)]
@@ -318,6 +323,58 @@ def markdown(home, faq, b):
         out += [f"### {c['title']}"] + [f"**{i['q']}** {i['a']}" for i in c["items"]]
     return "\n\n".join(o for o in out if o) + "\n"
 
+# ------------------------------------------------------------------ the films
+mmss = lambda t: f"{int(t) // 60}:{int(t) % 60:02d}"
+iso = lambda t: f"PT{int(round(t)) // 60}M{int(round(t)) % 60}S"
+def said(t): return f"{int(round(t)) // 60} minute{'s' if t >= 119.5 else ''} {int(round(t)) % 60} seconds" if t >= 59.5 else f"{int(round(t))} seconds"
+PLAY = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>'
+
+def film_player(f, up, eager=False, link=True):
+    """The film's first frame, which plays in its place. Without a script, and on a phone, it leads to the film's own page."""
+    a = f"{up}assets/films/{f['slug']}"; href = f"{up}films/{f['slug']}/" if link else f"{a}.mp4"
+    return (f'<a class="film" href="{href}" data-film="{a}.mp4" data-vtt="{a}.vtt" aria-label="Play the film: {esc(f["h"])}, {said(f["length"])}"><img src="{a}.webp" width="1280" height="720" '
+            f'{"fetchpriority=" + chr(34) + "high" + chr(34) if eager else "loading=" + chr(34) + "lazy" + chr(34)} alt="{esc(f["h"])}: a cut-paper scene with the mole from Omni\'s icon" /><span class="cue">{PLAY}{mmss(round(f["length"]))}</span></a>')
+
+def film_card(f, up, lead=False):
+    return f'<div class="film-box{" lead" if lead else ""}">{film_player(f, up)}<div><h3><a href="{up}films/{f["slug"]}/">{esc(f["h"], quote=False)}</a></h3><p>{esc(f["line"], quote=False)}</p></div></div>'
+
+def film_ld(f):
+    v = {"@type": "VideoObject", "@id": f"{URL}films/{f['slug']}/#video", "name": f["title"], "description": f["description"], "thumbnailUrl": [f"{URL}assets/films/{f['slug']}.jpg"], "uploadDate": f["date"] + "T12:00:00-08:00",
+         "duration": iso(f["length"]), "contentUrl": f"{URL}assets/films/{f['slug']}.mp4", "inLanguage": "en", "transcript": " ".join(l["text"] for l in f["lines"]), "isFamilyFriendly": True,
+         "publisher": {"@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/"}, "about": {"@id": URL + "#app"},
+         "hasPart": [{"@type": "Clip", "name": t, "startOffset": int(a), "endOffset": int(b), "url": f"{URL}films/{f['slug']}/#t={int(a)}"} for (a, t), (b, _) in zip(f["chapters"], f["chapters"][1:] + [[f["length"], ""]])]}
+    if f["youtube"]: v["embedUrl"] = f"https://www.youtube.com/embed/{f['youtube']}"; v["sameAs"] = f"https://www.youtube.com/watch?v={f['youtube']}"
+    return v
+
+def film_page(f, every, gs):
+    up = "../../"; body = ""
+    for l in f["lines"]:
+        h = next((t for a, t in f["chapters"] if abs(a - max(0, l["t"] - 0.3)) < 0.35 or (a == 0 and l is f["lines"][0])), None)
+        body += (f'<h3>{esc(h, quote=False)}</h3>' if h else "") + f'<p><a class="at" href="#t={int(l["t"])}" data-at="{l["t"]}">{mmss(l["t"])}</a>{esc(l["text"], quote=False)}</p>'
+    g = next((g for g in gs if g["slug"] == f["guide"]), None); links = [f'<li><a href="{up}guides/{g["slug"]}/">{esc(g["h1"], quote=False)}</a> {esc(g["short"], quote=False)}</li>'] if g else []
+    links += ['<li><a href="https://arxiv.org/abs/2608.05543">The paper</a> The design and the measurements: omni-macos, NeurIPS 2026 Workshop on On-Device Intelligence.</li>']
+    if f["youtube"]: links.append(f'<li><a href="https://www.youtube.com/watch?v={f["youtube"]}">This film on YouTube</a> With chapters and captions.</li>')
+    text = "".join(f"<p>{esc(t, quote=False)}</p>" if not re.match(r"(MCP|Command line): ", t) else f'<div class="cmd code"><code>{esc(t.split(": ", 1)[1], quote=False)}</code><button data-copy>Copy</button></div>' for t in f["text"])
+    others = "".join(film_card(o, up) for o in every if o is not f)
+    return subpage(f["title"], f["description"], f"films/{f['slug']}", f'''<p class="crumbs"><a href="{up}">Omni</a> <span aria-hidden="true">/</span> <a href="../">Films</a></p>
+<h1>{esc(f["h"], quote=False)}</h1>
+<p class="intro">{esc(f["line"], quote=False)}</p>
+<div class="film-box watch">{film_player(f, up, eager=True, link=False)}</div>
+<div class="told"><div class="text">{text}</div>
+<div class="text script"><h2>What the film says</h2>{body}</div></div>
+<nav class="others" aria-label="Read more"><h2>Read more</h2><ul>{"".join(links)}</ul></nav>
+<section class="others" aria-label="Other films"><h2>Other films</h2><div class="films nine">{others}</div></section>''', h1=f["h"], ld=[film_ld(f)], kind="film-page", image=f"assets/films/{f['slug']}.jpg", size=(1280, 720))
+
+def film_index(data):
+    every = data["films"]; ld = [{"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": n + 1, "name": f["h"], "url": f"{URL}films/{f['slug']}/"} for n, f in enumerate(every)]}]
+    more = f' Also on <a href="https://www.youtube.com/playlist?list={data["playlist"]}">YouTube</a>.' if data["playlist"] else ""
+    old = "".join(f'<li><a href="../assets/{n}.mp4">{t}</a> {d}</li>' for n, t, d in [("omni-intro", "The launch film", "What Omni does and how it works, in 2 minutes 25 seconds."), ("omni-linked-macs", "Linked Macs, the first film", "Two Macs and a six-digit code, in 1 minute 17 seconds.")])
+    return subpage("Films: what Omni does, and why it works", "Ten one-minute films about Omni for Mac: search inside videos, an index without a vector database, scans into Markdown, search for agents, linked Macs and more.", "films",
+                   f'''<h1>Films</h1>
+<p class="intro">Ten films of about a minute. Each shows one thing Omni does, in the app, and explains the design behind it.{more}</p>
+<div class="films">{film_card(every[0], "../", lead=True)}</div><div class="films nine">{"".join(film_card(f, "../") for f in every[1:])}</div>
+<nav class="others" aria-label="Earlier films"><h2>Earlier films</h2><ul>{old}</ul></nav>''', h1="Films", ld=ld)
+
 def main():
     if "--refresh" in sys.argv: refresh()
     data = json.load(open(BENCH)); b = data["bench"]; faq = json.loads(read("faq.json"))
@@ -328,25 +385,31 @@ def main():
     home = fill(home, "more-faq", f'<p class="after"><a href="help/">All {len(every)} questions and answers</a>, and <a href="guides/">guides</a> to finding photos, scenes, scans and screenshots.</p>')
     ld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": every[q]}} for q in HOME_QUESTIONS]}
     home = re.sub(r'(<script type="application/ld\+json" id="faq-ld">).*?(</script>)', lambda m: m[1] + json.dumps(ld, ensure_ascii=False).replace("</", "<\\/") + m[2], home, flags=re.S)
+    reel = json.load(open(FILMS)); films = reel["films"]
+    home = fill(home, "films", film_card(films[0], "", lead=True) + '</div><div class="films nine">' + "".join(film_card(f, "") for f in films[1:]))
     home = hashed(home)
     write(home, "index.html")
     write(hashed(help_page(faq), "../"), "help", "index.html")
     write(hashed(bench_page(b, data["updatedAt"]), "../"), "benchmarks", "index.html")
     every = guides(b)
     words = lambda t: re.sub(r"<[^>]+>", " ", re.sub(r"<!-- build:speed -->.*?<!-- /build:speed -->|<script.*?</script>|class=\"dl-[\w-]+\">[^<]*<", " ", t, flags=re.S))
-    days = lastmod({"": words(home), "help/": json.dumps(faq), "guides/": "".join(g["h1"] + g["short"] for g in every),
+    days = lastmod({"": words(home), "help/": json.dumps(faq), "guides/": "".join(g["h1"] + g["short"] for g in every), "films/": "".join(f["h"] + f["line"] for f in films), **{f"films/{f['slug']}/": json.dumps([f["title"], f["text"], f["lines"]]) for f in films},
                     **{f"guides/{g['slug']}/": open(os.path.join(GUIDES, g["slug"] + ".md"), encoding="utf-8").read() for g in every}})
     days["benchmarks/"] = time.strftime("%Y-%m-%d", time.gmtime(data["updatedAt"] / 1000))
     write(hashed(guide_index(every), "../"), "guides", "index.html")
     for g in every:
-        write(hashed(guide_page(g, every, days[f"guides/{g['slug']}/"]), "../../"), "guides", g["slug"], "index.html")
+        write(hashed(guide_page(g, every, days[f"guides/{g['slug']}/"], films), "../../"), "guides", g["slug"], "index.html")
         write(guide_markdown(g, days[f"guides/{g['slug']}/"]), "guides", g["slug"] + ".md")
     for old in os.listdir(os.path.join(SITE, "guides")):
         assert old == "index.html" or re.sub(r"\.md$", "", old) in [g["slug"] for g in every], f"guides/{old} has no source"
-    write(markdown(home, faq, b), "index.md")
+    write(hashed(film_index(reel), "../"), "films", "index.html")
+    for f in films: write(hashed(film_page(f, films, every), "../../"), "films", f["slug"], "index.html")
+    write(markdown(home, faq, b, films), "index.md")
     if os.path.exists(SKILL): write(open(SKILL, encoding="utf-8").read(), "SKILL.md")
-    llms, n = re.subn(r"(## Guides, as Markdown\n\n).*?(?=## More)", lambda m: m[1] + "".join(f"- [{g['h1']}]({URL}guides/{g['slug']}.md): {g['short']}\n" for g in every) + "\n", read("llms.txt"), flags=re.S)
+    llms, n = re.subn(r"(## Guides, as Markdown\n\n).*?(?=## )", lambda m: m[1] + "".join(f"- [{g['h1']}]({URL}guides/{g['slug']}.md): {g['short']}\n" for g in every) + "\n", read("llms.txt"), flags=re.S)
     assert n == 1, "llms.txt has no place for the guides"
+    llms, n = re.subn(r"(## Films, with transcripts\n\n).*?(?=## More)", lambda m: m[1] + "".join(f"- [{f['title']}]({URL}films/{f['slug']}/): {f['line']}\n" for f in films) + "\n", llms, flags=re.S)
+    assert n == 1, "llms.txt has no place for the films"
     write(llms, "llms.txt")
     write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
           + "".join(f"  <url><loc>{URL}{p}</loc><lastmod>{d}</lastmod></url>\n" for p, d in sorted(days.items())) + "</urlset>\n", "sitemap.xml")

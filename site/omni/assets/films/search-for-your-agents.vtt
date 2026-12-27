@@ -1,0 +1,66 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:02.220
+Your agent can grep your code.
+
+00:00:02.220 --> 00:00:06.160
+It cannot grep a photo,
+a scan or a voice memo.
+
+00:00:06.846 --> 00:00:10.306
+Omni gives it one search
+over everything on your Mac.
+
+00:00:10.647 --> 00:00:12.467
+Ask a question in your own words.
+
+00:00:12.467 --> 00:00:15.767
+The agent searches by meaning,
+and gets back a place:
+
+00:00:15.767 --> 00:00:19.307
+the file, the page, and
+the passage that matched.
+
+00:00:22.049 --> 00:00:24.809
+So it reads one page instead
+of the whole document.
+
+00:00:24.809 --> 00:00:28.649
+In our test, Claude answered twenty-three
+of twenty-four questions that
+
+00:00:28.649 --> 00:00:30.949
+way, and sixteen without it.
+
+00:00:31.280 --> 00:00:33.640
+Pictures come back together
+on one numbered sheet,
+
+00:00:33.640 --> 00:00:36.400
+so the agent can look
+at all of them at once.
+
+00:00:37.796 --> 00:00:40.436
+It works over MCP, on the command line,
+
+00:00:40.436 --> 00:00:41.996
+and over HTTP.
+
+00:00:42.576 --> 00:00:45.956
+Claude Code, Codex and
+Cursor can all use it.
+
+00:00:46.484 --> 00:00:47.964
+The search runs on your Mac.
+
+00:00:47.964 --> 00:00:50.364
+What the agent then
+reads goes to its model,
+
+00:00:50.364 --> 00:00:52.144
+so you choose the folders.
+
+00:00:53.000 --> 00:00:55.560
+Give your agent a search
+engine for your Mac.

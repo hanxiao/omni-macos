@@ -123,15 +123,28 @@
     }, { threshold: 0.45 }).observe(box);
   });
 
-  /* Films play where their pictures are. */
+  /* Films play where their pictures are; from a card on a phone, on the film's own page. A line of the script plays the film from there. */
+  var play = function (b, at) {
+    var v = document.createElement("video"), t = document.createElement("track");
+    v.controls = true; v.autoplay = true; v.playsInline = true; v.poster = $("img", b).src; v.src = b.dataset.film + (at ? "#t=" + at : "");
+    t.kind = "captions"; t.srclang = "en"; t.label = "English"; t.src = b.dataset.vtt; v.appendChild(t);
+    b.replaceWith(v); v.focus(); v.play().catch(function () {}); return v;
+  };
   $$("[data-film]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      var v = document.createElement("video"), t = document.createElement("track");
-      v.controls = true; v.autoplay = true; v.playsInline = true; v.poster = $("img", b).src; v.src = b.dataset.film;
-      t.kind = "captions"; t.srclang = "en"; t.label = "English"; t.src = b.dataset.vtt; v.appendChild(t);
-      b.replaceWith(v); v.focus(); v.play().catch(function () {});
+    b.addEventListener("click", function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || (innerWidth < 720 && !b.closest(".watch"))) return;
+      e.preventDefault(); play(b);
     });
   });
+  var watch = $(".watch");
+  if (watch) {
+    var from = function (at) {
+      var v = $("video", watch); if (v) { v.currentTime = at; v.play().catch(function () {}); } else play($("[data-film]", watch), at);
+      watch.scrollIntoView({ block: "center", behavior: still.matches ? "auto" : "smooth" });
+    };
+    $$("[data-at]").forEach(function (a) { a.addEventListener("click", function (e) { e.preventDefault(); from(+a.dataset.at); }); });
+    var asked = /^#t=(\d+)/.exec(location.hash); if (asked) from(+asked[1]);
+  }
 
   /* The terminal types its commands. */
   var term = $("#term");

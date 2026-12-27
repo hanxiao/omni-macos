@@ -594,5 +594,6 @@ codebase were already measured there, and many were rejected.
 - Site (site/omni): the hero is one short line, on the homepage and in the README (Han, 2026-12-23). Keep the
   homepage Features section lean - exactly 4 cards. After an edit run
   `python3 Tools/site/build.py`, commit, push, `gh workflow run site.yml`. Its recordings of the app come from
-  `Tools/readme/clips.sh`, never from a real index (ui.md, "hanxiao.io/omni").
+  `Tools/readme/clips.sh`, never from a real index (ui.md, "hanxiao.io/omni"). The films: `Tools/video/series/README.md`,
+  their pages from `Tools/site/films.json`; a number a film says changes in the film, the README and the site together.
 - No emojis, no em dashes. Lean commits and docs. License is Apache 2.0.

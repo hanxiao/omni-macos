@@ -1,0 +1,72 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:03.780
+Most semantic search runs
+on a vector database.
+
+00:00:03.880 --> 00:00:05.380
+Omni has none.
+
+00:00:05.902 --> 00:00:09.582
+A database builds a graph, so that
+it can skip most of your files.
+
+00:00:09.582 --> 00:00:14.182
+But files change all day, and the
+graph has to be repaired every time.
+
+00:00:14.726 --> 00:00:18.166
+Omni keeps a second, tiny
+copy of the index instead.
+
+00:00:18.166 --> 00:00:20.386
+Each passage is a list of numbers.
+
+00:00:20.386 --> 00:00:23.566
+Rotate the list, so that every
+number carries its share,
+
+00:00:23.566 --> 00:00:25.786
+and keep only the signs.
+
+00:00:26.000 --> 00:00:27.120
+Plus or minus.
+
+00:00:27.160 --> 00:00:29.920
+One bit each, a sixteenth of the size.
+
+00:00:30.412 --> 00:00:33.472
+Now a question can read the whole copy.
+
+00:00:33.472 --> 00:00:36.152
+Comparing signs is only counting bits,
+
+00:00:36.152 --> 00:00:38.692
+and a GPU counts them by the billion.
+
+00:00:38.692 --> 00:00:40.392
+No passage is skipped.
+
+00:00:40.706 --> 00:00:43.926
+The best few are then scored
+again with the exact numbers,
+
+00:00:43.926 --> 00:00:46.826
+so the first look is allowed to be rough.
+
+00:00:47.569 --> 00:00:52.849
+On an M4 Pro, a question over almost a
+million passages takes nine milliseconds,
+
+00:00:52.849 --> 00:00:54.989
+and that includes reading the question.
+
+00:00:56.883 --> 00:01:00.543
+The method and its limits are
+in our NeurIPS workshop paper.
+
+00:01:00.804 --> 00:01:02.204
+No vector database.
+
+00:01:02.204 --> 00:01:04.124
+Just your Mac, counting.

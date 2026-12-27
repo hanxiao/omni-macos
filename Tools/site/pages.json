@@ -1,7 +1,51 @@
 {
  "": {
-  "day": "2026-12-26",
-  "hash": "40afa0bb0a5e"
+  "day": "2026-12-27",
+  "hash": "31a78a02dc6b"
+ },
+ "films/": {
+  "day": "2026-12-27",
+  "hash": "efc09dc935ea"
+ },
+ "films/a-folder-as-a-map/": {
+  "day": "2026-12-27",
+  "hash": "69a2304d32ea"
+ },
+ "films/an-index-that-keeps-up/": {
+  "day": "2026-12-27",
+  "hash": "1cd17af98179"
+ },
+ "films/linked-macs/": {
+  "day": "2026-12-27",
+  "hash": "3e0a85b35cf7"
+ },
+ "films/no-vector-database/": {
+  "day": "2026-12-27",
+  "hash": "bee15bb8eff9"
+ },
+ "films/rewind-your-screen/": {
+  "day": "2026-12-27",
+  "hash": "aed5ecb103f2"
+ },
+ "films/scans-into-markdown/": {
+  "day": "2026-12-27",
+  "hash": "f0ee395d175c"
+ },
+ "films/search-for-your-agents/": {
+  "day": "2026-12-27",
+  "hash": "e606bb753e7c"
+ },
+ "films/search-inside-videos-and-recordings/": {
+  "day": "2026-12-27",
+  "hash": "50d3f7e30426"
+ },
+ "films/search-on-the-neural-engine/": {
+  "day": "2026-12-27",
+  "hash": "7ba6417eb899"
+ },
+ "films/search-your-mac-by-meaning/": {
+  "day": "2026-12-27",
+  "hash": "07c7f1de89f2"
  },
  "guides/": {
   "day": "2026-12-26",

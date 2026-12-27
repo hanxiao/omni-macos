@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://hanxiao.io/omni/</loc><lastmod>2026-12-26</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/</loc><lastmod>2026-12-27</lastmod></url>
   <url><loc>https://hanxiao.io/omni/benchmarks/</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/a-folder-as-a-map/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/an-index-that-keeps-up/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/linked-macs/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/no-vector-database/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/rewind-your-screen/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/scans-into-markdown/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/search-for-your-agents/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/search-inside-videos-and-recordings/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/search-on-the-neural-engine/</loc><lastmod>2026-12-27</lastmod></url>
+  <url><loc>https://hanxiao.io/omni/films/search-your-mac-by-meaning/</loc><lastmod>2026-12-27</lastmod></url>
   <url><loc>https://hanxiao.io/omni/guides/</loc><lastmod>2026-12-26</lastmod></url>
   <url><loc>https://hanxiao.io/omni/guides/find-photos-by-description-mac/</loc><lastmod>2026-12-26</lastmod></url>
   <url><loc>https://hanxiao.io/omni/guides/search-files-on-another-mac/</loc><lastmod>2026-12-26</lastmod></url>

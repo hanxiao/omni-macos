@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:03.080
+A scan is only a photograph of a page.
+
+00:00:03.080 --> 00:00:06.720
+There is no text in it, no
+table, nothing you could copy.
+
+00:00:07.413 --> 00:00:11.033
+Open it in Omni, and an
+OCR model writes it out.
+
+00:00:11.033 --> 00:00:14.233
+Headings, tables and
+formulas become Markdown,
+
+00:00:14.233 --> 00:00:15.673
+right beside the page.
+
+00:00:18.057 --> 00:00:21.417
+A model like this writes
+one small piece at a time,
+
+00:00:21.417 --> 00:00:24.697
+and every piece costs a full
+pass through the network.
+
+00:00:25.340 --> 00:00:27.900
+So a small helper guesses the next three.
+
+00:00:27.900 --> 00:00:30.940
+The large model checks all
+three in a single pass,
+
+00:00:30.940 --> 00:00:33.900
+keeps what is right, and
+writes the rest itself.
+
+00:00:34.303 --> 00:00:36.203
+The text stays the large model's own,
+
+00:00:36.203 --> 00:00:37.743
+and it comes faster.
+
+00:00:37.743 --> 00:00:42.363
+A scan of forty pages takes
+forty-four seconds on an M3 Ultra.
+
+00:00:43.827 --> 00:00:46.087
+Finding a scan needs none of this.
+
+00:00:46.087 --> 00:00:49.427
+Every scanned page in your
+folders is indexed as a picture,
+
+00:00:49.427 --> 00:00:51.447
+together with the words on it.
+
+00:00:52.231 --> 00:00:55.091
+A misread digit looks
+as sure as a right one.
+
+00:00:55.091 --> 00:00:58.431
+That is why the page and
+the text stay side by side.
+
+00:00:58.953 --> 00:01:02.553
+Turn scans into text,
+on your Mac, offline.

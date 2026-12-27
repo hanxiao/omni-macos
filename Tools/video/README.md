@@ -1,4 +1,8 @@
-# Intro video (previous cut)
+# Films
+
+The ten films on the site and on YouTube are built in `series/` (see `series/README.md`).
+
+## The first intro film
 
 `captions.py <launch|linked> <out.vtt>` writes a film's captions from its script and word timings.
 

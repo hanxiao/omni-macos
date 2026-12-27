@@ -16,6 +16,7 @@ guard args.count >= 4, let pid = Int32(args[1]), let seconds = Double(args[2]) e
 }
 let minWidth = args.count > 4 ? Double(args[4]) ?? 400 : 400
 let onDisplay = args.count > 5 && args[5] == "display"
+let title = ProcessInfo.processInfo.environment["RECWIN_TITLE"]   // one window by its title, such as Settings' "Performance"
 let out = URL(fileURLWithPath: args[3])
 try? FileManager.default.removeItem(at: out)
 
@@ -58,7 +59,8 @@ Task {
         for _ in 0 ..< 240 {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             found = content.windows
-                .filter({ $0.owningApplication?.processID == pid && $0.frame.width >= minWidth && $0.windowLayer == 0 })
+                .filter({ $0.owningApplication?.processID == pid && $0.frame.width >= minWidth && $0.windowLayer == 0
+                    && (title == nil || $0.title == title) })
                 .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
             if found != nil { break }
             try await Task.sleep(for: .milliseconds(250))
@@ -79,7 +81,9 @@ Task {
             let others = content.applications.filter {
                 $0.bundleIdentifier != mine && !["com.apple.dock", "com.apple.wallpaper.agent", "com.apple.WindowManager"].contains($0.bundleIdentifier) && $0.applicationName != "display"
             }
-            filter = SCContentFilter(display: display, excludingApplications: others, exceptingWindows: [])
+            // The caps lock badge under a text caret is a small window of the app's own, over its main one: left out by name.
+            let badges = content.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer > 0 && $0.frame.width < 140 && $0.frame.height < 140 }
+            filter = SCContentFilter(display: display, excludingApplications: others, exceptingWindows: badges)
             cfg.sourceRect = frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         }
         cfg.width = Int(win.frame.width) * scale

@@ -12,7 +12,7 @@ Documents, photos, audio and video. **All on your Mac's GPU or Neural Engine (AN
 brew install omni
 ```
 
-**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Guides](https://hanxiao.io/omni/guides/)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Sponsor](https://github.com/sponsors/hanxiao)**
+**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Films](https://hanxiao.io/omni/films/)** &nbsp;·&nbsp; **[Guides](https://hanxiao.io/omni/guides/)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Sponsor](https://github.com/sponsors/hanxiao)**
 
 <br>
 
@@ -33,11 +33,35 @@ brew install omni
 [Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications. Omni runs
 on Apple silicon with macOS 14 or later, and updates itself.
 
-A [film of two and a half minutes](https://hanxiao.io/omni/#films) shows how it works.
-
 On first launch Omni downloads the embedding model (Nano, 0.4 GB, or Small, 1.3 GB; its part for sound, 0.8 GB, once a
 folder holds a recording or a video) and, optionally, the OCR model (4.5 GB) and the decision model (16.1 GB) from the
 releases of this repository. Indexing and search then work with the network off.
+
+## Films
+
+Ten films of about a minute. Each shows one feature in the app and explains the design behind it.
+
+<p align="center">
+  <a href="https://hanxiao.io/omni/films/search-your-mac-by-meaning/"><img src="docs/assets/readme/films/search-your-mac-by-meaning.webp" width="800" alt="Film: Search your Mac by meaning"></a>
+</p>
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/search-inside-videos-and-recordings/"><img src="docs/assets/readme/films/search-inside-videos-and-recordings.webp" alt="Film: Search inside videos and recordings"></a><br><b><a href="https://hanxiao.io/omni/films/search-inside-videos-and-recordings/">Search inside videos and recordings</a></b><br>Describe a scene or a sentence, and open the film where it happens.</td>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/no-vector-database/"><img src="docs/assets/readme/films/no-vector-database.webp" alt="Film: No vector database"></a><br><b><a href="https://hanxiao.io/omni/films/no-vector-database/">No vector database</a></b><br>Every passage read for every question, at one bit a number.</td>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/an-index-that-keeps-up/"><img src="docs/assets/readme/films/an-index-that-keeps-up.webp" alt="Film: An index that keeps up"></a><br><b><a href="https://hanxiao.io/omni/films/an-index-that-keeps-up/">An index that keeps up</a></b><br>Save a file and search for the sentence you just wrote.</td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/scans-into-markdown/"><img src="docs/assets/readme/films/scans-into-markdown.webp" alt="Film: Scans into Markdown"></a><br><b><a href="https://hanxiao.io/omni/films/scans-into-markdown/">Scans into Markdown</a></b><br>Headings, tables and formulas, written out beside the page.</td>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/a-folder-as-a-map/"><img src="docs/assets/readme/films/a-folder-as-a-map.webp" alt="Film: A folder as a map"></a><br><b><a href="https://hanxiao.io/omni/films/a-folder-as-a-map/">A folder as a map</a></b><br>Files about the same thing become a place, with a name.</td>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/rewind-your-screen/"><img src="docs/assets/readme/films/rewind-your-screen.webp" alt="Film: Rewind your screen"></a><br><b><a href="https://hanxiao.io/omni/films/rewind-your-screen/">Rewind your screen</a></b><br>Describe what you saw on Tuesday and go back to it.</td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/search-for-your-agents/"><img src="docs/assets/readme/films/search-for-your-agents.webp" alt="Film: Search for your agents"></a><br><b><a href="https://hanxiao.io/omni/films/search-for-your-agents/">Search for your agents</a></b><br>Claude Code, Codex and Cursor get the page and the passage.</td>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/linked-macs/"><img src="docs/assets/readme/films/linked-macs.webp" alt="Film: One search, every Mac"></a><br><b><a href="https://hanxiao.io/omni/films/linked-macs/">One search, every Mac</a></b><br>Six digits link two Macs. Each keeps its own index.</td>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/search-on-the-neural-engine/"><img src="docs/assets/readme/films/search-on-the-neural-engine.webp" alt="Film: On the Neural Engine"></a><br><b><a href="https://hanxiao.io/omni/films/search-on-the-neural-engine/">On the Neural Engine</a></b><br>Half the speed, under a third of the energy, and a free GPU.</td>
+  </tr>
+</table>
 
 ## Features
 
@@ -170,18 +194,12 @@ Omni uses the connection that measures best. A Mac linked with two others can co
 another network only when its Allow from Other Networks is on. The link uses TLS 1.3 with keys pinned
 at pairing.
 
-<p align="center">
-  <a href="https://hanxiao.io/omni/assets/omni-linked-macs.mp4?v=3e87ce0b">
-    <img src="https://github.com/hanxiao/omni-macos/blob/main/site/omni/assets/omni-linked-poster-play.jpg?raw=true&v=fb328a25" alt="Film: federated search across linked Macs" width="720">
-  </a>
-</p>
-
 ### Neural Engine (ANE)
 
 Omni runs on the GPU by default, which is fastest. Settings > Performance > Use the Neural Engine
 (ANE) moves embedding to the Neural Engine and the index scan to the CPU, which leaves the GPU to
-other applications. Indexing text on an M3 Ultra then draws 5 W instead of the GPU's 70 W, at 22,300
-tokens a second instead of 77,600.
+other applications. While it indexes text, an M3 Ultra then draws 21 W above idle instead of
+134 W, at 39,600 tokens a second instead of 78,300.
 
 <p align="center">
 <picture>

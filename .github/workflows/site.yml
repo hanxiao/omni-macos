@@ -106,8 +106,8 @@ jobs:
                      echo "https://hanxiao.io/omni/index.md"; echo "https://hanxiao.io/omni/help/"; echo "https://hanxiao.io/omni/benchmarks/";
                      echo "https://hanxiao.io/omni/latest.json"; echo "https://hanxiao.io/omni/Omni-${VERSION}.dmg";
                      echo "https://hanxiao.io/omni/SKILL.md"; echo "https://hanxiao.io/omni/sitemap.xml"; echo "https://hanxiao.io/.well-known/agent-skills/index.json";
-                     ( cd site && find omni/guides -name index.html -o -path 'omni/guides/*' -name '*.md' ) | sed -E 's#index\.html$##; s#^#https://hanxiao.io/#';
-                     for a in site/omni/assets/*; do echo "https://hanxiao.io/omni/assets/$(basename "$a")"; done; } \
+                     ( cd site && find omni/guides omni/films -name index.html -o -path 'omni/guides/*' -name '*.md' ) | sed -E 's#index\.html$##; s#^#https://hanxiao.io/#';
+                     ( cd site && find omni/assets -type f ) | sed 's#^#https://hanxiao.io/#'; } \
                    | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
           # Cloudflare takes at most 30 URLs per purge call.
           printf '%s' "$FILES" | python3 -c '

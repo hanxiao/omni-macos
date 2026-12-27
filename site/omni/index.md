@@ -32,13 +32,23 @@ Open one and you are there: Preview on the page with the words highlighted, your
 - Folders: Browse, sort, Quick Look and drag files out as you do in Finder.
 - Shortcuts, Siri: Search from a shortcut, by voice, or on text selected in any app.
 - Clipboard: What you copied, kept and searchable, if you turn it on.
-- Neural Engine: One switch moves indexing from the GPU to the Neural Engine (ANE): 5 W instead of 70 on an M3 Ultra, and the GPU stays free.
+- Neural Engine: One switch moves indexing from the GPU to the Neural Engine (ANE): the Mac draws 21 W above idle instead of 134 on an M3 Ultra, and the GPU stays free.
 - Decisions: An optional model that answers yes or no, picks an option or scores a text.
 
-## Two short films
+## Ten films, a minute each
 
-- [How Omni works](https://hanxiao.io/omni/assets/omni-intro.mp4): Why everything stays on the Mac, how a passage is stored only once, and how indexing makes way while you type.
-- [Linked Macs](https://hanxiao.io/omni/assets/omni-linked-macs.mp4): Link two Macs with a six-digit code and one search covers both. Each searches its own index, and they talk over TLS 1.3, straight or through another of your Macs.
+Each shows one thing Omni does, in the app, and explains the design behind it.
+
+- [Search your Mac by meaning](https://hanxiao.io/omni/films/search-your-mac-by-meaning/) (0:57): A photo, a page, a voice and a scene, each found by describing it. Omni is a free, open source Mac app that finds photos, PDF pages, voice memos and video scenes by describing them. One model on the Mac reads them all.
+- [Search inside videos and recordings](https://hanxiao.io/omni/films/search-inside-videos-and-recordings/) (1:10): Describe a scene or a sentence, and open the film where it happens. Find a scene in a video or something said in a voice memo by describing it. How Omni indexes film and sound on a Mac, without making a transcript.
+- [No vector database](https://hanxiao.io/omni/films/no-vector-database/) (1:09): Every passage read for every question, at one bit a number. How Omni searches almost a million passages in 9 ms on an M4 Pro without a vector database: rotate the embeddings, keep one bit per dimension, scan them all.
+- [An index that keeps up](https://hanxiao.io/omni/films/an-index-that-keeps-up/) (1:04): Save a file and search for the sentence you just wrote. Change a sentence and save: Omni reads one passage again. Content-defined chunking, content hashes and indexing that yields to your search, explained.
+- [Scans into Markdown](https://hanxiao.io/omni/films/scans-into-markdown/) (1:07): Headings, tables and formulas, written out beside the page. Turn a scanned PDF into Markdown on a Mac, offline: tables, formulas and headings beside the page. How speculative decoding makes the OCR model faster.
+- [A folder as a map](https://hanxiao.io/omni/films/a-folder-as-a-map/) (1:07): Files about the same thing become a place, with a name. See what is in a folder before you open it: Omni lays files out by meaning with UMAP and names each place in one word. How the map is made, on the Mac.
+- [Rewind your screen](https://hanxiao.io/omni/films/rewind-your-screen/) (1:01): Describe what you saw on Tuesday and go back to it. A private screen history for the Mac: Omni keeps your screen as video, on the Mac only, and finds a moment by what was on it. Off until you turn it on.
+- [Search for your agents](https://hanxiao.io/omni/films/search-for-your-agents/) (1:00): Claude Code, Codex and Cursor get the page and the passage. Give Claude Code, Codex or Cursor local semantic search over your Mac: files, pages, photos and recordings through MCP, a command line or HTTP.
+- [One search, every Mac](https://hanxiao.io/omni/films/linked-macs/) (0:54): Six digits link two Macs. Each keeps its own index. Search all your Macs at once: link them with six digits, and each searches its own index. TLS 1.3, no server in between, and what the six digits prove.
+- [On the Neural Engine](https://hanxiao.io/omni/films/search-on-the-neural-engine/) (1:08): Half the speed, under a third of the energy, and a free GPU. Omni moves its embedding model to the Apple Neural Engine: 21 W instead of 134 on an M3 Ultra while indexing. Fixed shapes, 16 bits, and the results.
 
 ## Your agents get the same search
 

@@ -1,0 +1,62 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:01.560
+Reading your files takes work.
+
+00:00:01.560 --> 00:00:06.140
+On an M3 Ultra, it draws a
+hundred and thirty-four watts.
+
+00:00:06.856 --> 00:00:10.036
+Flip one switch in Omni,
+and it draws twenty-one.
+
+00:00:12.151 --> 00:00:14.031
+The work moves to the Neural Engine,
+
+00:00:14.031 --> 00:00:18.111
+a part of every Apple chip that is built
+for exactly this kind of arithmetic.
+
+00:00:18.622 --> 00:00:22.362
+It reads at half the speed, for
+less than a third of the energy.
+
+00:00:22.362 --> 00:00:25.602
+And your GPU is free for everything else.
+
+00:00:26.270 --> 00:00:28.010
+Getting it there is the hard part.
+
+00:00:28.010 --> 00:00:31.270
+The Neural Engine only runs
+programs of a fixed shape.
+
+00:00:31.270 --> 00:00:34.350
+So Omni builds one for
+every length of text,
+
+00:00:34.350 --> 00:00:36.750
+and they all share one set of weights.
+
+00:00:37.447 --> 00:00:41.667
+It also counts with sixteen bits,
+where a large number simply overflows.
+
+00:00:41.667 --> 00:00:45.007
+So each row is scaled down
+before it is squared.
+
+00:00:45.684 --> 00:00:47.924
+Search moves too, to the CPU.
+
+00:00:47.924 --> 00:00:53.044
+A question asked while Omni is indexing
+is answered in about six milliseconds.
+
+00:00:53.920 --> 00:00:58.560
+And the results are as good: our
+paper scores both on the same test.
+
+00:00:59.214 --> 00:01:02.914
+Search by meaning, for twenty-one watts.

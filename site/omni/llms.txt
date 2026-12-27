@@ -32,6 +32,19 @@ v0.25.0, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/o
 - [Let your agent search your files](https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor.md): One local search for Claude, Codex, Cursor and scripts.
 - [Search your other Mac](https://hanxiao.io/omni/guides/search-files-on-another-mac.md): One search over this Mac and the ones you link with it.
 
+## Films, with transcripts
+
+- [Omni: Search Your Mac by Meaning (Photos, PDFs, Audio, Video)](https://hanxiao.io/omni/films/search-your-mac-by-meaning/): A photo, a page, a voice and a scene, each found by describing it.
+- [Search Inside Videos and Recordings on Your Mac](https://hanxiao.io/omni/films/search-inside-videos-and-recordings/): Describe a scene or a sentence, and open the film where it happens.
+- [No Vector Database: Searching a Million Passages With 1 Bit per Dimension](https://hanxiao.io/omni/films/no-vector-database/): Every passage read for every question, at one bit a number.
+- [Semantic Search That Keeps Up With Every Edit](https://hanxiao.io/omni/films/an-index-that-keeps-up/): Save a file and search for the sentence you just wrote.
+- [Turn Scanned PDFs Into Markdown on Your Mac, Offline](https://hanxiao.io/omni/films/scans-into-markdown/): Headings, tables and formulas, written out beside the page.
+- [See a Folder as a Map: UMAP on Your Own Files](https://hanxiao.io/omni/films/a-folder-as-a-map/): Files about the same thing become a place, with a name.
+- [Rewind Your Mac: Search Everything That Was on Your Screen](https://hanxiao.io/omni/films/rewind-your-screen/): Describe what you saw on Tuesday and go back to it.
+- [Give Claude Code and Codex a Search Engine for Your Mac (MCP)](https://hanxiao.io/omni/films/search-for-your-agents/): Claude Code, Codex and Cursor get the page and the passage.
+- [Linked Macs: One Search Across All Your Macs](https://hanxiao.io/omni/films/linked-macs/): Six digits link two Macs. Each keeps its own index.
+- [Semantic Search on the Apple Neural Engine: 21 W Instead of 134](https://hanxiao.io/omni/films/search-on-the-neural-engine/): Half the speed, under a third of the energy, and a free GPU.
+
 ## More
 
 - [The whole page as Markdown](https://hanxiao.io/omni/index.md): features, tools, speed on nine Macs, every question and answer

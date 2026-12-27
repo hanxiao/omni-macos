@@ -1,0 +1,60 @@
+WEBVTT
+
+00:00:00.500 --> 00:00:03.100
+You change one sentence and save.
+
+00:00:03.100 --> 00:00:06.060
+How much of the document
+has to be read again?
+
+00:00:06.216 --> 00:00:08.156
+In Omni, one passage.
+
+00:00:10.333 --> 00:00:12.493
+The text itself decides where it is cut.
+
+00:00:12.493 --> 00:00:16.853
+A rolling hash runs over it, and cuts
+wherever the hash hits a pattern.
+
+00:00:16.853 --> 00:00:19.933
+So an edit moves only the
+cuts right beside it.
+
+00:00:20.331 --> 00:00:22.731
+Each passage is then named by its content.
+
+00:00:22.731 --> 00:00:25.031
+If Omni has seen that content before,
+
+00:00:25.031 --> 00:00:28.751
+in this file or in any other,
+there is nothing to do.
+
+00:00:29.153 --> 00:00:32.893
+Four versions of one report
+hold twenty-four passages.
+
+00:00:32.953 --> 00:00:34.513
+Omni stores eight.
+
+00:00:35.622 --> 00:00:38.302
+And while you type, indexing steps aside.
+
+00:00:38.302 --> 00:00:41.802
+It hands the GPU a few layers
+of the model at a time,
+
+00:00:41.802 --> 00:00:43.902
+and your search goes in between.
+
+00:00:44.444 --> 00:00:49.024
+On an M4 Pro, indexing a saved
+edit takes fifteen milliseconds.
+
+00:00:49.737 --> 00:00:52.257
+The paper measures it on five Macs.
+
+00:00:55.618 --> 00:00:58.598
+Save the file, and search
+for what you just wrote.
