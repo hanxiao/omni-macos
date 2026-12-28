@@ -719,6 +719,10 @@ What had to change in the suite to get there:
     - THE FOLD'S TWO ARMS TAKE TURNS, three rounds, each on rows newly appended. One after the other, as the last pair in the
       suite still ran, a run in which another app had 53% of the GPU during one arm read a gain of 1% for 25 to 34. That run also printed a
       clock "122% below fastest": a time over a time, and the median of 15 calls beside that app. Now the fastest of 30, as a share of the clock.
+    - A SECOND OF UNTIMED SEARCHES AHEAD OF EVERY TIMED BLOCK of the bound, the fold and the scan sizes (`clockSettleSeconds`). The first run on
+      an M4 Pro read 0.7% for the fold: its blocks began at 14 ms and settled at 6 after 20 queries, the GPU coming up from its resting
+      clock, and the settled ones save 37%. The M3 Ultra shows it as 9 against 5.6 and hid it. Read `.runs` for a slope (first quarter against last)
+      before a median is believed.
     - THE MEMORY SETTING MOVED THROUGH ITS RANGE (0 to 3 GB), one unmeasured pass first (the towers and the tags'
       vocabulary were counted against whichever value came first). What is allowed is the sum of the limits the
       setting gives (`OmniMemoryBudget.allowedAboveRest`): the arrays', the decoded media's, the page cache's. By the arrays' alone, 0 GB

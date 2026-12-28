@@ -325,10 +325,7 @@ public enum BenchCases {
                 let q = queryTexts[i % queryTexts.count]
                 // Encoded and searched, as the rows it is read beside; a scan alone through v11.
                 let t = timeMs { _ = store.search(encoded(q, engine), filter: f, topK: topK, markActive: true, textQuery: q) }
-                if i == 0 {
-                    out.metrics.append(PaperMetric("filtered_query_first", runs: [t], unit: .milliseconds,
-                                                   aggregate: .single, note: "builds the mask columns"))
-                } else { filtered.append(t) }
+                if i > 0 { filtered.append(t) }   // the first builds the mask columns
             }
             out.metrics += PaperMetric.distribution("filtered_query", samples: filtered, unit: .milliseconds,
                                                     note: "encode and search, images only")

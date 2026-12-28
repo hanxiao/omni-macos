@@ -156,6 +156,9 @@ codebase were already measured there, and many were rejected.
   probe|load|agent --bed /Volumes/han2tb/omni-eval-2`. `probe` is the deterministic A/B for anything
   the tools answer (must agree with `omni-verify eval`); `load` is connector throughput and
   `initialize` latency under N keep-alive clients; `agent` is real CLI episodes, ~$7 for all 125.
+- The funnel's recall on real vectors: `omni-verify topreal <model> <index clone> <queries.json> <out.json>` once with
+  `OMNI_QUANT_BASE=0` (exact) and once with `=1`, then `Tools/bench/recall.py <exact> <funnel>`. Current, v5.1 Nano, 510 queries of the eval over
+  the 9.7M-passage bench index: 100% of the exact ten; `OMNI_CANDIDATES=480` 99.7%, `=120` 95.9% (the control).
 - Search digest on the real index (a CLONE, never the live one): `omni-verify searchreal <model>
   <index>` -> v5 Nano 134b9ff183fd2f29, v5.1 Nano 09a48eb25f3f752d (its lift), p50 ~4 ms.
 - The upgrade from v5 through the app, at speed and killed: `Tools/agenteval/upgrade-probe.sh <renamed app>

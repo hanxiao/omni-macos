@@ -886,6 +886,11 @@ public enum PaperCasesStore {
 
     // MARK: - Shared measurement helpers
 
+    /// Untimed searches ahead of every timed block. A GPU that has just rested runs at a low clock: on an M4 Pro the idle
+    /// fold's blocks began at 14 ms and settled at 6 after about 20 queries (0.3 s), and the median over both read 0.7% saved
+    /// where the settled queries save 37% (2026-12-27).
+    static let clockSettleSeconds = 1.0
+
     /// `count` timed searches over `store`, optionally dumping every hit for a cross-arm diff.
     ///
     /// Queries come from `PaperVectors`, whose index space is disjoint from every stored row: a query
@@ -897,7 +902,13 @@ public enum PaperCasesStore {
                                      label: String) throws -> PaperTimedQueries {
         var ms: [Double] = []
         ms.reserveCapacity(count)
-        var dump = ""
+        var dump = "", warm = 0
+        let settled = Date().addingTimeInterval(clockSettleSeconds)
+        repeat {
+            try ctx.checkCancel()
+            _ = store.search(PaperVectors.query(900 + warm % 100, dim: dim), filter: SearchFilter(), topK: searchTopK)
+            warm += 1
+        } while Date() < settled
         for q in 0 ..< count {
             try ctx.checkCancel()
             let qv = PaperVectors.query(queryBase + q, dim: dim)

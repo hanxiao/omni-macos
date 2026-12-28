@@ -4767,6 +4767,32 @@ if args.count >= 2 && args[1] == "retrieve" {
     exit(0)
 }
 
+// The answers of a real index in full, to compare two scans of it: omni-verify topreal <model> <index clone> <queries.json> <out.json>
+// Once with OMNI_QUANT_BASE=0 (the exact scan) and once with =1 (the one-bit funnel), each its own process on one clone; the
+// share of the first run's ten best files the second returns is the funnel's recall on real vectors (Tools/bench/recall.py).
+// OMNI_CANDIDATES=<n> narrows the shortlist: the control, where recall has to fall.
+if args.count >= 6 && args[1] == "topreal" {
+    let engine = try await OmniEngine.loadValidated(modelDir: URL(fileURLWithPath: args[2]))
+    omniSetMemoryLimit(120_000_000_000)   // the exact matrix of a ten-million-row index, whole
+    let store = try VectorStore(dbURL: URL(fileURLWithPath: args[3]))
+    defer { store.close() }
+    store.mediaGeneration = engine.generation
+    let queries = (try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: args[4]))) as? [[String: Any]] ?? []).compactMap { $0["q"] as? String }
+    let vectors = queries.map { engine.embedText($0, as: .query) }
+    guard let first = vectors.first, first.count == store.vectorDim else { print("topreal: the model and the index differ in width"); exit(1) }
+    for v in vectors.prefix(3) { _ = store.search(v, filter: SearchFilter(), topK: VectorStore.shippedTopK) }
+    var out: [[String]] = [], ms: [Double] = []
+    for v in vectors {
+        let t = Date()
+        let hits = store.search(v, filter: SearchFilter(), topK: VectorStore.shippedTopK)
+        ms.append(-t.timeIntervalSinceNow * 1000)
+        out.append(hits.prefix(10).map(\.path))
+    }
+    try JSONSerialization.data(withJSONObject: ["rows": store.count, "bits": store.baseModeBits, "top": out, "ms": ms]).write(to: URL(fileURLWithPath: args[5]))
+    print(String(format: "topreal: %d queries over %d rows, base %d bit, p50 %.1f ms", queries.count, store.count, store.baseModeBits, ms.sorted()[ms.count / 2]))
+    exit(0)
+}
+
 // Full-pipeline index benchmark: omni-verify indexbench <modelDir> <dir>
 // Runs the real Indexer (crawl + concurrent decode + batched embed + SQLite store) over a folder
 // and reports end-to-end files/s, chunks/s, tok/s - so we can see the live bottleneck, not just

@@ -30,7 +30,8 @@ Rules used to decide:
 
 Memory runs first, once the index is written: every other case leaves the allocator in pieces, and a
 process at rest read 717 MB after six of them for what one that had run none held in 520. And the arms of every pair take turns, in rounds, so that another app's
-half-minute falls on both.
+half-minute falls on both. Every timed block of scans begins with a second of untimed ones: a GPU that has rested takes some 20 queries to
+reach its working clock, and on an M4 Pro they were a third of the block.
 
 ## Once, on the M3 Ultra
 
@@ -55,7 +56,7 @@ The same on every Mac by construction, or measured on four or five Macs in earli
 
 ## What it takes
 
-About 15 minutes on the M3 Ultra (2026-12-27), about half of it time any Mac takes: the pause before each search, the power
+About 15 minutes on the M3 Ultra, 19 on an M4 Pro and 31 on a 16 GB M2 with 10 GB in swap (2026-12-27), half of the first being time any Mac takes: the pause before each search, the power
 readings, the other app's frames. Loops have a time box on a slow Mac and a least number of samples. The report is 218 KB with every
 sample in it.
 
