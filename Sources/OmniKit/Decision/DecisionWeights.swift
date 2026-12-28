@@ -148,6 +148,7 @@ final class DecisionWeights: @unchecked Sendable {
     /// the CPU from the mapping: the table is 1.5 GB of which a prompt reads a few hundred rows.
     func words(_ ids: [Int32], hidden: Int, scale: Float) throws -> MLXArray {
         guard let e = entries["embed"], e.dtype == "BF16", e.shape.count == 2, e.shape[1] == hidden else { throw OmniError.model("no word table") }
+        defer { withExtendedLifetime(self) {} }   // whose mapping `table` points into
         let table = (mappings[e.shard].base + e.range.lowerBound).assumingMemoryBound(to: UInt16.self)
         var out = [UInt16](repeating: 0, count: ids.count * hidden)
         out.withUnsafeMutableBufferPointer { out in

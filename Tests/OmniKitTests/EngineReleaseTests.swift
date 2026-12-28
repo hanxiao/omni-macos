@@ -57,6 +57,24 @@ final class EngineReleaseTests: XCTestCase {
         XCTAssertNil(left)
     }
 
+    /// Replaced while it is at work, as a setting does it: what is running ends on the old weights, its vectors the same.
+    func testReplacedWhileOthersEmbed() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["OMNI_MAPPED_MODEL_DIR"] else { throw XCTSkip("OMNI_MAPPED_MODEL_DIR") }
+        let url = URL(fileURLWithPath: dir), texts = (0 ..< 24).map { "harbour note \($0): " + String(repeating: "the boats come in at dusk. ", count: 1 + $0 % 7) }
+        var engine: OmniEngine? = try await OmniEngine(modelDir: url)
+        let want = engine!.embedTextBatches([texts], as: .passage)[0]
+        for round in 0 ..< 8 {
+            let work = (0 ..< 4).map { _ in Task.detached { [engine] in engine!.embedTextBatches([texts], as: .passage)[0] } }
+            engine = try await OmniEngine(modelDir: url)   // the old one is now only what the work holds
+            for w in work {
+                let got = await w.value
+                XCTAssertEqual(got.count, want.count)
+                for (a, b) in zip(got, want) { XCTAssertGreaterThan(zip(a, b).reduce(Float(0)) { $0 + $1.0 * $1.1 }, 0.9999, "round \(round)") }
+            }
+        }
+        _ = engine
+    }
+
     func testLoadedAlone() async throws { let n = try await left { _ in }; XCTAssertEqual(n, 0) }
     func testAfterText() async throws { let n = try await left { $0.warmText() }; XCTAssertEqual(n, 0) }
     func testAfterAQueryGraphNobodyEvaluated() async throws { let n = try await left { _ = $0.queryVectorGraph("a query") }; XCTAssertEqual(n, 0) }

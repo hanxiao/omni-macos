@@ -5394,6 +5394,9 @@ a search that was 4 ms and still is.
   empties a box. With it 355 to 559 on that Mac, and 2,125 MB mapped where it was 2,702. `omniMappedModelBytes` fell to nothing all the while (it counts what is under
   arrays); EngineReleaseTests asks the kernel what is mapped (`proc_pidinfo`). In a heap dump, read it off the
   counts: 750 deleters for 750 live weights, and 262 capture states more.
+  Whoever read the file through a bare pointer had been safe only by that leak: the two that do (`TokenTable`, the
+  decision model's words) hold their owner while they copy. Proven with engines replaced under four embedders, and `modestress` through the
+  app from the Neural Engine to the GPU and back: 321 answers, none failed, none empty.
 - THE EXACT TIER'S MATRIX IS THE VECTOR FILE (`Vec16Buffer.gpuRows`), 946,000 rows 1,603 -> 150 MB, and THE 1-BIT SCAN'S CODES ARE A
   FILE OF THEIR OWN, `index.sqlite.codes`, mapped, where they were copied out of `.quant` into memory. 9.73M passages at
   rest 3,800 -> 841 MB; the app with a small index 2,414 -> 520. The codes are claimed in `meta` (`codes_rows`) only after an

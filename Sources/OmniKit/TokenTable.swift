@@ -36,6 +36,8 @@ public final class TokenTable: @unchecked Sendable {
 
     /// These rows, shaped [ids..., width], in the type the table is stored in.
     func take(_ ids: [Int32], shape: [Int]) -> MLXArray {
+        // The mapping is this table's: held until the rows are copied.
+        defer { withExtendedLifetime(self) {} }
         switch source {
         case .tensor(let t, _): return t[MLXArray(ids, shape)]
         case .mapped(_, let base):
@@ -52,6 +54,7 @@ public final class TokenTable: @unchecked Sendable {
 
     /// The table's memory and type, for the Neural Engine's text path, which reads its rows on the CPU.
     func withRows<T>(_ body: (UnsafeRawPointer, DType) -> T) -> T {
+        defer { withExtendedLifetime(self) {} }
         switch source {
         case .mapped(_, let base): return body(base, .bfloat16)
         case .tensor(let t, let data): return data.data.withUnsafeBytes { body($0.baseAddress!, t.dtype) }
