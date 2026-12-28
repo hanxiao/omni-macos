@@ -62,6 +62,20 @@ final class OmniCLITests: XCTestCase {
         XCTAssertNil(suggestion("zzzzzz", ["search", "ocr"]))
     }
 
+    func testTheAppsOwnCommands() throws {
+        XCTAssertEqual(try AppCommand.benchmark.parse(["--share", "--fresh"]), ["--share", "--fresh"])
+        XCTAssertThrowsError(try AppCommand.benchmark.parse(["--shar"])) {
+            XCTAssertTrue(($0 as? Failure)?.message.contains("Did you mean --share?") ?? false)
+        }
+        XCTAssertTrue(AppCommand.upgrade.help.contains("--check"))
+        XCTAssertEqual(benchmarkLine([:]), "No benchmark has been run on this Mac.")
+        XCTAssertEqual(benchmarkLine(["running": true, "step": "case 7 of 17: Queries", "fraction": 0.31]), "Running: case 7 of 17: Queries (31%)")
+        let last: [String: Any] = ["tests_ok": 15, "tests": 16, "minutes": 9.3, "version": "0.25.2", "model": "nano", "sent": "waiting",
+                                   "not_finished": ["1 of 16 tests did not finish."]]
+        XCTAssertEqual(benchmarkLine(["running": false, "last": last]),
+                       "Last run: 15 of 16 tests in 9.3 min, Omni 0.25.2, nano. Not sent yet: Omni keeps trying.\n  1 of 16 tests did not finish.")
+    }
+
     func testServerErrorsAreRewordedAsFlags() {
         let m = inCLITerms("search failed: 'modified_after' must be an ISO 8601 date; 'query' is required", tool: search)
         XCTAssertEqual(m, "omni search: --modified-after must be an ISO 8601 date; <query> is required")

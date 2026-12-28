@@ -216,6 +216,7 @@ line, MCP and HTTP.
 
 ```sh
 omni search "invoice from february" --top-k 5                       # command line
+omni upgrade                                                        # the latest version, from a terminal
 claude mcp add --transport http omni http://127.0.0.1:51234/mcp     # MCP
 curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february", "top_k": 5}'   # HTTP
 ```

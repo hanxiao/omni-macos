@@ -212,7 +212,24 @@ public enum OmniMemoryBudget {
     /// Linear scale anchored so the DEFAULT 6GB cap reproduces the historical tuned value - users
     /// who never touch Settings see byte-identical batching; raising the cap scales budgets up.
     public static func scaled(anchor6GB: Int, floor: Int, ceiling: Int) -> Int {
-        max(floor, min(ceiling, Int(capGB / 6.0 * Double(anchor6GB))))
+        scaled(cap: capBytes, anchor6GB: anchor6GB, floor: floor, ceiling: ceiling)
+    }
+    static func scaled(cap: Int, anchor6GB: Int, floor: Int, ceiling: Int) -> Int {
+        max(floor, min(ceiling, Int(Double(cap) / 1_000_000_000 / 6.0 * Double(anchor6GB))))
+    }
+    /// Decoded pictures, frames and sound waiting for the encoder (Indexer.update's byte gate).
+    static var decodedMediaBytes: Int { decodedMediaBytes(cap: capBytes) }
+    static func decodedMediaBytes(cap: Int) -> Int { max(384_000_000, cap / 6) }
+    /// SQLite's page cache, in the KiB its pragma takes.
+    static var pageCacheKiB: Int { pageCacheKiB(cap: capBytes) }
+    static func pageCacheKiB(cap: Int) -> Int { scaled(cap: cap, anchor6GB: 262_144, floor: 65_536, ceiling: 262_144) }
+
+    /// Everything a headroom of `headroom` bytes lets Omni hold above what it holds at rest: the arrays (the working
+    /// floor and the headroom), the decoded media and the page cache, whose limits all follow from it. What the
+    /// benchmark holds the process against.
+    public static func allowedAboveRest(headroom: Int) -> Int {
+        let cap = omniBudgetBaseBytes + max(0, headroom)
+        return omniWorkingFloorBytes + max(0, headroom) + decodedMediaBytes(cap: cap) + pageCacheKiB(cap: cap) * 1024
     }
 }
 
@@ -917,6 +934,8 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
         (aneLock.withLock({ _aneText }) as? ANETextBackend)?.stopWaitingOnQueries()
     }
 
+    /// How long after the last work that is, 0 where it is off.
+    static var idleTrimSeconds: TimeInterval { idleTrimDelay ?? 0 }
     public func indexingIdle() {
         guard let delay = Self.idleTrimDelay else { return }
         let gen: UInt64 = trimLock.withLock { trimGen += 1; return trimGen }
@@ -1060,7 +1079,11 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
     /// its functions are in (`onPhase`); the GPU serves what has not, and keeps everything if the
     /// programs cannot be built. Returns whether the Neural Engine took everything over. Blocks: call
     /// off the main actor.
-    public func setComputeUnit(_ unit: ComputeUnit, cache: URL, progress: ((NeuralEngineBuild) -> Void)? = nil,
+    ///
+    /// `compileAhead` false: every function is compiled when something first needs it, and nothing is stamped as
+    /// built. For the benchmark, which uses a few of the sizes and would wait minutes for all of them.
+    public func setComputeUnit(_ unit: ComputeUnit, cache: URL, compileAhead: Bool = true,
+                               progress: ((NeuralEngineBuild) -> Void)? = nil,
                                isCancelled: (() -> Bool)? = nil, onPhase: ((NeuralEnginePhase) -> Void)? = nil) -> Bool {
         aneLock.withLock { _computeUnit = unit }
         guard unit == .neuralEngine else {
@@ -1120,7 +1143,7 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             if s > Self.compiledLoadSeconds { omniPerfLog(String(format: "ane: %@ compiled again (%.1f s): no compiled programs on this Mac; building", shortest, s)) }
             return s <= Self.compiledLoadSeconds
         }
-        let build = (try? String(contentsOf: stamp, encoding: .utf8)) != key || !compiledHere()
+        let build = compileAhead && ((try? String(contentsOf: stamp, encoding: .utf8)) != key || !compiledHere())
         // The stamp says "every function compiled". A rebuild that is killed or cancelled has compiled
         // the canary, which then passes beside the old stamp, and the rest compile inside a pass.
         if build { try? FileManager.default.removeItem(at: stamp) }
@@ -1468,6 +1491,11 @@ public final class OmniEngine: Embedder, @unchecked Sendable {
             }
             queryVectors[text] = v
         }
+    }
+
+    /// For the benchmark, whose few texts come round again: a query that is timed is encoded.
+    func forgetQueryVectors() {
+        queryVectorLock.withLock { queryVectors.removeAll(); queryVectorOrder.removeAll() }
     }
 
     private func clearQueryVectors() {

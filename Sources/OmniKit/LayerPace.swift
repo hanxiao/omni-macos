@@ -26,6 +26,9 @@ public typealias GPUYieldPoint = (_ drain: () -> Void) -> Void
 struct LayerPace {
     /// Seconds of GPU work a group holds: with nobody searching, and around a search.
     static let quiet = 0.020, searching = 0.002
+    /// PAPER LEVER (PaperLevers): off, a pass is submitted whole, as it was before this existed.
+    /// Moved only by the benchmark, between arms, with no work in flight.
+    nonisolated(unsafe) static var enabled = true
 
     private let every: Int
     private let depth: Int
@@ -41,10 +44,10 @@ struct LayerPace {
     init(kind: String, rows: Int, yieldPoint: @escaping GPUYieldPoint) {
         self.kind = kind; self.rows = rows; self.yieldPoint = yieldPoint
         let layer = Self.rates.withLock { $0[kind] }.map { $0 * Double(rows) }
-        let recent = GPUInteractive.recent
+        let recent = GPUInteractive.recent && OmniEngine.adaptiveBatch   // the activity window, one switch for both users of it
         let group = recent ? Self.searching : Self.quiet
         // No rate yet: small enough that this forward gives one (two groups have to finish in it).
-        every = layer.map { max(1, Int((group / max($0, 1e-6)).rounded())) } ?? 2
+        every = !Self.enabled ? .max : layer.map { max(1, Int((group / max($0, 1e-6)).rounded())) } ?? 2
         depth = recent || layer == nil ? 2 : 3
     }
 

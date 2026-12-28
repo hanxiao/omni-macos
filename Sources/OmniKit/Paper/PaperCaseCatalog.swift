@@ -11,7 +11,7 @@ import Foundation
 //  - UNIVERSAL means identical on every machine, so the rows merge freely. TIERED means a
 //    prefix-chain ladder whose common rungs merge and whose extra rungs are extras for big
 //    machines. Only scan_ladder and select are tiered, and only above their universal prefix.
-//  - Every size that costs bulk memory is justified by exact arithmetic (see `storePeakMB`), not by
+//  - Every size that costs bulk memory is justified by exact arithmetic (see `scanPeakMB`), not by
 //    an estimate, because the target machine is an 8 GB laptop and the failure mode is swapping,
 //    which does not look like a failure - it looks like a slower design.
 
@@ -46,9 +46,10 @@ public enum PaperCapClass: String, Sendable, Codable {
 }
 
 public enum PaperCaseID: String, Sendable, Codable, CaseIterable {
-    case canary, index_text, coverage, index_image, save_edit, store_build, queries
-    case search_while_indexing, search_under_writes, gpu_app, memory_trace
-    case tail_rows, attention, prune_fold, scan_ladder, recall, recall_scale, select, compaction, delete_cost
+    case canary, index_text, index_media, save_edit, store_build, queries
+    case search_while_indexing, search_under_writes, prune_fold, scan_ladder, memory_trace, accelerators
+    // The same on every Mac, or a fact about the code: run by name, on one Mac (machineIndependent).
+    case coverage, index_image, tail_rows, attention, recall, recall_scale, select, compaction, delete_cost
 }
 
 /// One arm of a case: a name that appears in every key the arm produced, plus the levers it moves.
@@ -67,8 +68,8 @@ public struct PaperCaseSpec: Sendable {
     public let title: String
     /// The paper deliverable this case exists for, carried into the export's human summary.
     public let deliverable: String
-    /// Wall-clock cap for the case. On exhaustion the case records `timeout` with whatever
-    /// aggregates it has and the suite moves on; it never runs over.
+    /// The case's TIME BOX: past it a loop of samples stops once it has what a number needs (PaperTimeBox).
+    /// Not a limit on the case, which always comes to its end.
     public let budgetSeconds: Double
     public let arms: [PaperArm]
     /// Already scaled by the run's `--scale`.
@@ -84,6 +85,8 @@ public struct PaperCaseSpec: Sendable {
     public let driftMetricKey: String?
 
     public func arm(_ id: String) -> PaperArm? { arms.first { $0.id == id } }
+    /// Its share of the progress bar: the seconds it takes on the M3 Ultra.
+    var weight: Double { PaperCaseCatalog.typicalSeconds[id] ?? 20 }
 }
 
 public enum PaperCaseCatalog {
@@ -128,23 +131,27 @@ public enum PaperCaseCatalog {
     /// v11 packs the million-row store before the cases on it run (BenchCases.buildBody). Under
     /// v10 it was whatever the store's own repack timer left, which the write's speed decided:
     /// 2,026 MB, or 2,762 MB once the write got faster, and bulk changes a third slower on that one.
-    public static let suiteId = "bench-v11"
-    public static let schema = 5
-
-    /// Global wall-clock cap, derived rather than fixed.
     ///
-    /// A fixed cap turns a slow machine into a PARTIAL run: the gate that admits a case compares
-    /// the elapsed time plus that case's whole budget against this number, so on a machine that is
-    /// merely slow the last cases record `skipped:budget` and the export cannot be presented as a
-    /// complete suite. Deriving the cap from the budgets themselves removes that failure: it sits
-    /// above everything the suite may spend, so only a hang can reach it.
-    public static var maxWallSeconds: Double {
-        let all = specs(memoryBytes: 64 << 30)
-        let budgets = all.reduce(0) { $0 + $1.budgetSeconds }
-        let closing = all.first { $0.runsAtBothEnds }?.budgetSeconds ?? 0
-        let gaps = Double(all.count + 1) * 6          // clock probes and store opens between cases, generously
-        return budgets + closing + gaps + 600         // plus corpus generation and slack
-    }
+    /// v12 comes to its end on every Mac and leaves no cell empty: no case budget and no cap on the run (time
+    /// boxes with a floor), a failed case tried again, one the Mac slept through measured again, and a run
+    /// that was interrupted taken up where it stopped. Every Mac measures the same sizes: with the
+    /// weights and the vectors mapped (0.25) the largest rung needs no more than the smallest did.
+    ///
+    /// AND IT WAS DESIGNED AGAIN FROM THE CLAIMS DOWN (docs/BENCHMARK.md): which claim of Omni's design a case is
+    /// evidence for, what one cell of it holds, and whether a table or a plot says it. New: every kind's
+    /// throughput through the app's own pass (`index_media`), the memory setting moved through its range
+    /// (`memory_trace`), a bulk delete with and without its slices, and the GPU against the Neural Engine on every Mac,
+    /// power included (`accelerators`). Work beside a search is every kind of file, new ones each time
+    /// (IndexLoad). The score bound and the fold are measured on the funnel they serve. What says the same on
+    /// every Mac left the run each Mac makes (machineIndependent).
+    public static let suiteId = "bench-v12"
+    public static let schema = 6
+
+    /// What each case takes, for the progress bar: seconds on the M3 Ultra (bench-v12, 2026-12-27: 14.5 minutes in all).
+    static let typicalSeconds: [PaperCaseID: Double] = [
+        .canary: 1, .index_text: 23, .index_media: 15, .save_edit: 14, .store_build: 37, .queries: 16,
+        .search_while_indexing: 235, .search_under_writes: 48, .prune_fold: 21, .scan_ladder: 111, .memory_trace: 60,
+        .accelerators: 303]
 
     /// MLX RNG seed, reseeded before every case so a case's inputs do not depend on what ran first.
     public static let mlxSeed: UInt64 = 0x0DEC0DE
@@ -152,7 +159,6 @@ public enum PaperCaseCatalog {
     // RAM tiers. Compared in GiB against physical memory with a small slack, because a machine
     // sold as 16 GB reports 17,179,869,184 B and there is no reason to be brittle about it.
     static let tier16GiB = 15.5
-    static let tier24GiB = 23.5
     static let tier32GiB = 31.5
     static func gibibytes(_ bytes: Int) -> Double { Double(bytes) / 1_073_741_824 }
 
@@ -172,51 +178,29 @@ public enum PaperCaseCatalog {
         String(format: "needs %.0f MB, more than half of this Mac's %.0f GB", peakMB, gibibytes(memoryBytes))
     }
 
-    /// MEASURED peaks for the cases that build or copy the million-row store, as bytes per row:
-    /// phys_footprint sampled every 50 ms over the footprint the case began with (release build, the
-    /// one-bit store every Mac below 32 GPU cores adopts, M3 Ultra forced to it, 2026-10-08):
-    ///   store_build          4,248 MB at 1,000,000 rows
-    ///   search_under_writes  1,479 MB at 1,000,000 rows (a copy of it, one write at a time)
-    ///   delete_cost          3,129 MB at   500,000 rows (both arms' stores)
-    /// The arithmetic estimate below said 3,552, 3,552 and 1,536: twice too high for the copy and
-    /// twice too low for the deletion case. Rounded up about 5%. Re-measure when the store changes:
-    /// every case report prints env.footprint_peak_delta_mb.
-    static func measuredPeakMB(rows: Int, bytesPerRow: Double) -> Double { Double(rows) * bytesPerRow / 1e6 }
-    static let storeBuildBytesPerRow = 4_500.0
-    static let storeCopyBytesPerRow = 1_600.0
-    static let deleteCostBytesPerRow = 6_600.0
-    /// memory_trace: 4,007 MB at 1,000,000 rows (a copy of the store, every kind indexed into it
-    /// while it is searched, then a compaction; M3 Ultra, exact store). search_while_indexing holds
-    /// the store and one copy of it open at once: two copies' worth.
-    static let memoryTraceBytesPerRow = 4_200.0
-    static let twoStoresBytesPerRow = 2 * storeCopyBytesPerRow
+    /// The most each case allocates, MEASURED: phys_footprint every 50 ms over what the case began with, each
+    /// case in a process of its own on the one-bit store every Mac below 32 GPU cores adopts (M3 Ultra forced to
+    /// it, 2026-12-27, rounded up). No case needs 2.5 GB: vectors and codes are mapped since 0.25, where v11 still
+    /// allowed 4.5 GB for writing the store and left an 8 GB Mac without it and all that is measured on it.
+    /// Every report prints env.footprint_peak_delta_mb; one that outgrows its line here is measured again.
+    static let measuredPeakMB: [PaperCaseID: Double] = [
+        .index_text: 1_600, .coverage: 1_600, .save_edit: 1_600, .store_build: 1_000, .queries: 2_000,
+        .search_while_indexing: 2_400, .search_under_writes: 1_200, .memory_trace: 2_300, .prune_fold: 1_000,
+        .index_media: 1_800, .accelerators: 2_300,
+        .recall: 1_100, .attention: 250, .select: 250]
 
-    /// Exact arithmetic for a dim-768 store: a bf16 row costs 1,536 B and is held TWICE (the host
-    /// flat16 source of truth plus the GPU base matrix); the int4 replica adds ~480 B/row on top.
-    /// This is the number the memory gate compares against free memory, so it must stay arithmetic.
-    static func storePeakMB(rows: Int, quantized: Bool) -> Double {
-        Double(rows) * Double(3072 + (quantized ? 480 : 0)) / 1e6
-    }
+    /// An exact scan reads the whole matrix, 1,536 bytes a row and mapped: not Omni's own memory, and still what has
+    /// to be in RAM for a scan not to read the disk. Beside it 1.1 GB of its own, measured up to 2,000,000 rows.
+    static func scanPeakMB(rows: Int) -> Double { Double(rows) * 1_536 / 1e6 + 1_200 }
 
-    /// Scan-latency ladder (scan_ladder). `{125k, 250k}` on every machine; the 250k rung deliberately
-    /// coincides with Table 3's first row so the cross-machine table ties to the paper at one point.
-    /// Bigger rungs are extras: 500k costs 1.54 GB and has no business on an 8 GB laptop.
+    /// Scan-latency ladder (scan_ladder): four sizes on every Mac, and one more where there are 32 GB for it.
     public static func scanLadder(memoryBytes: Int) -> [Int] {
-        var rungs = [125_000, 250_000]
-        let gib = gibibytes(memoryBytes)
-        if gib >= tier16GiB { rungs.append(500_000) }
-        if gib >= tier24GiB { rungs.append(1_000_000) }
-        if gib >= tier32GiB { rungs.append(2_000_000) }
-        return rungs
+        [125_000, 250_000, 500_000, 1_000_000] + (gibibytes(memoryBytes) >= tier32GiB ? [2_000_000] : [])
     }
 
     /// Selection ladder (select). Selection works on the score vector, not on the matrix, so its rungs
     /// cost 4 B/row rather than 3,072 and the ladder can go an order of magnitude further.
-    public static func selectLadder(memoryBytes: Int) -> [Int] {
-        var rungs = [250_000, 1_000_000]
-        if gibibytes(memoryBytes) >= tier16GiB { rungs.append(4_000_000) }
-        return rungs
-    }
+    public static let selectLadder = [250_000, 1_000_000, 4_000_000]
 
     /// Every case, in RUN ORDER.
     ///
@@ -238,25 +222,26 @@ public enum PaperCaseCatalog {
     /// engine's own query vectors is built at it; at a fixed 768 every Small search (1,024) was a
     /// dimension mismatch answered empty at once, and Small's query rows read 0.01 ms.
     public static func specs(memoryBytes: Int, scale: Double = 1.0, modelDim: Int = 768) -> [PaperCaseSpec] {
-        // What a user sees first, then what the paper's ablations need: indexing, the store every
-        // query and write row runs on, queries, search under load, then the mechanisms.
-        let all = [canary(scale), indexPass(scale), coverage(scale), indexImage(scale), saveEdit(scale),
-                   storeBuild(scale, dim: modelDim), queries(scale), searchWhileIndexing(scale),
-                   searchUnderWrites(scale), gpuApp(scale), memoryTrace(scale),
-                   textLever(scale), sdpa(scale), gate(scale), scan(memoryBytes, scale),
-                   recall(memoryBytes, scale), recallScale(scale), select(memoryBytes, scale), compact(scale),
-                   deleteCost(memoryBytes, scale)]
+        // What a user sees first, then what each mechanism is worth. The Neural Engine last: it compiles, and
+        // on a Mac without one it is half a case.
+        let all = [canary(scale), indexPass(scale), indexMedia(scale), saveEdit(scale),
+                   storeBuildSpec(scale: scale, dim: modelDim), queries(scale), searchWhileIndexing(scale),
+                   searchUnderWrites(scale), gate(scale), scan(memoryBytes, scale), memoryTrace(scale), accelerators(scale),
+                   coverage(scale), indexImage(scale), textLever(scale), sdpa(scale), recall(scale), recallScale(scale),
+                   select(scale), compact(scale), deleteCost(scale)]
         guard let only = onlyCases else { return all.filter { !machineIndependent.contains($0.id) } }
         return all.filter { only.contains($0.id) }
     }
 
-    /// Cases whose numbers come out the same on every Mac, so running them per machine adds time and
-    /// memory pressure and no information. Measured on four Macs in bench-v8 (spread across
-    /// machines, max-min over mean): compaction's bounded peak 0.0% and saving 2.6% (memory
-    /// arithmetic), the deletion slopes 13% compacting and 23% marked dead around 3.3x and 1.3x,
-    /// tail-row narrowing 5.6-6.7%, and recall at scale 0.0% (seeded vectors: a property of the
-    /// code). The paper cites each once; they run only when named (`omni-verify bench --only`).
-    public static let machineIndependent: Set<PaperCaseID> = [.tail_rows, .recall_scale, .compaction, .delete_cost]
+    /// Cases that say the same on every Mac, so a run of them per machine adds minutes and no information. Measured
+    /// on four and five Macs in bench-v8 to v11 (spread across machines, max-min over mean): compaction's bounded peak
+    /// 0.0% and saving 2.6% (memory arithmetic), the deletion slopes 13% compacting and 23% marked dead around 3.3x and
+    /// 1.3x, tail-row narrowing 5.6-6.7%, tags 0.4-3.3% of an image, recall 0.0% (seeded vectors: a property of the
+    /// code), every file searchable after 48% of the pass on all five (the order's doing and the library's, not the
+    /// Mac's). Attention against sequence length is about the hardware and not about Omni, and the two-level selection
+    /// is a sentence. They run only when named (`omni-verify bench --only`).
+    public static let machineIndependent: Set<PaperCaseID> =
+        [.coverage, .index_image, .tail_rows, .attention, .recall, .recall_scale, .select, .compaction, .delete_cost]
 
     /// The shipped shortlist width, from the shipped top-k and the shipped tier. The suite measures
     /// this rather than a width of its own: C is what decides how much the exact stage sees, so a
@@ -282,9 +267,9 @@ public enum PaperCaseCatalog {
         ]).scaled(by: scale)
         return PaperCaseSpec(
             id: .attention, title: "Fused attention curve",
-            deliverable: "Attention kernel time against sequence length, bf16 and fp32 operands",
-            budgetSeconds: 45,
-            arms: [PaperArm("steel_bf16"), PaperArm("steel_fp32")],
+            deliverable: "Attention kernel time against sequence length, bf16, fp16 and fp32 operands",
+            budgetSeconds: 90,
+            arms: [PaperArm("steel_bf16"), PaperArm("steel_fp16"), PaperArm("steel_fp32")],
             params: p,
             // Three n=4888 fp32 tensors of 12x64 heads are ~15 MB each, plus the fused output. Well
             // under any gate, and no store is built, so the case is never memory-blocked.
@@ -342,16 +327,21 @@ public enum PaperCaseCatalog {
             PaperParameter("quiet_seconds", .double(4), unit: .seconds),
         ]).scaled(by: scale)
         return PaperCaseSpec(
-            id: .prune_fold, title: "Can't-win prune and idle fold",
+            id: .prune_fold, title: "Score bound and idle fold",
             deliverable: "Mechanisms table, can't-win prune and idle fold",
             budgetSeconds: 260,
             // Both pairs run against ONE store, toggled between query sets: rebuilding per arm would
             // spend the budget on inserts and would not even be the same rows.
-            arms: [PaperArm("cantwin_off", PaperLeverSet(cantWinGate: false)),
-                   PaperArm("cantwin_on", PaperLeverSet(cantWinGate: true)),
-                   PaperArm("idlefold_off", PaperLeverSet(idleFold: false)),
-                   PaperArm("idlefold_on", PaperLeverSet(idleFold: true))],
-            params: p, arithmeticPeakMB: storePeakMB(rows: base + delta, quantized: false),
+            //
+            // ON THE ONE-BIT FUNNEL ON EVERY MAC (v12), the path both serve. Left to the ship policy, 240,000 rows
+            // are scanned exactly on a wide GPU, where neither has work to save: 0% and 0% on an M3 Ultra, against 27
+            // to 30% and 27 to 32% on the same Mac's funnel (2026-12-27).
+            arms: [PaperArm("build", PaperLeverSet(quantBase: .bits(1))),
+                   PaperArm("cantwin_off", PaperLeverSet(cantWinGate: false, quantBase: .bits(1))),
+                   PaperArm("cantwin_on", PaperLeverSet(cantWinGate: true, quantBase: .bits(1))),
+                   PaperArm("idlefold_off", PaperLeverSet(idleFold: false, quantBase: .bits(1))),
+                   PaperArm("idlefold_on", PaperLeverSet(idleFold: true, quantBase: .bits(1)))],
+            params: p, arithmeticPeakMB: measuredPeakMB[.prune_fold],
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
@@ -364,7 +354,7 @@ public enum PaperCaseCatalog {
             PaperParameter("queries_per_rung", .int(40), scaling: .scaled(minimum: 5)),
         ]).scaled(by: scale)
         return PaperCaseSpec(
-            id: .scan_ladder, title: "Scan latency through the shipped store",
+            id: .scan_ladder, title: "Exact and one-bit scans",
             deliverable: "Scan latency against index size, exact and one-bit funnel",
             budgetSeconds: 360,
             // Every representation is forced, never auto-selected: the ship policy's boundary is a
@@ -385,7 +375,7 @@ public enum PaperCaseCatalog {
             params: p,
             // The SMALLEST rung: each rung is gated again on its own as the case reaches it, so a
             // Mac that cannot hold the top rung still measures the ones it can.
-            arithmeticPeakMB: storePeakMB(rows: scaledLadder.min() ?? 0, quantized: true),
+            arithmeticPeakMB: scanPeakMB(rows: scaledLadder.min() ?? 0),
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
@@ -413,12 +403,12 @@ public enum PaperCaseCatalog {
             budgetSeconds: 1_200,
             arms: [], params: p,
             // The smallest rung; each rung is gated again on its own.
-            arithmeticPeakMB: measuredPeakMB(rows: scaledInt(1_000_000, scale, minimum: 20_000), bytesPerRow: storeBuildBytesPerRow),
+            arithmeticPeakMB: scanPeakMB(rows: scaledInt(1_000_000, scale, minimum: 20_000)),
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
-    private static func recall(_ memoryBytes: Int, _ scale: Double) -> PaperCaseSpec {
-        let rows = gibibytes(memoryBytes) >= tier16GiB ? 500_000 : 250_000
+    private static func recall(_ scale: Double) -> PaperCaseSpec {
+        let rows = 500_000
         let shipped = shippedCandidates
         let p = PaperParams([
             PaperParameter("rows", .int(rows), scaling: .scaled(minimum: 20_000)),
@@ -438,7 +428,7 @@ public enum PaperCaseCatalog {
             budgetSeconds: 600,
             arms: [],
             params: p,
-            arithmeticPeakMB: storePeakMB(rows: scaledInt(rows, scale, minimum: 20_000), quantized: true),
+            arithmeticPeakMB: measuredPeakMB[.recall],
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
@@ -447,8 +437,8 @@ public enum PaperCaseCatalog {
     /// The design says removing a row moves no other row, which is why saving one edited file does
     /// not cost more as the corpus grows. That is a claim about a slope, and the paper asserts it
     /// without measuring it. Two index sizes are the minimum that can measure a slope at all.
-    private static func deleteCost(_ memoryBytes: Int, _ scale: Double) -> PaperCaseSpec {
-        let big = gibibytes(memoryBytes) >= tier16GiB ? 500_000 : 200_000
+    private static func deleteCost(_ scale: Double) -> PaperCaseSpec {
+        let big = 500_000
         let p = PaperParams([
             PaperParameter("ladder", .ints([big / 4, big]), scaling: .scaled(minimum: 10_000)),
             PaperParameter("dim", .int(768)),
@@ -463,13 +453,13 @@ public enum PaperCaseCatalog {
             arms: [PaperArm("tombstone_off", PaperLeverSet(tombstones: false)),
                    PaperArm("tombstone_on", PaperLeverSet(tombstones: true))],
             params: p,
-            arithmeticPeakMB: measuredPeakMB(rows: scaledInt(big, scale, minimum: 10_000), bytesPerRow: deleteCostBytesPerRow),
+            arithmeticPeakMB: scanPeakMB(rows: 2 * scaledInt(big, scale, minimum: 10_000)),
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
-    private static func select(_ memoryBytes: Int, _ scale: Double) -> PaperCaseSpec {
+    private static func select(_ scale: Double) -> PaperCaseSpec {
         let p = PaperParams([
-            PaperParameter("ladder", .ints(selectLadder(memoryBytes: memoryBytes)), scaling: .scaled(minimum: 10_000)),
+            PaperParameter("ladder", .ints(selectLadder), scaling: .scaled(minimum: 10_000)),
             // The SHIPPED width. At 4096 the case measured a shortlist the product does not build,
             // and, worse, one below the row count at which the shipped two-level form engages, so
             // the arm that ships could not have appeared even if it had been included.
@@ -524,7 +514,7 @@ public enum PaperCaseCatalog {
             PaperParameter("warmup_ms", .int(500)),
         ]).scaled(by: scale)
         return PaperCaseSpec(
-            id: .canary, title: "Thermal canary",
+            id: .canary, title: "Clock speed",
             deliverable: "Thermal-drift stamp bracketing the whole suite",
             // Per INVOCATION: this case runs twice, so it costs twice this much.
             budgetSeconds: 20,
@@ -561,6 +551,16 @@ public enum PaperCaseCatalog {
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
+    /// Throughput by kind, pictures, sound and video: text's is `index_text`.
+    private static func indexMedia(_ scale: Double) -> PaperCaseSpec {
+        let p = PaperParams([PaperParameter("passes", .int(5), scaling: .scaled(minimum: 1))]).scaled(by: scale)
+        return PaperCaseSpec(
+            id: .index_media, title: "Index pictures, sound and video",
+            deliverable: "Cost table, indexing rows: pictures a second, seconds of sound and of video indexed in one",
+            budgetSeconds: 180, arms: [], params: p, arithmeticPeakMB: measuredPeakMB[.index_media],
+            requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
+    }
+
     private static func indexImage(_ scale: Double) -> PaperCaseSpec {
         let p = PaperParams([
             // Every generated image twice per arm: 96 samples, the p99 withheld below 100.
@@ -578,7 +578,7 @@ public enum PaperCaseCatalog {
     /// The store every query and write row runs on, built once per run from seeded vectors. Its
     /// shape is a personal index's: many small files, a few very long ones, images among them, a
     /// share of passages repeated across files, and a folder tree to remove a branch of.
-    private static func storeBuild(_ scale: Double, dim: Int) -> PaperCaseSpec {
+    static func storeBuildSpec(scale: Double, dim: Int) -> PaperCaseSpec {
         let p = PaperParams([
             PaperParameter("files", .int(250_000), scaling: .scaled(minimum: 4_000)),
             PaperParameter("dim", .int(dim)),
@@ -593,7 +593,7 @@ public enum PaperCaseCatalog {
             deliverable: "Task table, bulk write row; the store the query and write rows use",
             budgetSeconds: 420,
             arms: [], params: p,
-            arithmeticPeakMB: measuredPeakMB(rows: scaledInt(1_000_000, scale, minimum: 16_000), bytesPerRow: storeBuildBytesPerRow),
+            arithmeticPeakMB: measuredPeakMB[.store_build],
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
@@ -603,13 +603,12 @@ public enum PaperCaseCatalog {
             PaperParameter("warmup_queries", .int(8)),
             PaperParameter("filtered_queries", .int(120), scaling: .scaled(minimum: 10)),
             PaperParameter("identifier_queries", .int(120), scaling: .scaled(minimum: 10)),
-            PaperParameter("leaning_queries", .int(120), scaling: .scaled(minimum: 10)),
             PaperParameter("media_queries", .int(24), scaling: .scaled(minimum: 4)),
             PaperParameter("top_k", .int(VectorStore.shippedTopK)),
         ]).scaled(by: scale)
         return PaperCaseSpec(
             id: .queries, title: "Queries",
-            deliverable: "Task table, query rows: filename, text (encode and search), identifier, a query leaning toward images, filtered, find similar, media",
+            deliverable: "Task table, query rows: filename, text (encode and search), identifier, filtered, find similar, media",
             budgetSeconds: 480,
             // THE APP'S PATH (v10): the filename and identifier lookups and the modality lift run
             // after the scan as they do in the app, so the lexical channel is on for every query row.
@@ -618,60 +617,60 @@ public enum PaperCaseCatalog {
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
-    /// When every file is searchable, against when the pass ends: a few long files queued ahead of
-    /// many short notes, as a new folder with logs and exports in it is. Each long file's first turn
-    /// is small (Indexer.firstWindowBytes) and its rest goes to the end of the queue, so the notes
-    /// behind it do not wait for it.
+    /// When a file can first be found, by turns and with each file read whole: BenchCases.coverageBody.
     private static func coverage(_ scale: Double) -> PaperCaseSpec {
         let p = PaperParams([
-            PaperParameter("short_files", .int(240), scaling: .scaled(minimum: 24)),
-            PaperParameter("long_files", .int(4)),
-            PaperParameter("long_bytes", .int(512 * 1024), scaling: .scaled(minimum: 192 * 1024)),
+            PaperParameter("short_files", .int(600), scaling: .scaled(minimum: 24)),
+            PaperParameter("long_files", .int(11), scaling: .scaled(minimum: 2)),
+            // Long enough that 47% of the text lies past the first turn, as in the library: these notes are longer
+            // than its files, so its own 256 KB would leave 39%.
+            PaperParameter("long_bytes", .int(328 * 1024)),
         ]).scaled(by: scale)
         return PaperCaseSpec(
             id: .coverage, title: "Every file searchable",
-            deliverable: "Indexing rows: when every file of a tree with long files is searchable, and the whole pass",
+            deliverable: "Coverage figure: the share of files that can be found against the share of the pass, by turns and file by file",
             budgetSeconds: 300,
-            arms: [], params: p, arithmeticPeakMB: nil,
+            arms: [PaperArm("turns"), PaperArm("whole")], params: p, arithmeticPeakMB: nil,
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
-    /// Omni and another GPU app on one device, the condition the design is for, with the other app
-    /// as an independent variable: a fixed Metal load at 60 frames a second, sized on each Mac to
-    /// a quarter of a frame alone. Phases, interleaved and rotated each round: the app alone, the
-    /// app while Omni indexes, the app while Omni searches as a user types, and Omni indexing alone.
-    private static func gpuApp(_ scale: Double) -> PaperCaseSpec {
+    /// The GPU against the Neural Engine, and what another app notices of either: BenchCases.acceleratorsBody.
+    private static func accelerators(_ scale: Double) -> PaperCaseSpec {
         let p = PaperParams([
+            PaperParameter("text_files", .int(240), scaling: .scaled(minimum: 24)),
+            PaperParameter("rounds", .int(3), scaling: .scaled(minimum: 1)),
+            PaperParameter("power_rounds", .int(2), scaling: .scaled(minimum: 1)),
+            PaperParameter("power_seconds", .double(9), unit: .seconds, scaling: .scaled(minimum: 3)),
+            PaperParameter("rest_seconds", .double(4), unit: .seconds, scaling: .scaled(minimum: 2)),
+            PaperParameter("searches", .int(150), scaling: .scaled(minimum: 10)),
+            PaperParameter("debounce_s", .double(0.18), unit: .seconds),
             PaperParameter("frame_hz", .int(60)),
             PaperParameter("busy_fraction", .double(0.25)),
-            PaperParameter("phase_seconds", .double(8), unit: .seconds, scaling: .scaled(minimum: 2)),
-            PaperParameter("rounds", .int(2), scaling: .scaled(minimum: 1)),
-            PaperParameter("load_files", .int(60), scaling: .scaled(minimum: 8)),
-            PaperParameter("search_interval_ms", .int(100), unit: .milliseconds),
+            PaperParameter("phase_seconds", .double(6), unit: .seconds, scaling: .scaled(minimum: 2)),
             PaperParameter("top_k", .int(VectorStore.shippedTopK)),
         ]).scaled(by: scale)
+        // Reuse and the skip of identical files off, as beside every load: the work must reach the encoder each time.
+        let load = PaperLeverSet(chunkCache: false, contentDedup: false, globalChunkReuse: false)
         return PaperCaseSpec(
-            id: .gpu_app, title: "Sharing the GPU with another app",
-            deliverable: "A GPU app's frame time alone, while Omni indexes and while it searches; search and indexing beside it",
-            budgetSeconds: 240,
-            // Reuse off, as in search while indexing: the load must reach the encoder every time.
-            arms: [PaperArm("load", PaperLeverSet(chunkCache: false, globalChunkReuse: false))],
-            params: p,
-            arithmeticPeakMB: measuredPeakMB(rows: scaledInt(1_000_000, scale, minimum: 16_000), bytesPerRow: storeCopyBytesPerRow),
-            requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
+            id: .accelerators, title: "GPU and Neural Engine (ANE)",
+            deliverable: "Accelerator table: throughput, energy, a search beside indexing and another app's frames, with the encoder on each",
+            budgetSeconds: 480,
+            arms: [PaperArm("gpu", load), PaperArm("ne", load)], params: p,
+            arithmeticPeakMB: measuredPeakMB[.accelerators],
+            requiresVisionTower: true, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
     private static func searchWhileIndexing(_ scale: Double) -> PaperCaseSpec {
-        // INTERLEAVED, 400 searches an arm: four rounds, the arm order rotating each round. At 120
+        // INTERLEAVED, 300 searches an arm (400 of two arms through v11): four rounds, the arm order rotating each round. At 120
         // searches an arm, run back to back, p99 was the second-largest sample and the arm that drew
         // two stray 30-70 ms searches lost: shaping read +55% on one M3 Ultra run and -104% on the
-        // next. Four hundred puts p99 at the fourth-largest, and rounds spread drift over both arms.
+        // next. Three hundred puts p99 at the third-largest, and rounds spread drift over the arms.
         let p = PaperParams([
             PaperParameter("rounds", .int(4), scaling: .scaled(minimum: 1)),
-            PaperParameter("queries", .int(100), scaling: .scaled(minimum: 10)),
-            PaperParameter("load_files", .int(60), scaling: .scaled(minimum: 8)),
+            PaperParameter("queries", .int(75), scaling: .scaled(minimum: 10)),
             PaperParameter("top_k", .int(VectorStore.shippedTopK)),
             PaperParameter("debounce_s", .double(0.18), unit: .seconds),
+            PaperParameter("idle_gap_s", .double(0.05), unit: .seconds),
         ]).scaled(by: scale)
         return PaperCaseSpec(
             id: .search_while_indexing, title: "Search while indexing",
@@ -680,29 +679,40 @@ public enum PaperCaseCatalog {
             // REUSE OFF IN BOTH ARMS (v8). The load re-indexes the same files, and with the chunk
             // cache and cross-file reuse on, every pass after the first took its vectors from the
             // store: 1,650 files/s with the encoder all but idle, so neither the shaping it was
-            // there to provoke nor the throughput it costs was measured against real work.
-            arms: [PaperArm("unshaped", PaperLeverSet(adaptiveBatch: false, chunkCache: false, globalChunkReuse: false)),
-                   PaperArm("shaped", PaperLeverSet(adaptiveBatch: true, chunkCache: false, globalChunkReuse: false))],
+            // there to provoke nor the throughput it costs was measured against real work. Nor are identical
+            // files skipped (v12): the pictures and clips of the load come round unchanged.
+            //
+            // THREE ARMS (v12). Every search announces itself 180 ms ahead in all of them, as a key pressed
+            // does; `whole` submits each pass in one piece and takes no notice, `layers` submits a few layers
+            // at a time and hands over between them, still taking no notice (which is what a served search
+            // gets, that nobody announces), and `shaped` is what ships: smaller batches and shorter groups
+            // from the announcement on. Two arms with the layers on in both measured the window alone and
+            // called it shaping.
+            arms: [PaperArm("whole", PaperLeverSet(adaptiveBatch: false, chunkCache: false, contentDedup: false, globalChunkReuse: false, layerPace: false)),
+                   PaperArm("layers", PaperLeverSet(adaptiveBatch: false, chunkCache: false, contentDedup: false, globalChunkReuse: false, layerPace: true)),
+                   PaperArm("shaped", PaperLeverSet(adaptiveBatch: true, chunkCache: false, contentDedup: false, globalChunkReuse: false, layerPace: true))],
             params: p,
-            arithmeticPeakMB: measuredPeakMB(rows: scaledInt(1_000_000, scale, minimum: 16_000), bytesPerRow: twoStoresBytesPerRow),
+            arithmeticPeakMB: measuredPeakMB[.search_while_indexing],
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
-    /// The whole process against the cap under a mixed workload: every kind of file indexed into a
-    /// copy of the store while it is searched, then a bulk delete and a compaction.
+    /// The memory setting moved through its range, and the process against it: BenchCases.traceBody.
     private static func memoryTrace(_ scale: Double) -> PaperCaseSpec {
         let p = PaperParams([
             PaperParameter("text_files", .int(200), scaling: .scaled(minimum: 20)),
             PaperParameter("delete_files", .int(50_000), scaling: .scaled(minimum: 800)),
             PaperParameter("search_interval_ms", .int(100), unit: .milliseconds),
+            // The slider's range (AppModel.headroomUsefulCeilingGB), and where a new install has it.
+            PaperParameter("headroom_mb", .ints([0, 1_000, 2_000, 3_000])),
+            PaperParameter("shipped_mb", .int(1_000)),
             PaperParameter("top_k", .int(VectorStore.shippedTopK)),
         ]).scaled(by: scale)
         return PaperCaseSpec(
-            id: .memory_trace, title: "Memory under a mixed workload",
-            deliverable: "Memory rows: peak process memory against the cap while indexing every kind, searching and compacting",
-            budgetSeconds: 600,
-            arms: [], params: p,
-            arithmeticPeakMB: measuredPeakMB(rows: scaledInt(1_000_000, scale, minimum: 16_000), bytesPerRow: memoryTraceBytesPerRow),
+            id: .memory_trace, title: "Memory at each setting",
+            deliverable: "Memory figure: the process against what the setting allows, over its range and over time",
+            budgetSeconds: 900,
+            arms: [PaperArm("load", PaperLeverSet(chunkCache: false, contentDedup: false, globalChunkReuse: false))], params: p,
+            arithmeticPeakMB: measuredPeakMB[.memory_trace],
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 
@@ -718,11 +728,11 @@ public enum PaperCaseCatalog {
             PaperParameter("tail_seconds", .double(3), unit: .seconds),
         ]).scaled(by: scale)
         return PaperCaseSpec(
-            id: .search_under_writes, title: "Search under bulk writes",
-            deliverable: "Task table, search-under-writes rows: re-index, bulk delete, folder removal, kind removal, reclaim",
+            id: .search_under_writes, title: "Search during bulk changes",
+            deliverable: "Bulk change table: how long each takes and the longest a search waits, and one of them without slices",
             budgetSeconds: 600,
             arms: [], params: p,
-            arithmeticPeakMB: measuredPeakMB(rows: scaledInt(1_000_000, scale, minimum: 16_000), bytesPerRow: storeCopyBytesPerRow),
+            arithmeticPeakMB: measuredPeakMB[.search_under_writes],
             requiresVisionTower: false, runsAtBothEnds: false, driftMetricKey: nil)
     }
 

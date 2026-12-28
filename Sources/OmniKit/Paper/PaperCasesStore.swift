@@ -18,9 +18,9 @@ import MLX
 //     that throws still leaves the scratch area empty rather than holding hundreds of megabytes.
 //  2. Cancel is polled between indivisible units - one query, one rep, one 8,192-row insert batch -
 //     and throws. A cancelled case has no result, which is different from a short one.
-//  3. The deadline is cooperative and truncation is honest: a set of queries that did not finish is
-//     DROPPED, never padded, and `truncated` is set so the rates say they cover part of the work.
-//     A metric is emitted only when the samples behind it were actually taken.
+//  3. Every store is built whole and every set of queries is finished, however long this Mac takes; where a
+//     loop may stop at its time box it says how many samples it took (PaperTimeBox). A metric is emitted
+//     only when the samples behind it were actually taken.
 //  4. Bulk is bounded. Row blocks are inserted 8,192 rows at a time (~25 MB host transient at any
 //     rung), each rung's store is discarded before the next is built, and scan_ladder re-checks the free
 //     memory per rung on top of the runner's whole-case gate - the runner sizes that gate on the
@@ -102,29 +102,21 @@ public enum PaperCasesStore {
         let store = try ctx.fs.store(named: name)
         defer { ctx.fs.discard(store, named: name) }
 
-        ctx.progress("building \(baseTarget) base rows")
-        let baseBuilt = try PaperVectors.buildStore(
-            rows: baseTarget, into: store, chunksPerFile: cpf, snippetChars: 0, dim: dim,
-            deadline: ctx.deadline, cancelled: { ctx.isCancelled },
-            progress: { ctx.progress("base \($0)/\(baseTarget) rows") })
-        guard baseBuilt == baseTarget else {
-            out.truncated = true
-            out.note = "the base store did not finish inside the budget (\(baseBuilt) of \(baseTarget) rows)"
-            return out
+        // Written, folded and appended to as a one-bit store: the representation is chosen when a base is built.
+        let (baseBuilt, deltaBuilt) = try ctx.withArm("build") { () throws -> (Int, Int) in
+            ctx.progress("building \(baseTarget) base rows")
+            let base = try PaperVectors.buildStore(
+                rows: baseTarget, into: store, chunksPerFile: cpf, snippetChars: 0, dim: dim,
+                cancelled: { ctx.isCancelled },
+                progress: { ctx.progress("base \($0)/\(baseTarget) rows") })
+            try ctx.checkCancel()
+            // Fold, so every row above is base and everything appended next is delta.
+            _ = store.search(PaperVectors.query(0, dim: dim), filter: SearchFilter(), topK: 10)
+            ctx.progress("appending \(deltaTarget) unfolded delta rows")
+            return (base, try appendRows(store, from: base, to: base + deltaTarget, chunksPerFile: cpf, dim: dim, ctx: ctx, label: "delta"))
         }
-        // Fold, so every row above is base and everything appended next is delta.
-        _ = store.search(PaperVectors.query(0, dim: dim), filter: SearchFilter(), topK: 10)
-
-        ctx.progress("appending \(deltaTarget) unfolded delta rows")
         var cursor = baseBuilt
-        let deltaBuilt = try appendRows(store, from: cursor, to: cursor + deltaTarget,
-                                        chunksPerFile: cpf, dim: dim, ctx: ctx, label: "delta")
         cursor += deltaBuilt
-        guard deltaBuilt == deltaTarget else {
-            out.truncated = true
-            out.note = "the delta did not finish inside the budget (\(deltaBuilt) of \(deltaTarget) rows)"
-            return out
-        }
 
         // --- The prune pair. Two interleaved passes per arm: the first pair is the parity check,
         // the second says whether the answer is repeatable on this machine at all.
@@ -133,7 +125,6 @@ public enum PaperCasesStore {
         for pass in 0 ..< 2 {
             for arm in ["cantwin_off", "cantwin_on"] {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break }
                 ctx.progress("\(arm) - pass \(pass + 1) of 2")
                 let r = try ctx.withArm(arm) {
                     try timedQueries(store, count: queries, dim: dim, queryBase: 0, ctx: ctx,
@@ -145,7 +136,6 @@ public enum PaperCasesStore {
                 // different queries would differ on length alone, and "hits identical: false" is a
                 // claim about the prune, not about the budget.
                 if r.milliseconds.count == queries { dumps[arm, default: []].append(r.dump) }
-                if r.milliseconds.count < queries { out.truncated = true }
             }
         }
         for arm in ["cantwin_off", "cantwin_on"] {
@@ -182,12 +172,7 @@ public enum PaperCasesStore {
         // difference between them is folded-versus-merged and not size.
         for arm in ["idlefold_off", "idlefold_on"] {
             try ctx.checkCancel()
-            guard ctx.remainingSeconds > foldQuietLeadSeconds + quiet else {
-                out.truncated = true
-                out.note = (out.note.map { $0 + "; " } ?? "") + "no budget left for the idle-fold pair"
-                break
-            }
-            let r: PaperTimedQueries? = try ctx.withArm(arm) {
+            let r: PaperTimedQueries = try ctx.withArm(arm) {
                 ctx.progress("\(arm) - settling")
                 // The previous arm's queries must age out of the store's 2 s search-active window, or
                 // the fold this arm is measuring would skip itself for the wrong reason.
@@ -197,14 +182,11 @@ public enum PaperCasesStore {
                 cursor += cpf
                 ctx.progress("\(arm) - quiet \(Int(quiet)) s")
                 try sleepChecked(quiet, ctx)
-                guard ctx.shouldContinue else { return nil }
                 return try timedQueries(store, count: queries, dim: dim, queryBase: 1000, ctx: ctx,
                                         dumpHits: false, label: arm)
             }
-            guard let r, !r.milliseconds.isEmpty else { out.truncated = true; break }
             out.ran(arm)
             out.add("\(arm).p50", r.milliseconds, unit: .milliseconds, arm: arm)
-            if r.milliseconds.count < queries { out.truncated = true }
         }
         if let a = out.metrics.first(where: { $0.key == "idlefold_off.p50" })?.value,
            let b = out.metrics.first(where: { $0.key == "idlefold_on.p50" })?.value, a > 0 {
@@ -248,11 +230,10 @@ public enum PaperCasesStore {
 
         for target in orderedUnique(ladder.map { ($0 / chunksPerFile) * chunksPerFile }) {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { out.truncated = true; break }
             // Per-rung capacity rule on top of the runner's whole-case one, which sizes the SMALLEST
             // rung: each rung runs where this Mac's physical memory holds it (PaperCaseCatalog.fits),
             // whatever is open beside the run.
-            let peakMB = PaperCaseCatalog.storePeakMB(rows: target, quantized: true)
+            let peakMB = PaperCaseCatalog.scanPeakMB(rows: target)
             if !PaperCaseCatalog.fits(peakMB: peakMB, memoryBytes: ctx.memoryBytes) {
                 skippedMemory.append(target)
                 continue
@@ -263,28 +244,20 @@ public enum PaperCasesStore {
             ctx.progress("rung \(target) - building")
             let built = try PaperVectors.buildStore(
                 rows: target, into: store, chunksPerFile: chunksPerFile, snippetChars: 0, dim: dim,
-                deadline: ctx.deadline, cancelled: { ctx.isCancelled },
+                cancelled: { ctx.isCancelled },
                 progress: { ctx.progress("rung \(target) - built \($0) rows") })
-            guard built == target else {
-                // A short store is a different rung, not this one. Discarded rather than reported
-                // under a row count it does not have.
-                ctx.fs.discard(store, named: name)
-                out.truncated = true
-                break
-            }
+            precondition(built == target)   // a cancel throws, and nothing else ends a build early
 
             // COUNTERBALANCED, A B B A in half-size blocks (bench-v10): whatever else the Mac does during
             // the rung (a burst from another app, a clock ramp) falls on both arms alike instead of on
             // whichever ran second. Through v9 the arms ran back to back and one M3 Ultra rung read
             // 1.07x between 0.53x and 0.47x. The base is rebuilt only when the arm changes.
-            var rungOK = true
             var times: [String: [Double]] = [:], bits: [String: Int] = [:], resident: [String: Double] = [:]
             let blocks = arms.count == 2 ? [arms[0], arms[1], arms[1], arms[0]] : arms
             let perBlock = arms.count == 2 ? Swift.max(1, queries / 2) : queries
             var current: String?
             for (b, arm) in blocks.enumerated() {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; rungOK = false; break }
                 let rebuild = arm != current
                 let r = try ctx.withArm(arm) { () -> (times: [Double], bits: Int, residentMB: Double?) in
                     var residentMB: Double?
@@ -314,12 +287,10 @@ public enum PaperCasesStore {
                     return (t.milliseconds, store.baseModeBits, residentMB)
                 }
                 current = arm
-                guard !r.times.isEmpty else { out.truncated = true; rungOK = false; break }
                 out.ran(arm)
                 times[arm, default: []] += r.times
                 bits[arm] = r.bits
                 if let m = r.residentMB, resident[arm] == nil { resident[arm] = m }
-                if r.times.count < perBlock { out.truncated = true }
             }
             for arm in arms {
                 guard let ts = times[arm], !ts.isEmpty else { continue }
@@ -351,7 +322,7 @@ public enum PaperCasesStore {
                                                     + "above one the funnel is ahead"))
                 }
             }
-            if rungOK { completed.append(target) }
+            completed.append(target)
             // Discarded before the next rung is built: two rungs resident at once is exactly the
             // allocation the arithmetic peak was sized to avoid.
             ctx.fs.discard(store, named: name)
@@ -399,7 +370,6 @@ public enum PaperCasesStore {
 
         for n in ladder where n > candidates {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { out.truncated = true; break }
             ctx.progress("n=\(n) - generating scores")
             let scores = MLXArray(PaperVectors.selectionScores(n), [n])
             MLX.eval(scores)
@@ -419,7 +389,6 @@ public enum PaperCasesStore {
             var rungTimes: [String: [Double]] = [:]
             for arm in ctx.spec.arms.map(\.id) {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break }
                 let times = try ctx.withArm(arm) { () -> [Double] in
                     // Built OUTSIDE the timed body: the padding is a fixture, not part of what a
                     // selection costs, and materialising it per rep would measure a concatenate.
@@ -463,7 +432,6 @@ public enum PaperCasesStore {
                     var ts: [Double] = []
                     for rep in 0 ..< reps {
                         try ctx.checkCancel()
-                        guard ctx.shouldContinue else { break }
                         let t = Date()
                         warm = body()
                         MLX.eval(warm)
@@ -472,7 +440,6 @@ public enum PaperCasesStore {
                     }
                     return ts
                 }
-                guard !times.isEmpty else { out.truncated = true; break }
                 out.ran(arm)
                 rungTimes[arm] = times
                 let floorNote = "one read of the score vector: the floor the other strategies "
@@ -480,7 +447,6 @@ public enum PaperCasesStore {
                 out.add(PaperMetric("n\(n).\(arm)_p50", runs: times, unit: .milliseconds,
                                     aggregate: .median, arm: arm,
                                     note: arm == "strided_max" ? floorNote : nil))
-                if times.count < reps { out.truncated = true }
             }
 
             // Whether the shipped form took its two-level path at this rung, or fell back to the
@@ -535,17 +501,15 @@ public enum PaperCasesStore {
         ctx.progress("building \(rows) rows")
         let built = try PaperVectors.buildStore(
             rows: rows, into: store, chunksPerFile: chunksPerFile, snippetChars: 0, dim: dim,
-            deadline: ctx.deadline, cancelled: { ctx.isCancelled },
+            cancelled: { ctx.isCancelled },
             progress: { ctx.progress("built \($0) rows") })
         guard built == rows else { throw PaperCaseError("p20 built \(built) of \(rows) rows") }
 
-        guard let reference = try exactReference(rows: rows, dim: dim, queries: queryCount, ctx: ctx),
-              reference.contains(where: { !$0.isEmpty }) else { out.truncated = true; return out }
+        let reference = try exactReference(rows: rows, dim: dim, queries: queryCount, ctx: ctx)
 
         for bits in bitsList {
             for width in widths {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break }
                 // The grid point IS a multiplier, not a free-floating width: C is reachable only
                 // through the setting the product exposes, so every point on the frontier is a
                 // configuration the product can actually be in.
@@ -564,7 +528,6 @@ public enum PaperCasesStore {
                     var hitSum = 0
                     for q in 0 ..< reference.count {
                         try ctx.checkCancel()
-                        guard ctx.shouldContinue else { break }
                         let qv = PaperVectors.query(q, dim: dim)
                         let t = Date()
                         let hits = store.search(qv, filter: SearchFilter(), topK: searchTopK)
@@ -582,7 +545,6 @@ public enum PaperCasesStore {
                     return (times, recall, store.baseModeBits,
                             VectorStore.candidateCount(topK: VectorStore.shippedTopK))
                 }
-                guard !r.times.isEmpty else { out.truncated = true; continue }
                 out.ran(arm)
                 out.add("\(arm).query_p50", r.times, unit: .milliseconds, arm: arm)
                 // As a percentage, because that is what the unit says. Held as a fraction it
@@ -623,22 +585,20 @@ public enum PaperCasesStore {
         var measured: [Int] = [], skipped: [Int] = []
         for target in p.ints("ladder").map({ ($0 / chunksPerFile) * chunksPerFile }) {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { out.truncated = true; break }
-            let peakMB = PaperCaseCatalog.measuredPeakMB(rows: target, bytesPerRow: PaperCaseCatalog.storeBuildBytesPerRow)
+            let peakMB = PaperCaseCatalog.scanPeakMB(rows: target)
             if !PaperCaseCatalog.fits(peakMB: peakMB, memoryBytes: ctx.memoryBytes) { skipped.append(target); continue }
             // The reference first, then the store: the vectors are a function of their index, so the
             // answer is the same either way, and its slabs no longer sit on top of the store's peak.
-            guard let reference = try exactReference(rows: target, dim: dim, queries: queryCount, ctx: ctx),
-                  reference.contains(where: { !$0.isEmpty }) else { out.truncated = true; break }
+            let reference = try exactReference(rows: target, dim: dim, queries: queryCount, ctx: ctx)
             let name = "recall-n\(target).sqlite"
             let store = try ctx.fs.store(named: name)
             defer { ctx.fs.discard(store, named: name) }
             ctx.progress("\(target) rows - building")
             let built = try PaperVectors.buildStore(
                 rows: target, into: store, chunksPerFile: chunksPerFile, snippetChars: 0, dim: dim,
-                deadline: ctx.deadline, cancelled: { ctx.isCancelled },
+                cancelled: { ctx.isCancelled },
                 progress: { ctx.progress("\(target) rows - built \($0)") })
-            guard built == target else { out.truncated = true; break }
+            precondition(built == target)
             let arm = "n\(target)"
             let r = try ctx.levers.withArm(arm, PaperLeverSet(quantBase: .bits(1), bitCandidateMultiplier: mult)) {
                 () -> (times: [Double], recall: Double) in
@@ -648,7 +608,6 @@ public enum PaperCasesStore {
                 var times: [Double] = [], hitSum = 0
                 for q in 0 ..< reference.count {
                     try ctx.checkCancel()
-                    guard ctx.shouldContinue else { break }
                     let t = Date()
                     let hits = store.search(PaperVectors.query(q, dim: dim), filter: SearchFilter(), topK: searchTopK)
                     times.append(-t.timeIntervalSinceNow * 1000)
@@ -657,7 +616,6 @@ public enum PaperCasesStore {
                 }
                 return (times, times.isEmpty ? 0 : Double(hitSum) / Double(10 * times.count))
             }
-            guard !r.times.isEmpty else { out.truncated = true; break }
             out.ran(arm)
             measured.append(target)
             out.add("\(arm).query_p50", r.times, unit: .milliseconds, arm: arm)
@@ -677,8 +635,7 @@ public enum PaperCasesStore {
     }
 
     /// An exact fp32 top-10 FILES per query over the seeded rows, independent of the store under test.
-    /// nil when the case ran out of time before it finished.
-    static func exactReference(rows: Int, dim: Int, queries: Int, ctx: PaperContext) throws -> [[Int]]? {
+    static func exactReference(rows: Int, dim: Int, queries: Int, ctx: PaperContext) throws -> [[Int]] {
         // THE REFERENCE: an exact fp32 top-10 per query over the same rows, computed independently
         // of the store so it cannot inherit an error from the tier under test. In fp32 slabs on the
         // accelerator rather than on the host, because the host form is rows x dim x queries
@@ -699,7 +656,6 @@ public enum PaperCasesStore {
         var slabStart = 0
         while slabStart < rows {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { return nil }
             let slabEnd = min(rows, slabStart + slabRows)
             flat.removeAll(keepingCapacity: true)
             for r in slabStart ..< slabEnd { flat.append(contentsOf: PaperVectors.vec(r, dim: dim)) }
@@ -754,19 +710,14 @@ public enum PaperCasesStore {
             let armDeletes = arm == "tombstone_off" ? min(deletes, p.int("compact_deletes")) : deletes
             for target in rungs {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break }
                 let name = "p21-\(arm)-n\(target).sqlite"
                 let store = try ctx.fs.store(named: name)
                 ctx.progress("\(arm) rung \(target) - building")
                 let built = try PaperVectors.buildStore(
                     rows: target, into: store, chunksPerFile: perFile, snippetChars: 0, dim: dim,
-                    deadline: ctx.deadline, cancelled: { ctx.isCancelled },
+                    cancelled: { ctx.isCancelled },
                     progress: { ctx.progress("rung \(target) - built \($0) rows") })
-                guard built == target else {
-                    ctx.fs.discard(store, named: name)
-                    out.truncated = true
-                    break
-                }
+                precondition(built == target)
 
                 let r = try ctx.withArm(arm) { () -> (removals: [Double], searches: [Double]) in
                     // One search first, so the resident matrix exists: deleting from a store that
@@ -778,7 +729,6 @@ public enum PaperCasesStore {
                     let stride = max(1, files / max(1, armDeletes))
                     for i in 0 ..< armDeletes {
                         try ctx.checkCancel()
-                        guard ctx.shouldContinue else { break }
                         // Spread across the row space rather than taken from one end: a delete near
                         // the front is what a compacting store pays most for, so deleting from the
                         // tail would measure the cheapest pattern and report it as the cost.
@@ -795,7 +745,6 @@ public enum PaperCasesStore {
                     }
                     return (removals, searches)
                 }
-                guard !r.removals.isEmpty else { out.truncated = true; ctx.fs.discard(store, named: name); continue }
                 out.ran(arm)
                 out.metrics += PaperMetric.distribution("n\(target).delete", samples: r.removals,
                                                         unit: .milliseconds, arm: arm, minimumForP99: 100)
@@ -852,31 +801,24 @@ public enum PaperCasesStore {
         var peaks: [String: [Double]] = [:], walls: [String: [Double]] = [:]
         var freed: [String: [Double]] = [:], dbSizes: [String: [Double]] = [:]
         var pairs = 0
-        var pairSeconds = 0.0
 
-        // Up to two interleaved pairs. The second runs only when the FIRST PAIR'S MEASURED duration
-        // fits in what is left, so the decision comes off a measurement rather than off an estimate
-        // of how long a build takes on an unknown machine.
-        while pairs < 2 {
-            if pairs > 0, ctx.remainingSeconds < pairSeconds * 1.25 { break }
+        // Two interleaved pairs, the second only inside the case's time box.
+        let box = ctx.box()
+        while box.more(pairs, of: 2, atLeast: 1, "pairs") {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { out.truncated = true; break }
-            let pairStart = Date()
-            var pairComplete = true
 
             for arm in arms {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; pairComplete = false; break }
                 let name = "p10-\(arm)-\(pairs).sqlite"
                 let store = try ctx.fs.store(named: name)
-                let sample: PaperCompactSample? = try ctx.withArm(arm) { () -> PaperCompactSample? in
+                let sample = try ctx.withArm(arm) { () -> PaperCompactSample in
                     ctx.progress("\(arm) - building \(target) rows")
                     let built = try PaperVectors.buildStore(
                         rows: target, into: store, chunksPerFile: chunksPerFile,
-                        snippetChars: snippetChars, dim: dim, deadline: ctx.deadline,
+                        snippetChars: snippetChars, dim: dim,
                         cancelled: { ctx.isCancelled },
                         progress: { ctx.progress("\(arm) - built \($0) of \(target) rows") })
-                    guard built == target else { return nil }
+                    precondition(built == target)
 
                     ctx.progress("\(arm) - deleting \(Int(deletedFraction * 100))%")
                     store.deletePaths(PaperVectors.deletionPaths(rows: built, chunksPerFile: chunksPerFile,
@@ -905,20 +847,13 @@ public enum PaperCasesStore {
                                               dbMB: dbBytes / 1_048_576)
                 }
                 ctx.fs.discard(store, named: name)
-                guard let sample else {
-                    // The store did not finish inside the budget: nothing measurable happened, and a
-                    // compaction of a partial store would be a different experiment.
-                    out.truncated = true; pairComplete = false; break
-                }
                 out.ran(arm)
                 peaks[arm, default: []].append(sample.peakDeltaMB)
                 walls[arm, default: []].append(sample.wallSeconds)
                 freed[arm, default: []].append(sample.freedMB)
                 dbSizes[arm, default: []].append(sample.dbMB)
             }
-            guard pairComplete else { break }
             pairs += 1
-            pairSeconds = -pairStart.timeIntervalSinceNow
         }
 
         for arm in arms {
@@ -959,7 +894,6 @@ public enum PaperCasesStore {
         var dump = ""
         for q in 0 ..< count {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { break }
             let qv = PaperVectors.query(queryBase + q, dim: dim)
             let t = Date()
             let hits = store.search(qv, filter: SearchFilter(), topK: searchTopK)
@@ -986,7 +920,6 @@ public enum PaperCasesStore {
         var done = lo
         while done < hi {
             try ctx.checkCancel()
-            if ctx.isExpired { break }
             let next = min(hi, done + step)
             try store.replaceMany(PaperVectors.rows(done, next, chunksPerFile: chunksPerFile,
                                                     snippetChars: 0, dim: dim))

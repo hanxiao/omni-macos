@@ -36,7 +36,7 @@ struct PaperResultSheet: View {
     // MARK: - Pieces
 
     @ViewBuilder private func header(_ report: PaperReport) -> some View {
-        Text("Benchmark \u{00B7} \(report.result.status.rawValue)").font(.headline)
+        Text(report.result.status == .complete ? "Benchmark" : "Benchmark \u{00B7} \(report.result.casesOK) of \(report.result.casesTotal) tests").font(.headline)
         Text(Self.subtitle(report))
             .font(.subheadline).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -117,9 +117,12 @@ struct PaperResultSheet: View {
         v >= 1000 ? String(format: "%.0f", v) : v >= 100 ? String(format: "%.1f", v) : String(format: "%.2f", v)
     }
 
-    @ViewBuilder private func reportBox(_ text: String) -> some View {
-        ScrollView {
-            Text(text)
+    private func reportBox(_ text: String) -> some View {
+        // A list of samples runs to thousands of characters: its beginning here, all of it in Copy, Save and the file.
+        let shown = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.utf8.count > 240 ? $0.prefix(200) + "\u{2026}" : $0 }.joined(separator: "\n")
+        return ScrollView {
+            Text(shown)
                 .font(.caption.monospaced())
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,6 +150,7 @@ struct PaperResultSheet: View {
             }
             Toggle("Full Report", isOn: $showReport).toggleStyle(.button)
             Spacer()
+            delivery(report)
             Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
         }
         // The auto-saved copy, written before this dialog appeared. Stated so that Done, a crash or
@@ -159,6 +163,18 @@ struct PaperResultSheet: View {
         } else {
             Text("Not auto-saved")
                 .font(.caption).foregroundStyle(.orange)
+        }
+    }
+
+    /// Whether this report has gone to the collector, or the button that sends it.
+    @ViewBuilder private func delivery(_ report: PaperReport) -> some View {
+        switch ProfilingService.shared.delivery(report.result.runId) {
+        case .notSent:
+            Button("Send") { model.sendBenchmarkReport() }
+                .help("Send this report to hanxiao.io/omni: chip, memory, macOS version, running conditions and timings")
+        case .waiting: Text("Not sent yet").foregroundStyle(.secondary).help("Sent as soon as there is a connection")
+        case .sent: Text("Sent").foregroundStyle(.secondary)
+        case .refused(let why): Text("Not accepted").foregroundStyle(.secondary).help(why)
         }
     }
 
@@ -180,8 +196,7 @@ struct PaperResultSheet: View {
     static func warnings(_ r: PaperSuiteResult) -> [String] {
         var w: [String] = []
         if r.status != .complete {
-            w.append("PARTIAL RUN (\(r.status.rawValue), \(r.casesOK) of \(r.casesTotal) cases ok). "
-                     + "Do not present this as a complete suite.")
+            w.append("\(r.casesTotal - r.casesOK) of \(r.casesTotal) tests did not finish.")
         }
         if r.scale < 1.0 {
             w.append(String(format: "Smoke run at scale %.3f: every row covers less work than a full run.", r.scale))

@@ -2772,7 +2772,7 @@ public final class VectorStore: @unchecked Sendable {
         exec("PRAGMA mmap_size=268435456;")     // 256MB memory-mapped IO (virtual, demand-paged)
         // Page cache scaled to the user's memory budget: 256MB at the default 6GB cap (the historical
         // value - bulk insert keeps more dirty pages hot), down to 64MB under tight low-end caps.
-        exec("PRAGMA cache_size=-\(OmniMemoryBudget.scaled(anchor6GB: 262_144, floor: 65_536, ceiling: 262_144));")
+        exec("PRAGMA cache_size=-\(OmniMemoryBudget.pageCacheKiB);")
         exec("PRAGMA temp_store=MEMORY;")
         // The browse runs on a SECOND connection (see readerLocked), which is the only thing in
         // this process that can hand this one SQLITE_BUSY. A reader's txn lasts one statement, so
@@ -16187,7 +16187,7 @@ public final class VectorStore: @unchecked Sendable {
         // Re-measured at the benchmark's million-content store (2026-10-09, two runs an arm,
         // interleaved): whole-process compaction peak 4,997 / 5,082 MB in MEMORY mode against
         // 5,178 / 4,971 in FILE mode, 6.8-7.3 s either way. Still nothing to buy.
-        let restoreCache = OmniMemoryBudget.scaled(anchor6GB: 262_144, floor: 65_536, ceiling: 262_144)
+        let restoreCache = OmniMemoryBudget.pageCacheKiB
         if Self.vacuumSmallCache { exec("PRAGMA cache_size=-2000;") }
         let tVac = Date()
         if interruptible { vacuumHandle.withLock { $0 = db } }

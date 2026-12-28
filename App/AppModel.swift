@@ -1439,6 +1439,8 @@ final class AppModel {
 
     /// Every shot, as video. Omni's own data: never crawled.
     nonisolated static let screenHistoryDirectory = ownFolder("Screen History")
+    /// The benchmark's: a run as far as it got, the last finished report, and reports on their way (ProfilingService).
+    nonisolated static let benchmarkDirectory = ownFolder("Benchmark")
     /// One for the process: the recorder writes it, the indexer, the timeline and the served
     /// surfaces read it. Known to the indexer from its first use (ScreenShots), which is before any
     /// pass can name its root.
@@ -2209,6 +2211,14 @@ final class AppModel {
     var lastPaperReport: PaperReport?
     var lastPaperReportText = ""
     var lastPaperReportURL: URL?
+    /// A run that was interrupted or cancelled, to go on with: "7 of 16 done" beside Continue.
+    struct BenchmarkBegun: Equatable { var done: Int; var of: Int }
+    var benchmarkBegun: BenchmarkBegun?
+    /// Runs that have come to an end since launch, and why the last one could not run or stopped: for `omni benchmark`,
+    /// which follows a run from outside.
+    @ObservationIgnored var benchmarkEnded: (count: Int, failure: String?) = (0, nil)
+    /// The running case's title, without its sub-progress.
+    @ObservationIgnored var paperTitle = ""
     func cancelPaperRun() {
         paperCancel?.on = true
         paperPhase = "Cancelling\u{2026}"
@@ -2217,11 +2227,11 @@ final class AppModel {
         // counter was, and the detail line says what the wait actually is: MLX work is not
         // interruptible, so acknowledging takes one indivisible unit - a gemv, or one file's embed.
         paperCaseLine = "cancelling"
-        paperDetail = "finishing the current step, then reporting what completed"
+        paperDetail = "finishing the current step; what is done is kept"
     }
     /// The loaded engine, for the paper run only. `engine` stays private - nothing outside AppModel
-    /// touches it - but the suite must reuse the ALREADY LOADED one: constructing a second would
-    /// double resident VRAM on exactly the 8 GB machine this must not wedge.
+    /// touches it. The suite runs on this one whenever it has every part the suite measures
+    /// (`benchmarkEngine`).
     var paperEngine: OmniEngine? { engine }
     /// Paths the paper run's filesystem refuses to open, in either direction (equal, parent, or
     /// child). The index file, its containing folder (which holds every sidecar), and the live
@@ -2259,6 +2269,8 @@ final class AppModel {
         // racing them.
         if wasIndexing { restartAfterPause = true }
         flushHeldRemovals()
+        // The part of the model that hears, when the run fetched it.
+        if lacksAudioPart, ModelDownloader.hasAudio(in: URL(fileURLWithPath: modelPath)) { Task { await reconcileTowers() } }
         guard let store else { return }
         drainDeferredAfterPass(store)
         // Results shown on screen may have gone stale: every background refresh was suppressed for
@@ -2288,7 +2300,11 @@ final class AppModel {
     /// (Han, 2026-12-02: opt-in, never opt-out): the switch in the Benchmark section is the only
     /// thing that sets it, and nothing asks.
     var shareProfilingResults: Bool = ProfilingService.uploadsEnabled {
-        didSet { if shareProfilingResults != oldValue { ProfilingService.setShareEnabled(shareProfilingResults) } }
+        didSet {
+            guard shareProfilingResults != oldValue else { return }
+            ProfilingService.setShareEnabled(shareProfilingResults)
+            if !shareProfilingResults { ProfilingService.shared.dropWaiting() }
+        }
     }
 
     // MARK: - Developer mode (About Omni: five clicks on the logo)
@@ -3033,11 +3049,12 @@ final class AppModel {
     /// Move the store's scans (and the folder map) between the GPU and the CPU. The store's resident
     /// form is rebuilt for the new unit off the main actor and warmed, as at launch, so no search
     /// pays for it: on the CPU the one-bit funnel takes over from 125k rows, on this GPU from 1M.
-    private func setStoreOffGPU(_ off: Bool) {
-        guard OmniCompute.offGPU != off else { return }
+    @discardableResult
+    func setStoreOffGPU(_ off: Bool) -> Task<Void, Never>? {
+        guard OmniCompute.offGPU != off else { return nil }
         OmniCompute.offGPU = off
-        guard let store, let dim = engine?.dim else { return }
-        Task.detached(priority: .utility) {
+        guard let store, let dim = engine?.dim else { return nil }
+        return Task.detached(priority: .utility) {
             store.computeUnitChanged()
             _ = store.search([Float](repeating: 0, count: dim), topK: 10, markActive: false)
         }

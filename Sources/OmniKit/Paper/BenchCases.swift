@@ -11,6 +11,12 @@ import MLX
 public final class PaperShared: @unchecked Sendable {
     private let lock = NSLock()
     private var built: BenchStore.Built?
+    /// Why the store could not be written, once it has been tried: the cases on it say so instead of each trying.
+    var storeFailure: String? {
+        get { lock.withLock { failure } }
+        set { lock.withLock { failure = newValue } }
+    }
+    private var failure: String?
     public init() {}
     public var builtStore: BenchStore.Built? {
         get { lock.withLock { built } }
@@ -111,7 +117,8 @@ public enum BenchCases {
         case .index_image: imageBody
         case .save_edit: saveBody
         case .coverage: coverageBody
-        case .gpu_app: gpuAppBody
+        case .index_media: mediaBody
+        case .accelerators: acceleratorsBody
         default: nil
         }
     }
@@ -125,13 +132,36 @@ public enum BenchCases {
         "email thread about the office move scheduled for next quarter",
     ]
 
-    static let noStore = "the large store was not built in this run"
+    /// A query's vector as a query typed for the first time gets it: by a pass through the model. The engine keeps the
+    /// vectors of the texts it has seen, so from 2026-10-22 on (`bench-v11` with it) these twelve were encoded once each, and
+    /// a text query was timed without its encoding, beside indexing too, where the pass is what waits.
+    static func encoded(_ text: String, _ engine: OmniEngine) -> [Float] {
+        engine.forgetQueryVectors()
+        return engine.embedQuery(text)
+    }
 
     // MARK: - Writing the large store
 
     static let buildBody: PaperCaseBody = { ctx in
         var out = PaperCaseOutput()
-        let layout = BenchStore.Layout(ctx.params)
+        _ = try buildStore(ctx, BenchStore.Layout(ctx.params), &out)
+        return out
+    }
+
+    /// The store the case is measured on: the one `store_build` wrote, or, in a run taken up after an
+    /// interruption and in a run of a few cases, one written now. The same rows either way.
+    static func bigStore(_ ctx: PaperContext) throws -> BenchStore.Built {
+        if let built = ctx.shared.builtStore { return built }
+        if let why = ctx.shared.storeFailure { throw PaperDependencyMissing("the large store could not be written: " + why) }
+        let spec = PaperCaseCatalog.storeBuildSpec(scale: ctx.scale, dim: ctx.engine.dim)
+        var untimed = PaperCaseOutput()
+        do { return try buildStore(ctx, BenchStore.Layout(spec.params), &untimed) }
+        catch let e as CancellationError { throw e }
+        catch { ctx.shared.storeFailure = "\(error)"; throw PaperDependencyMissing("the large store could not be written: \(error)") }
+    }
+
+    private static func buildStore(_ ctx: PaperContext, _ layout: BenchStore.Layout,
+                                   _ out: inout PaperCaseOutput) throws -> BenchStore.Built {
         let name = "bench-store.sqlite"
         ctx.fs.discard(named: name)
         let store = try ctx.fs.store(named: name)
@@ -140,7 +170,6 @@ public enum BenchCases {
         let batch = 2_048
         while files < layout.files {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { out.truncated = true; break }
             let next = Swift.min(layout.files, files + batch)
             let items = BenchStore.items(layout, Array(files ..< next))
             try store.replaceMany(items)
@@ -158,7 +187,7 @@ public enum BenchCases {
         // Identifiers, as indexing records them: each text file's content key in the dedup table and
         // its invoice number in the identifier index, keyed by that content. Untimed: the write row is
         // the vectors, and an indexed file's identifiers are read at decode, off the store's queue.
-        if files == layout.files {
+        do {
             for at in stride(from: 0, to: files, by: batch) {
                 let ids = Array(at ..< Swift.min(files, at + batch)).filter { layout.identifier($0) != nil }
                 store.recordContentKeys(ids.map { (layout.path($0), layout.contentKey($0), Double(1_700_000_000 + $0), 4_096) })
@@ -187,13 +216,8 @@ public enum BenchCases {
                 bytes += ((try? FileManager.default.attributesOfItem(atPath: base + suffix)[.size] as? Int) ?? 0) ?? 0
             }
         }
-        // Shared only when complete. A store cut short by the budget is a smaller store, and every case
-        // that used it would report its numbers as the full-size store's.
-        if files == layout.files {
-            ctx.shared.builtStore = BenchStore.Built(name: name, layout: layout, files: files, rows: rows)
-        } else {
-            out.note = "the store stopped at \(files) of \(layout.files) files, so the cases that use it are skipped"
-        }
+        let built = BenchStore.Built(name: name, layout: layout, files: files, rows: rows)
+        ctx.shared.builtStore = built
         out.metrics += [
             PaperMetric("write", runs: [Double(rows) / Swift.max(writeSeconds, 0.001)], unit: .chunksPerSecond,
                         aggregate: .single, note: "seeded vectors through replaceMany, no encoder"),
@@ -203,14 +227,14 @@ public enum BenchCases {
             PaperMetric("settle_wall", runs: [settleSeconds], unit: .seconds, aggregate: .single),
             PaperMetric("store_size", runs: [Double(bytes) / 1e6], unit: .megabytes, aggregate: .single),
         ]
-        return out
+        return built
     }
 
     // MARK: - Queries
 
     static let queryBody: PaperCaseBody = { ctx in
         var out = PaperCaseOutput()
-        guard let built = ctx.shared.builtStore else { throw PaperDependencyMissing(noStore) }
+        let built = try bigStore(ctx)
         let corpus = try PaperCasesCompute.corpus(ctx)
         let p = ctx.params
         let topK = p.int("top_k"), textQueries = p.int("text_queries")
@@ -223,6 +247,7 @@ public enum BenchCases {
         // 280-360 ms query per series on a one-bit store (M4 Pro, M4; reproduced forced on the M3
         // Ultra) that no user typing into the app would meet.
         let engine = ctx.engine
+        let share = 1.0 / 9   // of the time box, for each of the nine loops
 
         // THE APP'S PATH: a typed query carries its text, so after the scan the modality lift reads
         // the query's lean, the filename lookup runs when the text looks like a name, and the
@@ -234,21 +259,22 @@ public enum BenchCases {
             out.metrics.append(PaperMetric("filename_index_build", runs: [build], unit: .milliseconds, aggregate: .single))
 
             let cold = timeMs {
-                _ = store.search(engine.embedQuery(queryTexts[0]), topK: topK, markActive: true, textQuery: queryTexts[0])
+                _ = store.search(encoded(queryTexts[0], engine), topK: topK, markActive: true, textQuery: queryTexts[0])
             }
             out.metrics.append(PaperMetric("cold_first_query", runs: [cold], unit: .milliseconds, aggregate: .single))
             for i in 0 ..< p.int("warmup_queries") {
                 let q = queryTexts[i % queryTexts.count]
-                _ = store.search(engine.embedQuery(q), topK: topK, markActive: true, textQuery: q)
+                _ = store.search(encoded(q, engine), topK: topK, markActive: true, textQuery: q)
             }
 
             var endToEnd: [Double] = [], encode: [Double] = [], scan: [Double] = []
+            var box = ctx.box(share)
             for i in 0 ..< textQueries {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break }
+                guard box.more(i, of: textQueries, atLeast: 60, "text_queries") else { break }
                 let q = queryTexts[i % queryTexts.count]
                 var v: [Float] = []
-                let e = timeMs { v = engine.embedQuery(q) }
+                let e = timeMs { v = encoded(q, engine) }
                 let s = timeMs { _ = store.search(v, topK: topK, markActive: true, textQuery: q) }
                 encode.append(e); scan.append(s); endToEnd.append(e + s)
                 if i % 25 == 0 { ctx.progress("text query \(i + 1)/\(textQueries)") }
@@ -260,7 +286,10 @@ public enum BenchCases {
 
             // Filename queries: an explicit `filename:` scope, the query already encoded.
             var named: [Double] = []
-            for i in 0 ..< textQueries where ctx.shouldContinue {
+            box = ctx.box(share)
+            for i in 0 ..< textQueries {
+                try ctx.checkCancel()
+                guard box.more(i, of: textQueries, atLeast: 60, "filename_queries") else { break }
                 let file = Int(BenchStore.mix(UInt64(i) &+ 77) % UInt64(Swift.max(1, built.files)))
                 var f = SearchFilter(); f.filenameQuery = "f\(file)"
                 let v = engine.embedQuery(queryTexts[i % queryTexts.count])
@@ -272,57 +301,45 @@ public enum BenchCases {
             // IDENTIFIER QUERIES: an invoice number typed alone, encoded and searched as typed; the
             // identifier lookup puts the file that holds it first.
             var ident: [Double] = [], found = 0
-            for i in 0 ..< p.int("identifier_queries") where ctx.shouldContinue {
+            box = ctx.box(share)
+            for i in 0 ..< p.int("identifier_queries") {
+                try ctx.checkCancel()
+                guard box.more(i, of: p.int("identifier_queries"), atLeast: 30, "identifier_queries") else { break }
                 var file = Int(BenchStore.mix(UInt64(i) &+ 4_049) % UInt64(Swift.max(1, built.files)))
                 if layout.identifier(file) == nil { file = (file + 1) % built.files }
                 guard let q = layout.identifier(file) else { continue }
                 var hits: [SearchHit] = []
-                ident.append(timeMs { hits = store.search(engine.embedQuery(q), topK: topK, markActive: true, textQuery: q) })
+                ident.append(timeMs { hits = store.search(encoded(q, engine), topK: topK, markActive: true, textQuery: q) })
                 if hits.first?.path == layout.path(file) { found += 1 }
             }
             out.metrics += PaperMetric.distribution("identifier_query", samples: ident, unit: .milliseconds,
                                                     note: "encode and search, an identifier typed alone")
             out.facts.append(PaperFact("identifier_first_hits", "\(found)/\(ident.count)"))
 
-            // A QUERY THAT LEANS TOWARD IMAGES, as a description of something seen does. Its vector is
-            // drawn toward the store's image cone; the scan lifts every media row of a text query to
-            // the text scale (VectorStore.kindScale) in the one pass. Search alone; the first one
-            // builds the per-content lift column and is timed apart.
-            var leaning: [Double] = [], lifted = 0, shown = 0
-            let leaningText = "a photo of a red car at the beach"
-            for i in 0 ..< p.int("leaning_queries") + 1 where ctx.shouldContinue {
-                let v = PaperVectors.leaningQuery(i, dim: layout.dim)
-                var hits: [SearchHit] = []
-                let t = timeMs { hits = store.search(v, topK: topK, markActive: true, textQuery: leaningText) }
-                if i == 0 {
-                    out.metrics.append(PaperMetric("leaning_scan_first", runs: [t], unit: .milliseconds, aggregate: .single,
-                                                   note: "builds the per-content lift column"))
-                } else { leaning.append(t) }
-                for h in hits.prefix(10) { shown += 1; if h.lift > 1 { lifted += 1 } }
-            }
-            out.metrics += PaperMetric.distribution("leaning_scan", samples: leaning, unit: .milliseconds,
-                                                    note: "search alone: one scan, media lifted inside it")
-            // POSITIVE CONTROL: the lift fired - media hits in the leaning queries' top ten carry it.
-            out.facts.append(PaperFact("leaning_lifted_top10", "\(lifted)/\(shown)"))
-
             var filtered: [Double] = []
-            for i in 0 ..< p.int("filtered_queries") where ctx.shouldContinue {
+            box = ctx.box(share)
+            for i in 0 ..< p.int("filtered_queries") {
+                try ctx.checkCancel()
+                guard box.more(i, of: p.int("filtered_queries"), atLeast: 31, "filtered_queries") else { break }
                 var f = SearchFilter(); f.kinds = ["image"]
                 let q = queryTexts[i % queryTexts.count]
-                let v = engine.embedQuery(q)
-                let t = timeMs { _ = store.search(v, filter: f, topK: topK, markActive: true, textQuery: q) }
+                // Encoded and searched, as the rows it is read beside; a scan alone through v11.
+                let t = timeMs { _ = store.search(encoded(q, engine), filter: f, topK: topK, markActive: true, textQuery: q) }
                 if i == 0 {
                     out.metrics.append(PaperMetric("filtered_query_first", runs: [t], unit: .milliseconds,
                                                    aggregate: .single, note: "builds the mask columns"))
                 } else { filtered.append(t) }
             }
             out.metrics += PaperMetric.distribution("filtered_query", samples: filtered, unit: .milliseconds,
-                                                    note: "search alone, the query already encoded")
+                                                    note: "encode and search, images only")
         }
 
         // Find similar and a dropped file carry no text: the app searches their vector alone.
         var similar: [Double] = []
-        for i in 0 ..< textQueries where ctx.shouldContinue {
+        let similarBox = ctx.box(share)
+        for i in 0 ..< textQueries {
+            try ctx.checkCancel()
+            guard similarBox.more(i, of: textQueries, atLeast: 60, "similar_queries") else { break }
             let file = Int(BenchStore.mix(UInt64(i) &+ 991) % UInt64(Swift.max(1, built.files)))
             similar.append(timeMs {
                 if let v = store.fileVector(layout.path(file)) { _ = store.search(v, topK: topK, markActive: true) }
@@ -336,14 +353,15 @@ public enum BenchCases {
             ("audio_query", (0 ..< corpus.spec.audioClips).map(corpus.audioURL), false),
             ("video_query", (0 ..< corpus.spec.videoClips).map(corpus.videoURL), true),
         ]
-        for (label, files, vision) in media where ctx.shouldContinue && !files.isEmpty {
-            if vision, !engine.supportsImages {
-                out.facts.append(PaperFact("\(label)_status", "vision tower not resident")); continue
+        for (label, files, vision) in media where !files.isEmpty {
+            guard vision ? engine.supportsImages : engine.supportsAudio else {
+                out.facts.append(PaperFact("\(label)_status", "\(vision ? "vision" : "audio") tower not resident")); continue
             }
+            let mediaBox = ctx.box(share)
             var samples: [Double] = []
             for i in 0 ..< p.int("media_queries") {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break }
+                guard mediaBox.more(i, of: p.int("media_queries"), atLeast: 8, "\(label)s") else { break }
                 var v: [Float]?
                 let e = timeMs { v = engine.embedFileQuery(files[i % files.count]) }
                 guard let vec = v else { continue }
@@ -361,32 +379,25 @@ public enum BenchCases {
 
     static let loadBody: PaperCaseBody = { ctx in
         var out = PaperCaseOutput()
-        guard let built = ctx.shared.builtStore else { throw PaperDependencyMissing(noStore) }
+        let built = try bigStore(ctx)
         let corpus = try PaperCasesCompute.corpus(ctx)
         let p = ctx.params
         let topK = p.int("top_k"), queries = p.int("queries")
         let store = try ctx.fs.store(named: built.name)
         defer { store.close() }
         warm(store, ctx, built.name)
-        // EDITED COPIES, each one changed before it is re-indexed, as a save changes a file. Re-indexing
-        // the corpus files unchanged was not a load: the store skips a file whose bytes it already
-        // holds, so even with reuse off both arms indexed 1,150 files/s on an M3 Ultra, two orders
-        // of magnitude past what the encoder can do, and the throughput cost read 0.7%.
-        var loadDir = try ctx.fs.scratch(named: "load")
-        if let rp = realpath(loadDir.path, nil) { loadDir = URL(fileURLWithPath: String(cString: rp), isDirectory: true); free(rp) }
-        var load: [String] = []
-        for i in 0 ..< Swift.min(p.int("load_files"), corpus.spec.textFiles) {
-            let dst = loadDir.appendingPathComponent("l\(i).md")
-            try? FileManager.default.removeItem(at: dst)
-            try FileManager.default.copyItem(at: corpus.textFileURL(i), to: dst)
-            load.append(dst.path)
-        }
-        let revision = PaperCounter()
+        // EVERY KIND (v12), in cycles of one mix: through v11 the load was notes saved one at a time, the shortest pass
+        // there is, and what a first pass over a library puts in front of a search - batches of chunks, pictures, a
+        // recording, a video's frames - was never in front of one.
+        let load = try IndexLoad(ctx, corpus, named: "load", mix: .every)
 
+        // The floor: as many searches as an arm gets, at the same pace, with no indexer.
         var idle: [Double] = []
-        for i in 0 ..< queries where ctx.shouldContinue {
+        for i in 0 ..< queries * p.int("rounds") {
+            try ctx.checkCancel()
+            Thread.sleep(forTimeInterval: p.double("idle_gap_s"))
             idle.append(timeMs {
-                _ = store.search(ctx.engine.embedQuery(queryTexts[i % queryTexts.count]), topK: topK, markActive: true)
+                _ = store.search(encoded(queryTexts[i % queryTexts.count], ctx.engine), topK: topK, markActive: true)
             })
         }
         out.metrics += PaperMetric.distribution("idle", samples: idle, unit: .milliseconds, note: "no indexer running")
@@ -397,11 +408,15 @@ public enum BenchCases {
         var indexed: [String: (files: Int, seconds: Double)] = [:]
         out.arms = arms
         let rounds = p.int("rounds")
-        rounds: for round in 0 ..< rounds {
+        // WHOLE ROUNDS, two at least: a round is every arm once, so stopping between two rounds leaves
+        // the arms the same number of searches.
+        let box = ctx.box()
+        var round = 0
+        while box.more(round, of: rounds, atLeast: 2, "rounds") {
+            defer { round += 1 }
             for k in 0 ..< arms.count {
-                let arm = arms[(k + round) % arms.count]   // the order rotates, so neither arm always goes first
+                let arm = arms[(k + round) % arms.count]   // the order rotates, so no arm always goes first
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break rounds }
                 try ctx.withArm(arm) {
                     // THE INDEXER WRITES INTO THE STORE BEING SEARCHED (v8), a fresh copy each round.
                     // It used to write to a store of its own, which measured contention for the
@@ -413,40 +428,19 @@ public enum BenchCases {
                     let target = try ctx.fs.store(named: name)
                     defer { ctx.fs.discard(target, named: name) }
                     warm(target, ctx, name)
-                    let indexer = Indexer(store: target, embedder: ctx.engine)
-                    let stop = PaperFlag(), done = DispatchSemaphore(value: 0)
-                    let finished = PaperCounter()
-                    DispatchQueue.global(qos: .utility).async {
-                        var i = 0
-                        while !stop.isOn {
-                            let path = load[i % load.count]
-                            revision.add()
-                            if let h = FileHandle(forWritingAtPath: path) {
-                                h.seekToEndOfFile()
-                                h.write(Data("\nrevision \(revision.value)\n".utf8))
-                                try? h.close()
-                            }
-                            indexer.update(paths: [path], settings: .paper, force: true)
-                            if !stop.isOn { finished.add() }
-                            i += 1
-                        }
-                        done.signal()
-                    }
-                    let window = Date()
+                    load.start(target, ctx.engine)
                     defer {
-                        let seconds = -window.timeIntervalSinceNow
-                        stop.turnOn(); indexer.cancel(); done.wait(); indexer.resetCancelled()
-                        let prior = indexed[arm] ?? (0, 0)
-                        indexed[arm] = (prior.files + finished.value, prior.seconds + seconds)
+                        let did = load.stop(), prior = indexed[arm] ?? (0, 0)
+                        indexed[arm] = (prior.files + did.files, prior.seconds + did.seconds)
                     }
+                    Thread.sleep(forTimeInterval: 0.5)      // into its stride before the first search
                     for i in 0 ..< queries {
                         try ctx.checkCancel()
-                        guard ctx.shouldContinue else { out.truncated = true; break }
                         ctx.engine.noteInteractive()
                         Thread.sleep(forTimeInterval: p.double("debounce_s"))
                         let q = queryTexts[(round * queries + i) % queryTexts.count]
                         loaded[arm, default: []].append(timeMs {
-                            _ = target.search(ctx.engine.embedQuery(q), topK: topK, markActive: true)
+                            _ = target.search(encoded(q, ctx.engine), topK: topK, markActive: true)
                         })
                         if i % 25 == 0 { ctx.progress("round \(round + 1)/\(rounds), \(arm): query \(i + 1)/\(queries)") }
                     }
@@ -460,18 +454,20 @@ public enum BenchCases {
             guard let (files, seconds) = indexed[arm], seconds > 0 else { continue }
             out.metrics.append(PaperMetric("\(arm).index_rate", runs: [Double(files) / seconds], unit: .filesPerSecond,
                                            aggregate: .single, arm: arm,
-                                           note: "files the indexer finished while the searches ran, over that window"))
+                                           note: "files of the load's finished cycles, over the time those took, the searches running"))
         }
-        if let off = out.metrics.first(where: { $0.key == "unshaped.index_rate" })?.value,
-           let on = out.metrics.first(where: { $0.key == "shaped.index_rate" })?.value, off > 0 {
-            out.metrics.append(PaperMetric.derived("shaping_index_cost", value: 100 * (off - on) / off, unit: .percent,
-                                                   from: ["unshaped.index_rate", "shaped.index_rate"]))
-        }
-        for suffix in ["p50", "p95", "p99"] {
-            func value(_ arm: String) -> Double? { out.metrics.first { $0.key == "\(arm).loaded.\(suffix)" }?.value }
-            if let off = value("unshaped"), let on = value("shaped"), off > 0 {
-                out.metrics.append(PaperMetric.derived("shaping_gain_\(suffix)", value: 100 * (off - on) / off,
-                                                       unit: .percent, from: ["unshaped.loaded.\(suffix)", "shaped.loaded.\(suffix)"]))
+        // Each against whole passes: what submitting a pass a few layers at a time is worth to a search that
+        // comes with no warning (an agent's, a linked Mac's), and what the typing window adds to it.
+        func value(_ key: String) -> Double? { out.metrics.first { $0.key == key }?.value }
+        for (arm, name) in [("layers", "layers"), ("shaped", "shaping")] {
+            if let off = value("whole.index_rate"), let on = value("\(arm).index_rate"), off > 0 {
+                out.metrics.append(PaperMetric.derived("\(name)_index_cost", value: 100 * (off - on) / off, unit: .percent,
+                                                       from: ["whole.index_rate", "\(arm).index_rate"]))
+            }
+            for suffix in ["p50", "p95", "p99"] {
+                guard let off = value("whole.loaded.\(suffix)"), let on = value("\(arm).loaded.\(suffix)"), off > 0 else { continue }
+                out.metrics.append(PaperMetric.derived("\(name)_gain_\(suffix)", value: 100 * (off - on) / off,
+                                                       unit: .percent, from: ["whole.loaded.\(suffix)", "\(arm).loaded.\(suffix)"]))
             }
         }
         return out
@@ -482,7 +478,7 @@ public enum BenchCases {
     /// A search every `interval` on its own thread, timed from the caller's side, until stopped.
     final class Probe: @unchecked Sendable {
         private let lock = NSLock()
-        private var samples: [Double] = []
+        private var samples: [(at: Date, ms: Double)] = []
         private var running = true
         private let done = DispatchSemaphore(value: 0)
         init(_ store: VectorStore, dim: Int, interval: Double) {
@@ -492,14 +488,14 @@ public enum BenchCases {
                     let t = Date()
                     _ = store.search(PaperVectors.query(k % 64, dim: dim), filter: SearchFilter(), topK: 10)
                     let ms = -t.timeIntervalSinceNow * 1000
-                    lock.withLock { samples.append(ms) }
+                    lock.withLock { samples.append((t, ms)) }
                     k += 1
                     Thread.sleep(forTimeInterval: interval)
                 }
                 done.signal()
             }
         }
-        func stop() -> [Double] {
+        func stop() -> [(at: Date, ms: Double)] {
             lock.withLock { running = false }
             done.wait()
             return lock.withLock { samples }
@@ -508,7 +504,7 @@ public enum BenchCases {
 
     static let writesBody: PaperCaseBody = { ctx in
         var out = PaperCaseOutput()
-        guard let built = ctx.shared.builtStore else { throw PaperDependencyMissing(noStore) }
+        let built = try bigStore(ctx)
         let p = ctx.params
         let layout = built.layout
         let interval = Double(p.int("probe_interval_ms")) / 1000
@@ -532,12 +528,18 @@ public enum BenchCases {
                 }
             }),
             ("delete", { store in store.deletePaths(Set(spread(p.int("delete_files")).map(layout.path))) }),
+            // THE SAME DELETE IN ONE PIECE, the arm without the slices: one transaction, one hold of the store's queue.
+            ("delete_whole", { store in
+                let saved = VectorStore.bulkSliceRowsOverride
+                VectorStore.bulkSliceRowsOverride = 1 << 40
+                defer { VectorStore.bulkSliceRowsOverride = saved }
+                store.deletePaths(Set(spread(p.int("delete_files")).map(layout.path)))
+            }),
             ("folder", { store in store.deleteUnderFolder(layout.topFolder(3)) }),
             ("kind", { store in store.deleteKinds(["image"]) }),
         ]
         for (name, op) in scenarios {
             try ctx.checkCancel()
-            guard ctx.shouldContinue else { out.truncated = true; break }
             ctx.progress("\(name): copying the store")
             let copy = "writes-\(name).sqlite"
             try ctx.fs.clone(named: built.name, as: copy)
@@ -547,9 +549,9 @@ public enum BenchCases {
             _ = store.search(PaperVectors.query(0, dim: layout.dim), filter: SearchFilter(), topK: 10)
             ctx.progress("\(name): writing with searches every \(p.int("probe_interval_ms")) ms")
             try measure(name, store, interval: interval, tail: tail, out: &out) { try op(store) }
-            if name == "kind", ctx.shouldContinue, !store.hasVectorCoverage {
+            if name == "kind", !store.hasVectorCoverage {
                 out.facts.append(PaperFact("reclaim_status", "not applicable: the store keeps exact vectors with no coverage claim"))
-            } else if name == "kind", ctx.shouldContinue {
+            } else if name == "kind" {
                 // What turning a kind off leaves behind is holes; the reclaim takes them back.
                 let saved = (VectorStore.holeReclaimFractionOverride, VectorStore.holeReclaimFloorOverride)
                 VectorStore.holeReclaimFractionOverride = 0.000_001
@@ -569,6 +571,11 @@ public enum BenchCases {
             }
             out.facts.append(PaperFact("\(name)_audit", store.coverageAudit() ?? "clean"))
         }
+        if let whole = out.metrics.first(where: { $0.key == "delete_whole.search.max" })?.value,
+           let sliced = out.metrics.first(where: { $0.key == "delete.search.max" })?.value, whole > 0 {
+            out.metrics.append(PaperMetric.derived("slices_gain_max", value: 100 * (whole - sliced) / whole, unit: .percent,
+                                                   from: ["delete_whole.search.max", "delete.search.max"]))
+        }
         return out
     }
 
@@ -583,8 +590,10 @@ public enum BenchCases {
         Thread.sleep(forTimeInterval: tail)
         let samples = probe.stop()
         if let failure { throw failure }
-        out.metrics += PaperMetric.distribution("\(name).search", samples: samples, unit: .milliseconds)
-        if let worst = samples.max() {
+        out.metrics += PaperMetric.distribution("\(name).search", samples: samples.map(\.ms), unit: .milliseconds)
+        // When each began, against the write's start: with the times above, the write as a timeline.
+        out.metrics.append(PaperMetric("\(name).search_at", runs: samples.map { $0.at.timeIntervalSince(t) }, unit: .seconds, aggregate: .maximum))
+        if let worst = samples.map(\.ms).max() {
             out.metrics.append(PaperMetric("\(name).search.max", runs: [worst], unit: .milliseconds, aggregate: .single))
         }
         if name != "idle" {
@@ -594,216 +603,243 @@ public enum BenchCases {
 
     // MARK: - Memory under a mixed workload
 
-    /// phys_footprint every 50 ms, each sample tagged with the phase it fell in.
+    /// phys_footprint every 50 ms, each sample tagged with the phase it fell in, and beside it what the
+    /// process has mapped from files and in memory. The footprint is what Omni costs the Mac; the weights, the
+    /// vectors and the codes are mapped (0.25), pages macOS takes back when it needs them, and are not in it.
     final class FootprintTrace: @unchecked Sendable {
         private let lock = NSLock()
         private var phase = ""
-        private var samples: [(phase: String, mb: Double)] = []
+        private var samples: [(at: Date, phase: String, mb: Double, mapped: Double)] = []
         private var running = true
         private let done = DispatchSemaphore(value: 0)
         init() {
             Thread.detachNewThread { [self] in
                 while lock.withLock({ running }) {
-                    let mb = Double(SystemProbe.footprintBytes()) / 1_048_576
-                    lock.withLock { samples.append((phase, mb)) }
+                    let m = SystemProbe.memorySplit()
+                    lock.withLock { samples.append((Date(), phase, Double(m.footprint) / 1_048_576, Double(m.mapped) / 1_048_576)) }
                     Thread.sleep(forTimeInterval: 0.05)
                 }
                 done.signal()
             }
         }
         func enter(_ p: String) { lock.withLock { phase = p } }
-        func stop() -> [(phase: String, mb: Double)] {
+        func stop() -> [(at: Date, phase: String, mb: Double, mapped: Double)] {
             lock.withLock { running = false }
             done.wait()
             return lock.withLock { samples }
         }
     }
 
-    /// The whole process against the memory cap while everything that allocates runs at once: every
-    /// kind of file indexed (image patches, decoded audio and video frames) into a copy of the
-    /// million-row store, a search every `search_interval_ms` on that store throughout (an encoded
-    /// query, every fourth a find-similar), then a bulk delete and a compaction. Bounding each
-    /// transient on its own does not show their sum stays under the cap (reviewers, ODI 2026).
+    /// The one memory setting, moved through its range, against what the process then takes. At each value every kind of
+    /// file is indexed into a copy of the million-chunk store in one batch, with a search every `search_interval_ms`
+    /// beside it: does what Omni holds stay under what the setting allows, and what does more of it buy. At the value a
+    /// new install has, the timeline goes on through a bulk delete and a compaction. Bounding each transient on its own
+    /// does not show their sum stays under the setting (reviewers, ODI 2026).
     static let traceBody: PaperCaseBody = { ctx in
         var out = PaperCaseOutput()
-        guard let built = ctx.shared.builtStore else { throw PaperDependencyMissing(noStore) }
+        let built = try bigStore(ctx)
         let corpus = try PaperCasesCompute.corpus(ctx)
-        let p = ctx.params
-        let layout = built.layout
+        let p = ctx.params, layout = built.layout
         let name = "trace.sqlite"
         try ctx.fs.clone(named: built.name, as: name)
         let store = try ctx.fs.store(named: name)
         defer { ctx.fs.discard(store, named: name) }
         warm(store, ctx, name)
-        let files = (0 ..< Swift.min(p.int("text_files"), corpus.spec.textFiles)).map { corpus.textFileURL($0).path }
-            + (0 ..< corpus.spec.images).map { corpus.imageURL($0).path }
-            + (0 ..< corpus.spec.audioClips).map { corpus.audioURL($0).path }
-            + (0 ..< corpus.spec.videoClips).map { corpus.videoURL($0).path }
+        let sources = (0 ..< Swift.min(p.int("text_files"), corpus.spec.textFiles)).map(corpus.textFileURL)
+            + (0 ..< corpus.spec.images).map(corpus.imageURL)
+            + (0 ..< corpus.spec.audioClips).map(corpus.audioURL)
+            + (0 ..< corpus.spec.videoClips).map(corpus.videoURL)
+        // New files each time, as beside every load: IndexLoad.
+        var tree = try ctx.fs.scratch(named: "trace-files")
+        if let rp = realpath(tree.path, nil) { tree = URL(fileURLWithPath: String(cString: rp), isDirectory: true); free(rp) }
 
-        // At rest as a running app is: one search has built the GPU base, and the memory follower
-        // has had a tick to count it. bench-v8 sampled "idle" before any search, which left the
-        // base (1.4 GB on an exact store) out of the baseline.
+        // At rest as a running app is: one search has built what a scan reads, and the memory follower has had a tick
+        // to count it.
         _ = store.search(PaperVectors.query(0, dim: layout.dim), filter: SearchFilter(), topK: 10)
-        Thread.sleep(forTimeInterval: 2)
-
-        let trace = FootprintTrace()
-        var traced: [(phase: String, mb: Double)]?
-        defer { if traced == nil { _ = trace.stop() } }
-        trace.enter("idle")
-        Thread.sleep(forTimeInterval: 1)
-
-        trace.enter("index")
         let engine = ctx.engine, topK = p.int("top_k")
         let interval = Double(p.int("search_interval_ms")) / 1000
-        let stop = PaperFlag(), searching = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .userInitiated).async {
-            var k = 0
-            while !stop.isOn {
-                if k % 4 == 3, let v = store.fileVector(layout.path(Int(BenchStore.mix(UInt64(k)) % UInt64(Swift.max(1, built.files))))) {
-                    _ = store.search(v, topK: topK, markActive: true)
-                } else {
-                    _ = store.search(engine.embedQuery(queryTexts[k % queryTexts.count]), topK: topK, markActive: true)
+        let half = Double(ctx.memoryBytes) / 1_048_576 / 2
+        let shipped = p.int("shipped_mb")
+        // ONCE UNMEASURED: the first pass wakes the towers, compiles their kernels and embeds the tags' vocabulary, and all of
+        // that stays. Left in, it was counted against whichever setting came first.
+        ctx.progress("indexing every kind once, not measured")
+        let first = try IndexLoad.copies(sources, in: tree, named: "first")
+        ctx.withArm("load") { _ = Indexer(store: store, embedder: engine).update(paths: first, settings: .profiling, force: true) }
+        try ctx.checkCancel()
+
+        // The shipped value last: its timeline goes on into the delete, which changes the store.
+        let settings = p.ints("headroom_mb").filter { $0 != shipped } + [shipped]
+        defer { ctx.setHeadroom(nil) }
+
+        for mb in settings {
+            try ctx.checkCancel()
+            let above = Double(OmniMemoryBudget.allowedAboveRest(headroom: mb * 1_000_000)) / 1_048_576, files = try IndexLoad.copies(sources, in: tree, named: "h\(mb)")
+            ctx.setHeadroom(mb * 1_000_000)
+            // AT REST AS THE APP RESTS: past the five idle seconds after which it drops its buffer cache and the labels'
+            // matrix (OmniEngine.indexingIdle). And without what the cases before this one freed and the allocator keeps, which is
+            // the benchmark's: after ten of them the process read 896 MB, and 494 with this case alone.
+            engine.indexingIdle()
+            Thread.sleep(forTimeInterval: OmniEngine.idleTrimSeconds + 1)
+            omniClearGPUCache()
+            malloc_zone_pressure_relief(nil, 0)
+            // Omni itself offers no more than keeps it within half of the Mac's memory (AppModel.maxHeadroomGB).
+            let now = Double(SystemProbe.footprintBytes()) / 1_048_576
+            guard mb == shipped || now + Double(omniWorkingFloorBytes + mb * 1_000_000) / 1_048_576 <= half else {
+                out.facts.append(PaperFact("h\(mb)_status", "more than Omni offers on this Mac")); continue
+            }
+            let trace = FootprintTrace(), began = Date(), without = ctx.memory?.zeroSeconds ?? 0
+            var samples: [(at: Date, phase: String, mb: Double, mapped: Double)]?
+            defer { if samples == nil { _ = trace.stop() } }
+            trace.enter("idle")
+            Thread.sleep(forTimeInterval: 1)
+
+            let indexAt = -began.timeIntervalSinceNow
+            trace.enter("index")
+            let stop = PaperFlag(), searching = DispatchSemaphore(value: 0)
+            DispatchQueue.global(qos: .userInitiated).async {
+                var k = 0
+                while !stop.isOn {
+                    if k % 4 == 3, let v = store.fileVector(layout.path(Int(BenchStore.mix(UInt64(k)) % UInt64(Swift.max(1, built.files))))) {
+                        _ = store.search(v, topK: topK, markActive: true)
+                    } else {
+                        _ = store.search(encoded(queryTexts[k % queryTexts.count], engine), topK: topK, markActive: true)
+                    }
+                    k += 1
+                    Thread.sleep(forTimeInterval: interval)
                 }
-                k += 1
-                Thread.sleep(forTimeInterval: interval)
+                searching.signal()
             }
-            searching.signal()
-        }
-        let indexer = Indexer(store: store, embedder: engine)
-        let t0 = Date()
-        var indexedFiles = 0
-        do {
-            defer { stop.turnOn(); searching.wait() }
-            let batch = 16
-            for at in stride(from: 0, to: files.count, by: batch) {
-                try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break }
-                let slice = Array(files[at ..< Swift.min(files.count, at + batch)])
-                indexer.update(paths: slice, settings: .profiling, force: true)
-                indexedFiles += slice.count
-                ctx.progress("indexing every kind, \(indexedFiles)/\(files.count), searching every \(p.int("search_interval_ms")) ms")
+            let indexer = Indexer(store: store, embedder: engine)
+            let tokens0 = engine.tokensProcessed, t0 = Date()
+            do {
+                defer { stop.turnOn(); searching.wait() }
+                ctx.progress("indexing every kind with \(String(format: "%.1f", Double(mb) / 1000)) GB of headroom")
+                let watch = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+                watch.schedule(deadline: .now() + 0.1, repeating: 0.1)
+                watch.setEventHandler { @Sendable in if ctx.isCancelled { indexer.cancel() } }
+                watch.resume()
+                defer { watch.cancel() }
+                ctx.withArm("load") { _ = indexer.update(paths: files, settings: .profiling, force: true) }
             }
-        }
-        let indexSeconds = -t0.timeIntervalSinceNow
+            try ctx.checkCancel()
+            let indexSeconds = -t0.timeIntervalSinceNow
+            out.metrics.append(PaperMetric("h\(mb).index", runs: [Double(files.count) / indexSeconds], unit: .filesPerSecond, aggregate: .single))
+            out.facts.append(PaperFact("h\(mb)_tokens", engine.tokensProcessed - tokens0))
+            // macOS out of memory takes the headroom, as in the app: this value was then not the one measured.
+            if let taken = ctx.memory?.zeroSeconds, taken > without { out.facts.append(PaperFact("h\(mb)_without_headroom_s", String(format: "%.0f", taken - without))) }
 
-        var compactSeconds = 0.0
-        if ctx.shouldContinue {
-            trace.enter("compact")
-            ctx.progress("deleting and compacting")
-            let n = Swift.min(p.int("delete_files"), built.files)
-            let doomed = (0 ..< n).map { layout.path(Int((Double($0) + 0.5) * Double(built.files) / Double(n))) }
-            let t1 = Date()
-            store.deletePaths(Set(doomed))
-            _ = store.compact(minFreeRatio: 0.05)
-            compactSeconds = -t1.timeIntervalSinceNow
-        }
-        let samples = trace.stop()
-        traced = samples
+            var compactAt: Double?
+            if mb == shipped {
+                compactAt = -began.timeIntervalSinceNow
+                trace.enter("compact")
+                ctx.progress("deleting and compacting")
+                let n = Swift.min(p.int("delete_files"), built.files)
+                let t1 = Date()
+                store.deletePaths(Set((0 ..< n).map { layout.path(Int((Double($0) + 0.5) * Double(built.files) / Double(n))) }))
+                _ = store.compact(minFreeRatio: 0.05)
+                out.metrics.append(PaperMetric("compact_wall", runs: [-t1.timeIntervalSinceNow], unit: .seconds, aggregate: .single))
+            }
+            let taken = trace.stop()
+            samples = taken
 
-        func peak(_ phase: String?) -> Double? {
-            samples.filter { phase == nil || $0.phase == phase }.map(\.mb).max()
-        }
-        for phase in ["idle", "index", "compact"] {
-            if let v = peak(phase) {
-                out.metrics.append(PaperMetric("\(phase).peak", runs: [v], unit: .megabytes, aggregate: .single,
+            func peak(_ phase: String?) -> Double { taken.filter { phase == nil || $0.phase == phase }.map(\.mb).max() ?? 0 }
+            let rest = peak("idle"), allowed = rest + above
+            out.metrics += [
+                PaperMetric("h\(mb).rest", runs: [rest], unit: .megabytes, aggregate: .single),
+                PaperMetric("h\(mb).peak", runs: [peak("index")], unit: .megabytes, aggregate: .single),
+                PaperMetric("h\(mb).allowed", runs: [allowed], unit: .megabytes, aggregate: .single,
+                            note: "at rest, and the limits the setting gives the arrays, the decoded media and the page cache"),
+            ]
+            // The timeline, a sample every tenth of a second or as many as make 600.
+            let every = Swift.max(2, taken.count / 600)
+            let thin = stride(from: 0, to: taken.count, by: every).map { i in taken[i ..< Swift.min(i + every, taken.count)].max { $0.mb < $1.mb }! }
+            out.metrics.append(PaperMetric("h\(mb).trace", runs: thin.map(\.mb), unit: .megabytes, aggregate: .maximum))
+            out.metrics.append(PaperMetric("h\(mb).trace_at", runs: thin.map { $0.at.timeIntervalSince(began) }, unit: .seconds, aggregate: .maximum))
+            guard mb == shipped else { continue }
+            out.metrics.append(PaperMetric("trace_mapped", runs: thin.map(\.mapped), unit: .megabytes, aggregate: .maximum))
+            for phase in ["idle", "index", "compact"] {
+                out.metrics.append(PaperMetric("\(phase).peak", runs: [peak(phase)], unit: .megabytes, aggregate: .single,
                                                note: "highest phys_footprint while \(phase == "idle" ? "nothing ran" : phase + " ran")"))
+                out.metrics.append(PaperMetric("\(phase).mapped", runs: [taken.filter { $0.phase == phase }.map(\.mapped).max() ?? 0],
+                                               unit: .megabytes, aggregate: .single,
+                                               note: "file pages mapped and in memory beside it, which macOS takes back when it needs them"))
             }
+            out.metrics += [
+                PaperMetric("peak", runs: [peak(nil)], unit: .megabytes, aggregate: .single),
+                PaperMetric("budget", runs: [allowed], unit: .megabytes, aggregate: .single),
+                PaperMetric.derived("peak_over_budget", value: peak(nil) - allowed, unit: .megabytes, from: ["peak", "budget"],
+                                    note: "above zero: the process went past what the setting promises"),
+                PaperMetric("index_at", runs: [indexAt], unit: .seconds, aggregate: .single),
+                PaperMetric("compact_at", runs: [compactAt ?? 0], unit: .seconds, aggregate: .single),
+            ]
         }
-        if let all = peak(nil), let rest = peak("idle") {
-            // The app's own promise: what it holds at rest (the model, the index on the GPU and the
-            // host, the app itself) plus the working floor one batch needs plus the headroom. The
-            // headroom is the run's pin, read back from the budget the app derives from it.
-            let headroomMB = Double(OmniMemoryBudget.capBytes - omniBudgetBaseBytes) / 1_048_576
-            let budgetMB = rest + Double(omniWorkingFloorBytes) / 1_048_576 + headroomMB
-            out.metrics.append(PaperMetric("peak", runs: [all], unit: .megabytes, aggregate: .single))
-            out.metrics.append(PaperMetric("budget", runs: [budgetMB], unit: .megabytes, aggregate: .single,
-                                           note: "at rest, plus the working floor, plus the headroom"))
-            out.metrics.append(PaperMetric("headroom", runs: [headroomMB], unit: .megabytes, aggregate: .single))
-            out.metrics.append(PaperMetric.derived("peak_over_budget", value: all - budgetMB, unit: .megabytes,
-                                                   from: ["peak", "budget"],
-                                                   note: "above zero: the process went past what the setting promises"))
-            // The trace itself, one sample in ten (every 0.5 s), for the figure.
-            let thinned = stride(from: 0, to: samples.count, by: 10).map { samples[$0].mb }
-            out.metrics.append(PaperMetric("trace", runs: thinned, unit: .megabytes, aggregate: .maximum,
-                                           note: "phys_footprint every 0.5 s: idle, index while searching, compact"))
-        }
-        out.metrics.append(PaperMetric("index_wall", runs: [indexSeconds], unit: .seconds, aggregate: .single))
-        out.metrics.append(PaperMetric("compact_wall", runs: [compactSeconds], unit: .seconds, aggregate: .single))
-        out.facts.append(PaperFact("indexed_files", indexedFiles))
+        out.facts.append(PaperFact("indexed_files", sources.count))
         return out
     }
 
     // MARK: - Every file searchable
 
-    /// A tree of short notes with a few long files queued ahead of them (the long folder and its
-    /// files are the newest, so the walk takes them first), indexed from empty. The time at which
-    /// every file has its first chunk stored, against the end of the pass.
+    /// A folder of notes with a few long files spread among them, indexed from empty twice: by turns, as Omni does (the
+    /// first 64 KB of each file, the rest after everybody's), and each file whole before the next. The share of files
+    /// that can be found, as the pass goes on. The mix is a real library's (9.1 million chunks of text): 1.8% of the files
+    /// run past their first turn, and what lies past it is 47% of all chunks.
     static let coverageBody: PaperCaseBody = { ctx in
         var out = PaperCaseOutput()
         let corpus = try PaperCasesCompute.corpus(ctx)
         let p = ctx.params
         var root = try ctx.fs.scratch(named: "coverage")
         if let rp = realpath(root.path, nil) { root = URL(fileURLWithPath: String(cString: rp), isDirectory: true); free(rp) }
-        let notes = root.appendingPathComponent("notes", isDirectory: true)
-        let long = root.appendingPathComponent("long", isDirectory: true)
         let fm = FileManager.default
-        try fm.createDirectory(at: notes, withIntermediateDirectories: true)
-        try fm.createDirectory(at: long, withIntermediateDirectories: true)
-        let shortCount = Swift.min(p.int("short_files"), corpus.spec.textFiles)
-        let older = Date().addingTimeInterval(-86_400), newer = Date()
-        for i in 0 ..< shortCount {
-            let dst = notes.appendingPathComponent("n\(i).md")
+        let short = Swift.min(p.int("short_files"), corpus.spec.textFiles), long = p.int("long_files"), total = short + long
+        var texts: [URL] = []
+        for i in 0 ..< short {
+            let dst = root.appendingPathComponent("n\(i).md")
             try fm.copyItem(at: corpus.textFileURL(i), to: dst)
-            try fm.setAttributes([.modificationDate: older], ofItemAtPath: dst.path)
+            texts.append(dst)
         }
-        let longCount = p.int("long_files"), longBytes = p.int("long_bytes")
-        for j in 0 ..< longCount {
-            let dst = long.appendingPathComponent("l\(j).md")
-            try PaperCorpus.filler(characters: longBytes, stream: 0xC0FE_0000 &+ UInt64(j)).write(to: dst, atomically: true, encoding: .utf8)
-            try fm.setAttributes([.modificationDate: newer], ofItemAtPath: dst.path)
+        for j in 0 ..< long {
+            let dst = root.appendingPathComponent("l\(j).md")
+            try PaperCorpus.filler(characters: p.int("long_bytes"), stream: 0xC0FE_0000 &+ UInt64(j)).write(to: dst, atomically: true, encoding: .utf8)
+            texts.insert(dst, at: Swift.min(texts.count, Int((Double(j) + 0.5) * Double(total) / Double(long))))
         }
-        try fm.setAttributes([.modificationDate: older], ofItemAtPath: notes.path)
-        try fm.setAttributes([.modificationDate: newer], ofItemAtPath: long.path)
-        let total = shortCount + longCount
+        // Read in this order: the newest first.
+        let now = Date()
+        for (i, url) in texts.enumerated() { try fm.setAttributes([.modificationDate: now.addingTimeInterval(-60 * Double(i + 1))], ofItemAtPath: url.path) }
 
-        let name = "coverage.sqlite"
-        let store = try ctx.fs.store(named: name)
-        defer { ctx.fs.discard(store, named: name) }
-        let indexer = Indexer(store: store, embedder: ctx.engine)
-        final class Marks: @unchecked Sendable {
-            let lock = NSLock(); var all: Double?; var half: Double?; var embedded = 0
-        }
-        let marks = Marks()
-        let t0 = Date()
-        ctx.progress("indexing \(longCount) long files ahead of \(shortCount) notes")
-        indexer.index(roots: [root], settings: .paper, force: false) { prog in
-            let t = -t0.timeIntervalSinceNow
-            marks.lock.withLock {
-                marks.embedded = Swift.max(marks.embedded, prog.embedded)
-                if marks.half == nil, prog.embedded * 2 >= total { marks.half = t }
-                if marks.all == nil, prog.embedded >= total { marks.all = t }
+        final class Marks: @unchecked Sendable { let lock = NSLock(); var points: [(t: Double, n: Int)] = [] }
+        let saved = Indexer.firstWindowBytes
+        defer { Indexer.firstWindowBytes = saved }
+        out.arms = ["turns", "whole"]
+        for arm in out.arms {
+            try ctx.checkCancel()
+            Indexer.firstWindowBytes = arm == "turns" ? saved : Int.max
+            let name = "coverage-\(arm).sqlite"
+            let store = try ctx.fs.store(named: name)
+            defer { ctx.fs.discard(store, named: name) }
+            let indexer = Indexer(store: store, embedder: ctx.engine), marks = Marks(), t0 = Date()
+            ctx.progress(arm == "turns" ? "indexing by turns" : "indexing each file whole")
+            indexer.index(roots: [root], settings: .paper, force: false) { prog in
+                let t = -t0.timeIntervalSinceNow
+                marks.lock.withLock { if prog.embedded > (marks.points.last?.n ?? 0) { marks.points.append((t, prog.embedded)) } }
+            }
+            let pass = -t0.timeIntervalSinceNow, points = marks.lock.withLock { marks.points }
+            out.metrics += [
+                PaperMetric("\(arm).pass", runs: [pass], unit: .seconds, aggregate: .single, arm: arm),
+                PaperMetric("\(arm).at", runs: points.map { 100 * $0.t / pass }, unit: .percent, aggregate: .maximum, arm: arm, note: "of the pass"),
+                PaperMetric("\(arm).searchable", runs: points.map { 100 * Double($0.n) / Double(total) }, unit: .percent, aggregate: .maximum, arm: arm, note: "of the files"),
+            ]
+            for share in [50, 90, 100] {
+                guard let hit = points.first(where: { $0.n * 100 >= share * total }) else { continue }
+                out.metrics.append(PaperMetric("\(arm).searchable_\(share)", runs: [100 * hit.t / pass], unit: .percent, aggregate: .single, arm: arm, note: "of the pass"))
             }
         }
-        let pass = -t0.timeIntervalSinceNow
-        let (all, half, embedded) = marks.lock.withLock { (marks.all, marks.half, marks.embedded) }
         out.facts.append(PaperFact("files", total))
-        out.facts.append(PaperFact("files_searchable", embedded))
-        out.facts.append(PaperFact("long_text_bytes", longCount * longBytes))
-        if let all {
-            out.metrics.append(PaperMetric("all_searchable", runs: [all], unit: .seconds, aggregate: .single,
-                                           note: "every file has its first chunk stored"))
-            out.metrics.append(PaperMetric.derived("searchable_share_of_pass", value: 100 * all / Swift.max(pass, 0.001),
-                                                   unit: .percent, from: ["all_searchable", "pass"]))
-        } else {
-            out.note = "\(embedded) of \(total) files became searchable"
-        }
-        if let half { out.metrics.append(PaperMetric("half_searchable", runs: [half], unit: .seconds, aggregate: .single)) }
-        out.metrics.append(PaperMetric("pass", runs: [pass], unit: .seconds, aggregate: .single,
-                                       note: "the whole pass, every long file read to its end"))
+        let sizes = texts.map { (try? fm.attributesOfItem(atPath: $0.path)[.size] as? Int) ?? 0 }
+        out.facts.append(PaperFact("past_first_turn_pct", String(format: "%.0f", 100 * Double(sizes.map { max(0, $0 - saved) }.reduce(0, +)) / Double(max(1, sizes.reduce(0, +))))))
         return out
     }
 
-    // MARK: - Sharing the GPU with another app
+    // MARK: - Another app on the GPU
 
     /// Another app's GPU work, in this process on its own Metal queue (as a second app's would be,
     /// beside MLX's): a fixed compute kernel committed once a frame at `hz`, sized on this Mac to
@@ -900,139 +936,6 @@ public enum BenchCases {
         }
     }
 
-    static let gpuAppBody: PaperCaseBody = { ctx in
-        var out = PaperCaseOutput()
-        guard let built = ctx.shared.builtStore else { throw PaperDependencyMissing(noStore) }
-        let corpus = try PaperCasesCompute.corpus(ctx)
-        let p = ctx.params
-        guard let app = GPUApp(hz: p.int("frame_hz")) else {
-            out.note = "no Metal device for the other app's load"
-            return out
-        }
-        let target = 1000 * app.period * p.double("busy_fraction")
-        ctx.progress("sizing the other app's frame to \(String(format: "%.1f", target)) ms")
-        let sized = app.calibrate(targetMs: target)
-        out.facts.append(PaperFact("app_iterations", Int(sized.iterations)))
-        out.facts.append(PaperFact("app_frame_alone_calibrated_ms", String(format: "%.2f", sized.ms)))
-        out.facts.append(PaperFact("app_frame_period_ms", String(format: "%.2f", 1000 * app.period)))
-
-        let store = try ctx.fs.store(named: built.name)
-        defer { store.close() }
-        warm(store, ctx, built.name)
-        var loadDir = try ctx.fs.scratch(named: "gpuapp-load")
-        if let rp = realpath(loadDir.path, nil) { loadDir = URL(fileURLWithPath: String(cString: rp), isDirectory: true); free(rp) }
-        var load: [String] = []
-        for i in 0 ..< Swift.min(p.int("load_files"), corpus.spec.textFiles) {
-            let dst = loadDir.appendingPathComponent("g\(i).md")
-            try FileManager.default.copyItem(at: corpus.textFileURL(i), to: dst)
-            load.append(dst.path)
-        }
-        let revision = PaperCounter()
-        let seconds = p.double("phase_seconds"), topK = p.int("top_k")
-        let interval = Double(p.int("search_interval_ms")) / 1000
-
-        /// Omni indexing edited files into a store of its own for `seconds`: files finished.
-        func indexFor(_ seconds: Double, round: Int, tag: String) throws -> Int {
-            let name = "gpuapp-\(tag)-\(round).sqlite"
-            let target = try ctx.fs.store(named: name)
-            defer { ctx.fs.discard(target, named: name) }
-            let indexer = Indexer(store: target, embedder: ctx.engine)
-            let stop = PaperFlag(), finished = PaperCounter(), done = DispatchSemaphore(value: 0)
-            DispatchQueue.global(qos: .utility).async {
-                var i = 0
-                while !stop.isOn {
-                    let path = load[i % load.count]
-                    revision.add()
-                    if let h = FileHandle(forWritingAtPath: path) {
-                        h.seekToEndOfFile()
-                        h.write(Data("\nrevision \(revision.value)\n".utf8))
-                        try? h.close()
-                    }
-                    indexer.update(paths: [path], settings: .paper, force: true)
-                    if !stop.isOn { finished.add() }
-                    i += 1
-                }
-                done.signal()
-            }
-            let deadline = Date().addingTimeInterval(seconds)
-            while Date() < deadline, ctx.shouldContinue { Thread.sleep(forTimeInterval: 0.05) }
-            stop.turnOn(); indexer.cancel(); done.wait(); indexer.resetCancelled()
-            return finished.value
-        }
-
-        var frames: [String: [Double]] = [:]
-        var searches: [Double] = []
-        var indexed: [String: (files: Int, seconds: Double)] = [:]
-        let phases = ["alone", "indexing", "searching", "index_alone"]
-        out.arms = ["load"]
-        let rounds = p.int("rounds")
-        try ctx.withArm("load") {
-            rounds: for round in 0 ..< rounds {
-                for k in 0 ..< phases.count {
-                    let phase = phases[(k + round) % phases.count]   // the order rotates each round
-                    try ctx.checkCancel()
-                    guard ctx.shouldContinue else { out.truncated = true; break rounds }
-                    ctx.progress("round \(round + 1)/\(rounds): \(phase)")
-                    switch phase {
-                    case "alone":
-                        app.start()
-                        Thread.sleep(forTimeInterval: seconds)
-                        frames["alone", default: []] += app.stop()
-                    case "indexing":
-                        app.start()
-                        let t = Date()
-                        let files = try indexFor(seconds, round: round, tag: "with")
-                        let elapsed = -t.timeIntervalSinceNow
-                        frames["indexing", default: []] += app.stop()
-                        let prior = indexed["with_app"] ?? (0, 0)
-                        indexed["with_app"] = (prior.files + files, prior.seconds + elapsed)
-                    case "searching":
-                        app.start()
-                        let deadline = Date().addingTimeInterval(seconds)
-                        var k = 0
-                        while Date() < deadline, ctx.shouldContinue {
-                            let q = queryTexts[k % queryTexts.count]
-                            ctx.engine.noteInteractive()
-                            searches.append(timeMs {
-                                _ = store.search(ctx.engine.embedQuery(q), topK: topK, markActive: true, textQuery: q)
-                            })
-                            k += 1
-                            Thread.sleep(forTimeInterval: interval)
-                        }
-                        frames["searching", default: []] += app.stop()
-                        ctx.engine.endInteractive()   // the next phase starts as if the typing had stopped
-                    default:
-                        let t = Date()
-                        let files = try indexFor(seconds, round: round, tag: "alone")
-                        let elapsed = -t.timeIntervalSinceNow
-                        let prior = indexed["alone"] ?? (0, 0)
-                        indexed["alone"] = (prior.files + files, prior.seconds + elapsed)
-                    }
-                }
-            }
-        }
-        let periodMs = 1000 * app.period
-        for phase in ["alone", "indexing", "searching"] {
-            guard let f = frames[phase], !f.isEmpty else { continue }
-            out.metrics += PaperMetric.distribution("\(phase).frame", samples: f, unit: .milliseconds,
-                                                    note: "the other app's frame, commit to completion")
-            out.metrics.append(PaperMetric("\(phase).missed", runs: [100 * Double(f.filter { $0 > periodMs }.count) / Double(f.count)],
-                                           unit: .percent, aggregate: .single, note: "frames longer than the frame period"))
-        }
-        out.metrics += PaperMetric.distribution("searching.search", samples: searches, unit: .milliseconds,
-                                                note: "encode and search, a query every \(p.int("search_interval_ms")) ms, the other app running")
-        for (key, v) in indexed where v.seconds > 0 {
-            out.metrics.append(PaperMetric("index_rate.\(key)", runs: [Double(v.files) / v.seconds], unit: .filesPerSecond,
-                                           aggregate: .single))
-        }
-        if let alone = out.metrics.first(where: { $0.key == "index_rate.alone" })?.value,
-           let with = out.metrics.first(where: { $0.key == "index_rate.with_app" })?.value, alone > 0 {
-            out.metrics.append(PaperMetric.derived("index_cost", value: 100 * (alone - with) / alone, unit: .percent,
-                                                   from: ["index_rate.alone", "index_rate.with_app"]))
-        }
-        return out
-    }
-
     // MARK: - Index one image
 
     static let imageBody: PaperCaseBody = { ctx in
@@ -1055,12 +958,13 @@ public enum BenchCases {
         // same image back to back, so what else the Mac does falls on both alike. Through v9 every
         // tags-off image came before every tags-on one.
         var samples: [String: [Double]] = [:], paired: [Double] = []
+        let box = ctx.box()
         rounds: for r in 0 ..< rounds {
             for (i, url) in images.enumerated() {
+                guard box.more(r * images.count + i, of: rounds * images.count, atLeast: 24, "images") else { break rounds }
                 var pair: [String: Double] = [:]
                 for arm in ((i + r) % 2 == 0 ? arms : arms.reversed()) {
                     try ctx.checkCancel()
-                    guard ctx.shouldContinue else { out.truncated = true; break rounds }
                     ctx.engine.tagger = arm == "tags_on" ? savedTagger : nil
                     let t = ctx.withArm(arm) { timeMs { indexers[arm]!.update(paths: [url.path], settings: .paperMedia, force: true) } }
                     samples[arm, default: []].append(t)
@@ -1117,10 +1021,11 @@ public enum BenchCases {
         // under both arms back to back, so a burst from another app falls on both. Through v9 every
         // reuse-off save came before every reuse-on one.
         var samples: [String: [Double]] = [:]
-        saves: for k in 0 ..< picks.count {
+        let box = ctx.box()
+        for k in 0 ..< picks.count {
+            guard box.more(k, of: picks.count, atLeast: 30, "saves") else { break }
             for arm in (k % 2 == 0 ? arms : arms.reversed()) {
                 try ctx.checkCancel()
-                guard ctx.shouldContinue else { out.truncated = true; break saves }
                 let url = files[arm]![k]
                 guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
                 try (text + "\nappended line for the save measurement\n").write(to: url, atomically: true, encoding: .utf8)

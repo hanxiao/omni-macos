@@ -11,6 +11,9 @@
 
 export interface Env {
   DB: D1Database;
+  // Full benchmark reports (bench-v12 on), kept REPORT_DAYS and read with wrangler
+  // (Tools/bench/fetch-reports.sh). Nothing on the web reads them back.
+  REPORTS: KVNamespace;
   // Optional: a secret used to salt the IP hash. Falls back to a constant if unset.
   // Set with: wrangler secret put RATE_SALT
   RATE_SALT?: string;
@@ -30,14 +33,23 @@ export interface Env {
 // v10 measures beside whatever the Mac is doing and records it (Conditions rows: other processes'
 // CPU and GPU, the slowest clock, swap read), runs every case a Mac's RAM can hold, takes the app's
 // whole query path, and adds time-to-searchable and sharing-the-GPU rows. Until a v10 run arrives
-// the table is built from v9, so the page is never empty across the switch.
+// the table was built from v9, so the page is never empty across the switch. v11 (the packed store)
+// was never accepted here: no run of it was asked for. v12 finishes on every Mac, measures the same sizes on all
+// of them, and sends its full report beside the table.
 const DATASET_VERSION = "profiling-v2";
 const HISTORY_DATASETS = ["profiling-v1", "profiling-v2"];
-const BENCH_DATASET = "bench-v10";
-const BENCH_PREVIOUS = "bench-v9";
-const BENCH_DATASETS = ["bench-v4", "bench-v5", "bench-v6", "bench-v7", "bench-v8", BENCH_PREVIOUS, BENCH_DATASET];
+const BENCH_DATASET = "bench-v12";
+const BENCH_PREVIOUS = "bench-v10";
+const BENCH_DATASETS = ["bench-v4", "bench-v5", "bench-v6", "bench-v7", "bench-v8", "bench-v9", BENCH_PREVIOUS, "bench-v11", BENCH_DATASET];
 const ACCEPTED_DATASETS = new Set([...HISTORY_DATASETS, ...BENCH_DATASETS]);
+// The public table moves to the current version once this many different Macs have run it: the first run
+// alone would take a table of nine Macs down to one.
+const BENCH_MIN_MACHINES = 3;
 const MAX_BODY_BYTES = 8 * 1024; // 8KB
+// With a full report, about 150 KB of key=value lines.
+const MAX_REPORT_BODY_BYTES = 768 * 1024;
+const REPORT_DATASETS = new Set([BENCH_DATASET]);
+const REPORT_DAYS = 30;
 const RATE_LIMIT_PER_HOUR = 20;
 const ALLOWED_ORIGIN = "https://hanxiao.io";
 
@@ -45,7 +57,7 @@ const ALLOWED_ORIGIN = "https://hanxiao.io";
 const FILES_MAX = 200_000;
 const SECONDS_MAX = 86_400;
 const BYTES_MAX = 1e15; // ~1PB, generous upper bound to reject absurd values
-const TABLE_ROWS_MAX = 64;
+const TABLE_ROWS_MAX = 96;
 const TABLE_TEXT_MAX = 80;
 // cpu/gpu/clk/swp: a Conditions row's other-process CPU and GPU (%), slowest clock (% below the
 // run's fastest) and swap read back (MB).
@@ -115,6 +127,10 @@ interface ProfilingReport {
   datasetVersion: string;
   model?: string;
   table?: BenchRow[];
+  /** "complete" or "partial" (a case failed): only a complete run joins the public table. */
+  status?: string;
+  /** The run's whole report as the app shows it. */
+  report?: string;
   hardware: {
     chip?: string | null;
     hwModel?: string | null;
@@ -142,12 +158,12 @@ interface ProfilingReport {
 async function handlePost(request: Request, env: Env): Promise<Response> {
   // Reject oversized bodies cheaply when possible.
   const declaredLen = request.headers.get("content-length");
-  if (declaredLen && Number(declaredLen) > MAX_BODY_BYTES) {
+  if (declaredLen && Number(declaredLen) > MAX_REPORT_BODY_BYTES) {
     return bad("payload too large");
   }
 
   const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) {
+  if (raw.length > MAX_REPORT_BODY_BYTES) {
     return bad("payload too large");
   }
 
@@ -160,6 +176,10 @@ async function handlePost(request: Request, env: Env): Promise<Response> {
 
   const v = validate(body);
   if (!v.ok) return bad(v.error);
+  // Everything but the report is held to what it was before there was one.
+  if (raw.length - JSON.stringify(body.report ?? "").length > MAX_BODY_BYTES * 2) {
+    return bad("payload too large");
+  }
 
   const now = Date.now(); // worker runtime clock; client time ignored
 
@@ -177,9 +197,29 @@ async function handlePost(request: Request, env: Env): Promise<Response> {
     }
   }
 
-  // ---- insert (dedup on runId) ----
   const h = body.hardware;
   const m = body.metrics;
+
+  // ---- the full report, by run: sent again, it takes its own place ----
+  if (body.report !== undefined) {
+    await env.REPORTS.put(`${body.datasetVersion}/${body.runId}`, body.report, {
+      expirationTtl: REPORT_DAYS * 86_400,
+      metadata: {
+        at: now,
+        chip: str(h.chip),
+        hw: str(h.hwModel),
+        mem: intOrNull(h.memoryBytes),
+        os: str(h.macosVersion),
+        app: str(body.appVersion),
+        model: str(body.model),
+        status: str(body.status),
+      },
+    });
+  }
+  // A run with a case that failed is for whoever reads the report, not for the table.
+  if (body.status === "partial") return new Response(null, { status: 204 });
+
+  // ---- insert (dedup on runId) ----
   await env.DB.prepare(
     `INSERT OR IGNORE INTO profiling_runs (
        id, created_at, app_version, dataset_ver,
@@ -235,7 +275,7 @@ function bad(msg: string): Response {
 type Validation = { ok: true } | { ok: false; error: string };
 
 function validate(b: ProfilingReport): Validation {
-  if (typeof b?.runId !== "string" || b.runId.length < 8 || b.runId.length > 64) {
+  if (typeof b?.runId !== "string" || !/^[0-9A-Za-z-]{8,64}$/.test(b.runId)) {
     return { ok: false, error: "invalid runId" };
   }
   if (!ACCEPTED_DATASETS.has(b.datasetVersion)) {
@@ -276,6 +316,16 @@ function validate(b: ProfilingReport): Validation {
   if (BENCH_DATASETS.includes(b.datasetVersion)) {
     const t = validateTable(b.table);
     if (!t.ok) return t;
+    if (b.status !== undefined && b.status !== "complete" && b.status !== "partial") {
+      return { ok: false, error: "status invalid" };
+    }
+    if (b.report !== undefined) {
+      if (!REPORT_DATASETS.has(b.datasetVersion)) return { ok: false, error: "report not expected for this dataset" };
+      if (typeof b.report !== "string" || !b.report.includes(`\nexport.suite=${b.datasetVersion}\n`)
+          || !b.report.includes(`\nrun.id=${b.runId}\n`)) {
+        return { ok: false, error: "report invalid" };
+      }
+    }
   } else if (b.table !== undefined) {
     return { ok: false, error: "table not expected for this dataset" };
   }
@@ -545,9 +595,12 @@ async function benchRuns(env: Env, dataset: string): Promise<BenchRunRow[]> {
 async function benchAggregate(env: Env) {
   let dataset = BENCH_DATASET;
   let runs = await benchRuns(env, dataset);
-  if (runs.length === 0) {
-    dataset = BENCH_PREVIOUS;
-    runs = await benchRuns(env, dataset);
+  if (new Set(runs.map((r) => `${r.chip}/${r.mem_bytes}`)).size < BENCH_MIN_MACHINES) {
+    const previous = await benchRuns(env, BENCH_PREVIOUS);
+    if (previous.length > 0) {
+      dataset = BENCH_PREVIOUS;
+      runs = previous;
+    }
   }
 
   const rows: { g: string; t: string; u: string; kind: "latency" | "value" | "conditions" }[] = [];

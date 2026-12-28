@@ -7,16 +7,17 @@ import OmniKit
 // (AppModel.developerMode).
 //
 // Mirrors runProfiling()'s structure (AppModel.swift) - guard, pause, defer-restore, detached work,
-// publish progress - and adds the three things a 25-minute run needs that a 30-second one does not:
+// publish progress - and adds what a run of a quarter of an hour needs that a 30-second one does not:
 //
 //  1. No refusal for what the Mac is doing. A busy, hot, low-memory or battery-powered Mac is one
 //     Omni runs on, so the run measures there and records those conditions with every case; only
 //     what makes the run impossible (no scratch disk) stops it, and says so.
 //  2. Live per-case progress. The suite publishes which case, how far through the budget weight,
 //     and the machine's condition; the sheet must never look hung.
-//  3. A report that survives a cancel. The suite always returns a result, this always renders and
-//     auto-saves it, and the dialog always opens - discarding nine measured cases because the
-//     operator hit Cancel at case ten would be indefensible.
+//  3. Nothing measured is lost. Every finished case is on the disk before the next one starts
+//     (PaperCheckpoint), so after a cancel, a quit or a crash the next run goes on where this one
+//     stopped. The finished report is kept beside it, and one that is shared waits in an outbox until
+//     it has arrived (ProfilingService).
 //
 // The user's real index is untouched on every path: no store is opened here, every file the run
 // writes goes through PaperFS (whose preconditions reject any path outside its run directory and
@@ -30,8 +31,74 @@ extension AppModel {
     /// reusing the full corpus's bytes under a hash that describes a different tree.
     static var paperCorpusVersion: String { PaperCorpusSpec().directoryTag }
 
-    /// Entry point for the hidden button. Never throws and never leaves the app in a paused state.
-    func runPaperBenchmark() async {
+    nonisolated static var benchmarkCheckpoint: PaperCheckpointFile { PaperCheckpointFile(directory: benchmarkDirectory) }
+
+    /// What is on the disk from before: the last report, and a run to go on with. Read when Settings shows the section.
+    func refreshBenchmarkState() async {
+        guard !isPaperRunning else { return }
+        let engine = paperEngine, known = lastPaperReport != nil
+        let (begun, report, text) = await Task.detached(priority: .userInitiated) { () -> (BenchmarkBegun?, PaperReport?, String) in
+            // Of this build and this model, or it could not go on.
+            let c = engine.flatMap { Self.benchmarkCheckpoint.load(.init(app: PaperAppIdentity.collect(engine: $0, computeUnit: "gpu"), scale: 1)) }
+            let begun = c.map { BenchmarkBegun(done: $0.cases.count, of: $0.caseCount) }
+            guard !known else { return (begun, nil, "") }
+            let txt = Self.benchmarkDirectory.appendingPathComponent("report.txt")
+            return (begun, PaperReport.read(Self.benchmarkDirectory.appendingPathComponent("report.json")),
+                    (try? String(contentsOf: txt, encoding: .utf8)) ?? "")
+        }.value
+        guard !isPaperRunning else { return }
+        let going = begun.flatMap { $0.done > 0 ? $0 : nil }
+        if benchmarkBegun != going { benchmarkBegun = going }
+        if lastPaperReport == nil, let report, !text.isEmpty {
+            lastPaperReport = report; lastPaperReportText = text
+            lastPaperReportURL = Self.benchmarkDirectory.appendingPathComponent("report.txt")
+            ProfilingService.shared.refresh(report.result.runId)
+        }
+    }
+
+    /// The engine the suite runs on: the app's, when it has every part the suite measures. One without the vision
+    /// or audio tower (their kinds are off in Settings) or the image labels is left as it is, and a second one with all of
+    /// them is loaded for the run: the weights are mapped from the same files, so it costs a small Mac
+    /// little. Whatever cannot be had (no network for the part that hears) leaves its row out and nothing else.
+    private func benchmarkEngine(_ engine: OmniEngine, cancel: CancelFlag) async -> OmniEngine {
+        let dir = engine.modelDir, variant = modelVariant
+        if !engine.supportsAudio, engine.lacksAudioPart, !ModelDownloader.hasAudio(in: dir) {
+            paperPhase = "Downloading the part of the model for sound\u{2026}"
+            let d = ModelDownloader()
+            let watch = Task { while !Task.isCancelled { if cancel.on { d.cancel(); return }; try? await Task.sleep(for: .milliseconds(200)) } }
+            // Tried for a while and not for good: offline is no reason to have no benchmark.
+            let limit = Task { try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { d.cancel() } }
+            do {
+                try await d.downloadAudio(variant: variant, to: dir) { p in
+                    Task { @MainActor [weak self] in
+                        guard let self, isPaperRunning, !cancel.on, p.total > 0 else { return }
+                        if p.waiting { d.cancel(); return }
+                        paperFraction = min(1, Double(p.received) / Double(p.total))
+                    }
+                }
+            } catch { omniPerfLog("bench: no audio part, \(error.localizedDescription)") }
+            watch.cancel(); limit.cancel()
+            d.close()
+            paperFraction = nil
+        }
+        let hears = engine.supportsAudio || !ModelDownloader.hasAudio(in: dir)
+        if !engine.neuralEngineActive, engine.supportsImages, hears, engine.tagger != nil || cancel.on { return engine }
+        paperPhase = "Loading the model\u{2026}"
+        guard let own = try? await OmniEngine.loadValidated(modelDir: dir, keepVision: true, keepAudio: true) else { return engine }
+        if let tagger = engine.tagger { own.tagger = tagger; return own }
+        guard let cacheDir = try? Self.indexURL().deletingLastPathComponent() else { return own }
+        await Task.detached(priority: .userInitiated) {
+            guard let url = await Self.ensureTagCache(engine: own, cacheDir: cacheDir),
+                  let tagger = OmniTagger(cacheURL: url, dim: own.dim), own.seedTaggerPrior(tagger) else { return }
+            own.tagger = tagger
+        }.value
+        return own
+    }
+
+    /// Entry point for the section's button. Never throws and never leaves the app in a paused state.
+    /// `fresh`: from the beginning, whatever an earlier run left. `share`: this run's report is sent, whatever the switch
+    /// says. `attended`: somebody clicked and is there to read an alert and the results; `omni benchmark` is not.
+    func runPaperBenchmark(fresh: Bool = false, share: Bool = false, attended: Bool = true) async {
         // Not startable twice: the flag is read and set with no suspension point between them, so
         // two clicks in the same runloop pass cannot both get through. The button is also disabled
         // while running and the progress sheet is modal - three independent locks, because the
@@ -44,7 +111,11 @@ extension AppModel {
         // loop, which drains the main queue - so a second click's queued Task ran there and passed
         // the guard above while the first was still asking. Both runs then raced the same statics.
         isPaperRunning = true
-        guard paperPreflightPasses() else {
+        var failure: String? = "cancelled"
+        defer { benchmarkEnded = (benchmarkEnded.count + 1, failure) }
+        if let (what, why) = paperPreflightRefusal() {
+            failure = why
+            if attended { paperAlert(what, why) }
             isPaperRunning = false
             // The window was short but not empty: an Update/Reindex arriving while the modal was up
             // was deferred by the guards, and nothing else would drain it.
@@ -58,6 +129,7 @@ extension AppModel {
         paperFraction = nil; paperStartedAt = nil
         profilingShowsTiming = false
         activeSheet = .progress
+        if fresh { Self.benchmarkCheckpoint.remove() }
 
         // Only the VISIBLE full pass is resumed by hand afterwards; every other producer resumes
         // through the deferred-work drain. Read before anything is paused.
@@ -68,7 +140,7 @@ extension AppModel {
         defer {
             isPaperRunning = false      // before the resume, which refuses while it is set
             paperCancel = nil
-            paperPhase = ""; paperDetail = ""; paperEnvLine = ""; paperCaseLine = ""
+            paperPhase = ""; paperDetail = ""; paperEnvLine = ""; paperCaseLine = ""; paperTitle = ""
             paperFraction = nil; paperStartedAt = nil
             profilingShowsTiming = false
             serving.pausedForBenchmark = false
@@ -97,7 +169,12 @@ extension AppModel {
             options: [.userInitiated, .idleDisplaySleepDisabled, .latencyCritical],
             reason: "Benchmark this Mac")
         defer { ProcessInfo.processInfo.endActivity(activity) }
+        let display = DisplayAwake()
+        defer { withExtendedLifetime(display) {} }
 
+        // UNTIL IT STOPS, however long that is. Through 0.25.1 thirty seconds were allowed and then the run
+        // refused, which on a small Mac in the middle of a long video was every time.
+        //
         // Quiesce the other half of the "no work in flight" contract the suite documents: every
         // embed pipeline paused AND awaited, the watcher stopped.
         //
@@ -108,28 +185,21 @@ extension AppModel {
         if isIndexWorkInFlight || bulkDeleteInFlight {
             paperPhase = "Pausing indexing\u{2026}"
             pauseIndexing()
-            // 30 s, not 5: a cancel is only observed between files, and one file can be a long
-            // video or a 5-crop image batch. The bound is followed by a real check.
-            for _ in 0 ..< 300 {
-                if !(isIndexWorkInFlight || bulkDeleteInFlight) || cancel.on { break }
+            while isIndexWorkInFlight || bulkDeleteInFlight, !cancel.on {
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
         }
         stopWatcherForPaperRun()
 
-        // Cancelled while indexing drained: nothing has been measured and nothing has been pinned,
-        // so there is no report to show. Close quietly, exactly as a cancelled profiling run does.
-        // Checked before the refusal below, so a cancel is reported as a cancel.
+        // Cancelled while indexing drained: nothing has been measured and nothing has been pinned.
         if cancel.on { return }
-        // Refused rather than measured through: a pipeline that is still writing shares the GPU
-        // with every case AND writes the user's rows under the suite's arms. Both are worse than
-        // not running.
-        guard !isIndexWorkInFlight, !bulkDeleteInFlight else {
-            activeSheet = nil   // take the progress sheet down before the modal that explains why
-            paperAlert("Indexing did not stop",
-                       "A file was still being indexed after 30 seconds.")
-            return
-        }
+        // ON THE GPU, whatever the app is set to: a table is one configuration, and the case that measures the Neural
+        // Engine turns it on for itself. Through v11 a Mac in that mode ran every row on it, under the same names.
+        let offGPU = OmniCompute.offGPU
+        await setStoreOffGPU(false)?.value
+        defer { setStoreOffGPU(offGPU) }
+        let runEngine = await benchmarkEngine(engine, cancel: cancel)
+        if cancel.on { return }
 
         let runId = UUID().uuidString
         PaperFS.sweepStale(currentCorpusVersion: Self.paperCorpusVersion)
@@ -138,8 +208,8 @@ extension AppModel {
             fs = try PaperFS(runId: runId, corpusVersion: Self.paperCorpusVersion,
                              protectedIndexURLs: paperProtectedIndexURLs)
         } catch {
-            paperAlert("The benchmark could not start",
-                       "Its scratch directory could not be created: \(error.localizedDescription)")
+            failure = "Its scratch directory could not be created: \(error.localizedDescription)"
+            if attended { paperAlert("The benchmark could not start", failure ?? "") }
             return
         }
 
@@ -149,7 +219,8 @@ extension AppModel {
         // precisely how you wedge it. Restore is the user's own setting, captured here because only
         // the app can tell "Unlimited" from "capped at exactly physical RAM" on the way back.
         let capClass = PaperCapClass.forMachine(memoryBytes: Int(ProcessInfo.processInfo.physicalMemory))
-        let config = PaperRunConfig(runId: runId,
+        let checkpoint = Self.benchmarkCheckpoint
+        let config = PaperRunConfig(runId: runId, checkpoint: checkpoint,
                                     pinHeadroomBytes: capClass.headroomBytes,
                                     restoreMemoryCap: { [weak self] in
                                         // The user's headroom against what is resident now.
@@ -168,7 +239,7 @@ extension AppModel {
         let publishDetail: @Sendable (String) -> Void = { [weak self] line in
             Task { @MainActor in self?.paperDetail = line }
         }
-        let outcome = await Task.detached(priority: .userInitiated) { [weak self] in
+        let outcome = await Task.detached(priority: .userInitiated) { [weak self] () -> PaperRunOutcome? in
             // Generated before the run, never inside a case: generation is not a measurement and has
             // no business inside a case's budget. Cached across runs by content hash, so the second
             // run on a machine re-hashes rather than rewriting 4,616 files. A nil corpus (generation
@@ -178,35 +249,52 @@ extension AppModel {
                 in: fs, spec: PaperCorpusSpec(),
                 progress: { publishDetail($0) },
                 cancelled: { cancel.on })
-            let result = PaperSuite.run(config: config, engine: engine, fs: fs,
+            let result = PaperSuite.run(config: config, engine: runEngine, fs: fs,
                                         bodies: paperCaseBodies(),
                                         isCancelled: { cancel.on },
                                         onProgress: { p in
                                             Task { @MainActor in self?.applyPaperProgress(p) }
                                         })
-            return renderPaperOutcome(result: result, engine: engine, fs: fs, corpus: corpus?.stamp)
+            if result.status == .cancelled { fs.cleanup(); return nil }   // the checkpoint has what was measured
+            let outcome = renderPaperOutcome(result: result, engine: runEngine, fs: fs, corpus: corpus?.stamp,
+                                             keep: Self.benchmarkDirectory)
+            // Only now, with the report on the disk.
+            if outcome.savedTxtURL != nil { checkpoint.remove() }
+            return outcome
         }.value
 
+        guard let outcome else {
+            let c = await Task.detached { checkpoint.load() }.value
+            benchmarkBegun = c.flatMap { $0.cases.isEmpty ? nil : BenchmarkBegun(done: $0.cases.count, of: $0.caseCount) }
+            if omniPerfEnabled { omniPerfLog("bench-cancelled kept=\(benchmarkBegun?.done ?? 0)") }
+            return
+        }
+        benchmarkBegun = nil
+        failure = nil
         lastPaperReport = outcome.report
         lastPaperReportText = outcome.text
         lastPaperReportURL = outcome.savedTxtURL
-        // Sent only with "Share results" on, which starts off and which nothing asks about. A
-        // cancelled run is a partial table, kept locally and never shared.
-        let finished = !cancel.on && (outcome.report.result.status == .complete || outcome.report.result.status == .partial)
         if omniPerfEnabled {
-            omniPerfLog("bench-done status=\(outcome.report.result.status) share=\(shareProfilingResults) sent=\(finished && shareProfilingResults)")
+            omniPerfLog("bench-done status=\(outcome.report.result.status) share=\(shareProfilingResults) sessions=\(outcome.report.result.sessions)")
         }
-        if finished, shareProfilingResults {
-            let payload = BenchUpload(report: outcome.report, appVersion: Self.appVersion, model: modelVariant.rawValue)
-            Task { await ProfilingService.upload(payload) }
-        }
+        // Sent by itself only with "Share results" on, which starts off and which nothing asks about, or when the
+        // command that started the run said so (`omni benchmark --share`).
+        if share || shareProfilingResults { sendBenchmarkReport() }
+        guard attended else { return }   // no sheet for nobody: Settings has Show Results
 
         // Hand the sheet over rather than swapping the route in one tick: dismissing and presenting
         // in the same runloop pass drops the incoming sheet often enough to be a bug, and the thing
-        // being dropped here is the only view of a run that took up to 25 minutes.
+        // being dropped here is the only view of a run that took a quarter of an hour.
         activeSheet = nil
         try? await Task.sleep(nanoseconds: 300_000_000)
-        activeSheet = .paperResult(runId)
+        activeSheet = .paperResult(outcome.report.result.runId)
+    }
+
+    /// The last report, to the collector: the section's switch does it for every run, the result sheet's Send for one.
+    func sendBenchmarkReport() {
+        guard let report = lastPaperReport else { return }
+        ProfilingService.shared.send(BenchUpload(report: report, text: lastPaperReportText, appVersion: report.app.version,
+                                                 model: report.app.modelVariant))
     }
 
     /// Publish one progress sample. Called on the main actor from the suite's relay; assigns only,
@@ -214,6 +302,7 @@ extension AppModel {
     func applyPaperProgress(_ p: PaperProgress) {
         guard isPaperRunning, !(paperCancel?.on ?? false) else { return }   // keep "Cancelling..." on screen
         paperCaseLine = "case \(p.caseIndex) of \(p.caseCount)"
+        paperTitle = p.caseTitle
         paperDetail = p.detail.isEmpty ? "\(p.caseId) \(p.caseTitle)"
                                        : "\(p.caseId) \(p.caseTitle)  \u{00B7}  \(p.detail)"
         paperFraction = p.fraction
@@ -225,9 +314,9 @@ extension AppModel {
 
     // MARK: - Preflight
 
-    /// What makes a run impossible, checked BEFORE anything is paused, pinned or created. Returns
-    /// false having already told the operator which one it was.
-    private func paperPreflightPasses() -> Bool {
+    /// What makes a run impossible, checked BEFORE anything is paused, pinned or created: a title and
+    /// the reason, or nil.
+    private func paperPreflightRefusal() -> (String, String)? {
         // The paper's reference checkpoint is Nano (Table 1). A mixed-variant table is worthless,
         // and Nano is also the only variant that leaves headroom at 8 GB. Never switched here:
         // switchVariant reloads the engine and can mark the real index obsolete.
@@ -237,13 +326,13 @@ extension AppModel {
         // with every case (PaperSuite). Only what makes the run impossible stops it here.
         // The run writes several stores plus a VACUUM transient into $TMPDIR.
         let freeBytes = SystemProbe.statics().diskFreeBytes ?? Int.max
-        guard freeBytes >= 6_000_000_000 else {
-            paperAlert("Not enough free disk",
-                       String(format: "The run needs about 6 GB of scratch space and there is %.1f GB free.",
-                              Double(freeBytes) / 1_000_000_000))
-            return false
+        // 6.5 GB at the most, measured over a whole run in the app (2026-12-27).
+        guard freeBytes >= 8_000_000_000 else {
+            return ("Not enough free disk",
+                    String(format: "The run needs about 7 GB of scratch space and there is %.1f GB free.",
+                           Double(freeBytes) / 1_000_000_000))
         }
-        return true
+        return nil
     }
 
     private func paperAlert(_ message: String, _ detail: String) {
@@ -273,7 +362,7 @@ private func paperCaseBodies() -> PaperCaseBodies { PaperAllCaseBodies() }
 
 /// Assemble, render and auto-save the report on the run's own thread.
 private func renderPaperOutcome(result: PaperSuiteResult, engine: OmniEngine, fs: PaperFS,
-                                corpus: PaperCorpusStamp?) -> PaperRunOutcome {
+                                corpus: PaperCorpusStamp?, keep: URL) -> PaperRunOutcome {
     let report = PaperReport(result: result,
                              statics: SystemProbe.statics(),
                              app: PaperAppIdentity.collect(engine: engine),
@@ -281,18 +370,14 @@ private func renderPaperOutcome(result: PaperSuiteResult, engine: OmniEngine, fs
                              // and warns rather than implying a merge is safe.
                              corpus: corpus)
     let text = report.renderText()
-    let saved = try? report.write(into: fs)
-    // Drop the bulk, keep the report. The stores and scratch trees are hundreds of megabytes and
-    // are dead the moment the run ends; report.txt/json stay because the dialog shows their path
-    // and PaperFS.sweepStale removes the whole run directory 24 h later anyway.
-    try? FileManager.default.removeItem(at: fs.storesDir)
-    try? FileManager.default.removeItem(at: fs.scratchDir)
+    let saved = try? report.write(into: keep)
+    fs.cleanup()
     return PaperRunOutcome(report: report, text: text, savedTxtURL: saved?.txt)
 }
 
-/// How long a full run takes; shown in Settings and in the battery prompt. bench-v10 measured 13.9
-/// minutes in the app on the M3 Ultra (2026-10-16); v9 measured 11.4 there and 10-11 on the M4 Pro
-/// and the M4. No other Mac has run v10 yet, so the upper end is v9's.
+/// How long a full run takes; shown in Settings and in the battery prompt. bench-v12 measured 14.5 minutes on the M3
+/// Ultra (2026-12-27), and about half of that is time a Mac of any speed takes: the pause before each search, the power
+/// readings, the other app's frames.
 enum BenchmarkDuration {
-    static let minutesLabel = "10 to 20 min"
+    static let minutesLabel = "15 min or more"
 }

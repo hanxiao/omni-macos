@@ -183,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             AppModel.shared?.sweepTemporaryFilesOnce()
             ProfilingService.retireOldConsent()
+            ProfilingService.shared.flush()   // a benchmark's report that has not arrived yet
         }
         // Services > Search in Omni, for text selected in any app (Info.plist NSServices).
         NSApp.servicesProvider = self

@@ -366,8 +366,9 @@ if args.count >= 2 && args[1] == "churnbench" {
     exit(try churnbenchRun(nFiles, secs))
 }
 
-// The benchmark, headless: omni-verify bench <modelDir> [--scale F] [--out PATH] [--max-wall S]
-//                                            [--no-pin-cap]
+// The benchmark, headless: omni-verify bench <modelDir> [--scale F] [--out PATH]
+//                                            [--only a,b] [--state DIR] [--no-pin-cap]
+// `--state` keeps the run in DIR after every case and goes on from what is there, as the app does.
 //
 // Same suite the Settings button drives, so a case can be validated without building and
 // launching the app - and it is what runs the small `--scale` smoke test before a full run.
@@ -410,7 +411,7 @@ final class PaperConsoleProgress: @unchecked Sendable {
     }
 }
 
-func paperRun(engine: OmniEngine, scale: Double, maxWall: Double, outPath: String?,
+func paperRun(engine: OmniEngine, scale: Double, outPath: String?, stateDir: String?,
               pinCap: Bool) throws -> Int32 {
     // Everything the run may never touch. PaperFS preconditions on these, so a body that tried to
     // open the real index would trap here rather than corrupting it.
@@ -426,7 +427,7 @@ func paperRun(engine: OmniEngine, scale: Double, maxWall: Double, outPath: Strin
     let memoryBytes = Int(ProcessInfo.processInfo.physicalMemory)
     let capClass = PaperCapClass.forMachine(memoryBytes: memoryBytes)
     print("paper  suite=\(PaperCaseCatalog.suiteId) schema=\(PaperCaseCatalog.schema) scale=\(scale) "
-          + "cap=\(capClass.rawValue) maxWall=\(Int(maxWall))s")
+          + "cap=\(capClass.rawValue)")
     print("  run dir: \(fs.runDir.path)")
     let missing = PaperAllCaseBodies.missingIDs
     if !missing.isEmpty { print("  no body compiled in for: \(missing.map(\.rawValue).joined(separator: ", "))") }
@@ -453,7 +454,8 @@ func paperRun(engine: OmniEngine, scale: Double, maxWall: Double, outPath: Strin
     sigsrc.resume()
 
     let progress = PaperConsoleProgress()
-    let config = PaperRunConfig(runId: runId, scale: scale, maxWallSeconds: maxWall,
+    let checkpoint = stateDir.map { PaperCheckpointFile(directory: URL(fileURLWithPath: $0)) }
+    let config = PaperRunConfig(runId: runId, scale: scale, checkpoint: checkpoint,
                                 pinHeadroomBytes: pinCap ? capClass.headroomBytes : nil)
     let result = PaperSuite.run(config: config, engine: engine, fs: fs, bodies: PaperAllCaseBodies(),
                                 isCancelled: { cancel.on },
@@ -471,6 +473,7 @@ func paperRun(engine: OmniEngine, scale: Double, maxWall: Double, outPath: Strin
                                       options: .atomic)
         print("  wrote \(out.path)")
     }
+    if result.status != .cancelled { checkpoint?.remove() }
     // Drop the bulk, keep the report: the stores are hundreds of megabytes and are dead the moment
     // the run ends. sweepStale removes the whole run dir 24 h later.
     try? FileManager.default.removeItem(at: fs.storesDir)
@@ -488,14 +491,14 @@ func paperRun(engine: OmniEngine, scale: Double, maxWall: Double, outPath: Strin
 
 if args.count >= 3 && (args[1] == "bench" || args[1] == "paper") {
     var scale = 1.0
-    var maxWall = PaperCaseCatalog.maxWallSeconds
+    var stateDir: String?
     var outPath: String?
     var pinCap = true
     var i = 3
     while i < args.count {
         switch args[i] {
         case "--scale": scale = Double(args[i + 1]) ?? 1.0; i += 2
-        case "--max-wall": maxWall = Double(args[i + 1]) ?? maxWall; i += 2
+        case "--state": stateDir = args[i + 1]; i += 2
         case "--out": outPath = args[i + 1]; i += 2
         // The app always pins the cap class. Left switchable here because a headless run on a box
         // whose whole point is a bigger cap should be able to say so, and the export stamps it.
@@ -508,7 +511,7 @@ if args.count >= 3 && (args[1] == "bench" || args[1] == "paper") {
     }
     guard scale > 0, scale <= 1.0 else { print("--scale must be in (0, 1]"); exit(2) }
     let engine = try await OmniEngine.loadValidated(modelDir: URL(fileURLWithPath: args[2]))
-    exit(try paperRun(engine: engine, scale: scale, maxWall: maxWall, outPath: outPath, pinCap: pinCap))
+    exit(try paperRun(engine: engine, scale: scale, outPath: outPath, stateDir: stateDir, pinCap: pinCap))
 }
 
 // Content-dedup correctness: omni-verify dedupcheck

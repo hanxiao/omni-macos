@@ -93,7 +93,10 @@ public struct PaperAppIdentity: Sendable, Codable {
 
     /// Collect from the live engine. `version` / `build` come from the app bundle when it has them;
     /// the headless runner has no bundle keys and says so rather than inventing a version.
-    public static func collect(engine: OmniEngine, version: String? = nil, build: String? = nil) -> PaperAppIdentity {
+    /// `computeUnit` is for asking about a run on another unit than this engine's: the benchmark is always on the GPU,
+    /// and in Neural Engine mode the app's own engine is not.
+    public static func collect(engine: OmniEngine, version: String? = nil, build: String? = nil,
+                               computeUnit: String? = nil) -> PaperAppIdentity {
         let dir = engine.modelDir
         let bundle = Bundle.main
         let attrs = try? FileManager.default.attributesOfItem(
@@ -109,7 +112,7 @@ public struct PaperAppIdentity: Sendable, Codable {
             modelCheckpointBytes: checkpoint,
             modelDim: engine.dim,
             visionTowerResident: engine.supportsImages,
-            computeUnit: engine.neuralEngineActive ? "neuralEngine" : "gpu")
+            computeUnit: computeUnit ?? (engine.neuralEngineActive ? "neuralEngine" : "gpu"))
     }
 
     /// The variant is read off the resolved directory rather than stored on the engine, and an
@@ -118,7 +121,7 @@ public struct PaperAppIdentity: Sendable, Codable {
     private static func variantName(for dir: URL) -> String {
         let components = dir.pathComponents
         for v in ModelVariant.allCases {
-            if components.contains(where: { $0 == v.rawValue || $0.contains("-omni-\(v.rawValue)-mlx") }) {
+            if components.contains(where: { $0 == v.rawValue || $0.hasSuffix("-omni-\(v.rawValue)") || $0.contains("-omni-\(v.rawValue)-mlx") }) {
                 return v.rawValue
             }
         }
@@ -170,10 +173,17 @@ public struct PaperReport: Sendable, Codable {
     /// The programmatic sibling. Same numbers, no rendering decisions, so a tool never has to parse
     /// the .txt to get at a run it already has on disk.
     public func renderJSON() throws -> Data {
-        let encoder = JSONEncoder()
+        let encoder = PaperJSON.encoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(self)
+    }
+
+    /// The report written by `renderJSON`, or nil when it is of another shape.
+    public static func read(_ url: URL) -> PaperReport? {
+        let decoder = PaperJSON.decoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? Data(contentsOf: url)).flatMap { try? decoder.decode(PaperReport.self, from: $0) }
     }
 
     /// Write both files and return their URLs, newest first for the save panel.
@@ -193,6 +203,13 @@ public struct PaperReport: Sendable, Codable {
     @discardableResult
     public func write(into fs: PaperFS) throws -> (txt: URL, json: URL) {
         try write(txtURL: fs.reportTxtURL, jsonURL: fs.reportJSONURL)
+    }
+
+    /// The same two files in a folder that outlives the run's own, as `report.txt` and `report.json`.
+    public func write(into directory: URL) throws -> (txt: URL, json: URL) {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return try write(txtURL: directory.appendingPathComponent("report.txt"),
+                         jsonURL: directory.appendingPathComponent("report.json"))
     }
 
     /// Suggested file name for the save panel. No hostname, no username: chip, cap class and the
@@ -249,6 +266,7 @@ public struct PaperReport: Sendable, Codable {
         b.put("app.model_checkpoint_bytes", app.modelCheckpointBytes.map(String.init) ?? "unavailable")
         b.put("app.model_identity_fnv1a64", app.identityFNV1a64)
         b.put("app.vision_tower_resident", app.visionTowerResident)
+        b.put("app.compute_unit", app.computeUnit ?? "unavailable")
     }
 
     private func appendHardware(_ b: inout PaperLineBuffer) {
@@ -313,7 +331,7 @@ public struct PaperReport: Sendable, Codable {
         let allNames = PaperLeverSet(
             adaptiveBatch: true, tailRows: true, chunkCache: true, contentDedup: true,
             cantWinGate: true, gemvSlice: true, vacuumSmallCache: true, idleFold: true,
-            proactiveFold: true, lexical: true, quantBase: .auto).stamped.keys
+            proactiveFold: true, lexical: true, quantBase: .auto, layerPace: true).stamped.keys
         for name in allNames.sorted() where pinned[name] == nil { b.put("pin." + name, "per-arm") }
     }
 
@@ -374,10 +392,10 @@ public struct PaperReport: Sendable, Codable {
         b.put("run.wall_s", result.wallSeconds, digits: 1)
         b.put("run.cases_total", result.casesTotal)
         b.put("run.cases_ok", result.casesOK)
-        // A timeout still produced usable aggregates over the portion it completed, so it counts as
-        // measured; the case's own `truncated` line says how to read its rates.
         b.put("run.cases_measured", result.cases.filter { $0.status.producedNumbers }.count)
         b.put("run.cases_skipped", result.cases.filter { $0.status.isSkip }.count)
+        b.put("run.sessions", result.sessions)
+        b.put("run.headroom_zero_s", result.headroomZeroSeconds, digits: 0)
         b.put("run.cancel_latency_bound_s", result.cancelLatencyBoundSeconds, digits: 1)
     }
 
@@ -391,8 +409,8 @@ public struct PaperReport: Sendable, Codable {
             b.put("case.\(c.id).status", c.status.rawValue)
             b.put("case.\(c.id).deliverable", c.deliverable)
             b.put("case.\(c.id).seconds", c.seconds, digits: 2)
-            b.put("case.\(c.id).budget_seconds", c.budgetSeconds, digits: 0)
-            b.put("case.\(c.id).truncated", c.truncated)
+            b.put("case.\(c.id).time_box_s", c.budgetSeconds, digits: 0)
+            b.put("case.\(c.id).attempts", c.attempts)
             b.put("case.\(c.id).metrics", c.metrics.count)
             b.put("case.\(c.id).arms", c.arms.isEmpty ? "none" : c.arms.joined(separator: ","))
             if let note = c.note { b.put("case.\(c.id).note", note) }
@@ -458,12 +476,12 @@ public struct PaperReport: Sendable, Codable {
         b.put(key + ".agg", m.aggregate.rawValue)
         b.put(key + ".n", m.n)
         if m.n > 1 {
-            // Bounded: a per-query latency series can run to thousands of values and a line that
-            // long is unusable in a paste. The aggregate, the extremes and the count survive the
-            // cut, and the cut itself is stated.
-            let cap = 256
+            // EVERY SAMPLE, up to a bound no case reaches: a distribution, a timeline and a memory trace are
+            // drawn from this text, which is what a shared run sends. Cut at 256 through v11, a plot of 300
+            // searches would have needed another run on every Mac.
+            let cap = 4096
             let shown = m.runs.prefix(cap).map { Self.f($0, digits) }
-            b.put(key + ".runs", shown.joined(separator: ","))
+            b.putSamples(key + ".runs", shown.joined(separator: ","))
             if m.runs.count > cap { b.put(key + ".runs_omitted", m.runs.count - cap) }
             b.put(key + ".min", m.minimum, digits: digits)
             b.put(key + ".max", m.maximum, digits: digits)
@@ -476,17 +494,8 @@ public struct PaperReport: Sendable, Codable {
     /// Ladder rungs this machine's RAM tier did not run. Without this line a small machine's Table 3
     /// looks like a complete table with fewer columns instead of a tiered one.
     private func appendTierOmissions(_ b: inout PaperLineBuffer, caseId: String, short: String) {
-        let full: [Int], mine: [Int]
-        switch caseId {
-        case PaperCaseID.scan_ladder.rawValue:
-            full = PaperCaseCatalog.scanLadder(memoryBytes: .max)
-            mine = PaperCaseCatalog.scanLadder(memoryBytes: statics.memoryBytes)
-        case PaperCaseID.select.rawValue:
-            full = PaperCaseCatalog.selectLadder(memoryBytes: .max)
-            mine = PaperCaseCatalog.selectLadder(memoryBytes: statics.memoryBytes)
-        default:
-            return
-        }
+        guard caseId == PaperCaseID.scan_ladder.rawValue else { return }
+        let full = PaperCaseCatalog.scanLadder(memoryBytes: .max), mine = PaperCaseCatalog.scanLadder(memoryBytes: statics.memoryBytes)
         let omitted = full.filter { !mine.contains($0) }
         b.put("param.\(short).ladder_omitted_by_ram_tier",
               omitted.isEmpty ? "none" : omitted.map(String.init).joined(separator: ","))
@@ -627,7 +636,7 @@ public struct PaperReport: Sendable, Codable {
                             + "work than the paper's. Pipeline check only, never a table.", result.scale))
         }
         for c in result.cases where c.status != .ok {
-            w.append("\(c.id) \(c.status.rawValue)" + (c.note.map { ": " + $0 } ?? ""))
+            w.append("\(c.id) \(c.status.rawValue)" + (c.note.map { ": " + PaperLineBuffer.sanitizeValue($0) } ?? ""))
         }
         if result.thermalDriftPercent == nil {
             w.append("No thermal drift stamp: the closing canary did not run, so the run has no record of how "
@@ -707,7 +716,13 @@ struct PaperLineBuffer {
     /// dropped and rather than trapped: losing a number would hide the bug, and trapping would
     /// discard a ten-minute run at the moment it finished. The count is exported, and the debug
     /// assert makes it loud in testing, which is where it belongs.
-    mutating func put(_ key: String, _ value: String) {
+    mutating func put(_ key: String, _ value: String) { append(key, Self.sanitizeValue(value)) }
+
+    /// Numbers with commas between them, whole however many: the bound on a value is for words, and it cut every list
+    /// of samples at its 240th character, after thirty or so.
+    mutating func putSamples(_ key: String, _ list: String) { append(key, list) }
+
+    private mutating func append(_ key: String, _ value: String) {
         let k = Self.sanitizeKey(key)
         var final = k
         if seen.contains(k) {
@@ -718,7 +733,7 @@ struct PaperLineBuffer {
             final = "\(k).dup\(n)"
         }
         seen.insert(final)
-        items.append((key: final, value: Self.sanitizeValue(value)))
+        items.append((key: final, value: value))
     }
 
     mutating func put(_ key: String, _ value: Double, digits: Int) {
@@ -752,11 +767,20 @@ struct PaperLineBuffer {
         })
     }
 
+    /// An error's text names files, and a file's path names the person. The run's own scratch files are
+    /// one word each; any other path is cut to the end of the value, since where it ends cannot be told.
+    static func withoutPaths(_ s: String) -> String {
+        guard s.contains("/") else { return s }
+        return s.replacingOccurrences(of: #"(file://)?(/private)?/var/folders/[^\s"'\u2018\u2019\u201C\u201D)]*"#, with: "<scratch>", options: .regularExpression)
+            .replacingOccurrences(of: #"(file://)?/(Users|Volumes|Network|private|tmp|home)/.*"#, with: "<path>",
+                                  options: .regularExpression)
+    }
+
     /// Values may contain anything except a newline (which would forge a second line) and any
     /// leading or trailing space (which a parser would have to guess about). Bounded, because an
     /// error's description can be arbitrarily long.
     static func sanitizeValue(_ s: String) -> String {
-        var out = String(s.map { $0.isNewline || $0 == "\t" ? " " : $0 })
+        var out = String(withoutPaths(s).map { $0.isNewline || $0 == "\t" ? " " : $0 })
             .trimmingCharacters(in: .whitespaces)
         while out.contains("  ") { out = out.replacingOccurrences(of: "  ", with: " ") }
         if out.count > 240 { out = String(out.prefix(237)) + "..." }

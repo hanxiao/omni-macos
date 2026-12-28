@@ -3,12 +3,17 @@ import SwiftUI
 import AppKit
 import OmniKit
 
-/// The benchmark's upload: a POST of the compact report (BenchUpload), only with the Benchmark
-/// section's "Share results" on. Hardware and timings only - no file contents, paths, or identity
-/// are sent.
+/// The benchmark's upload: a POST of the table and the whole report (BenchUpload). Sent for every finished run with the
+/// Benchmark section's "Share results" on, or for one run with the result sheet's Send. Hardware, running
+/// conditions and timings - no file contents, paths, or identity.
+///
+/// WHAT IS TO BE SENT IS A FILE FIRST. Through 0.25.1 an upload was tried once and forgotten, so a Mac that was offline,
+/// or quit, when its run ended had measured for nobody. Now it waits in `Benchmark/outbox` until the collector has
+/// answered, across launches.
 @MainActor
-enum ProfilingService {
-    static let uploadURL = "https://hanxiao.io/omni/profiling"
+@Observable
+final class ProfilingService {
+    static let shared = ProfilingService()
 
     /// OPT-IN (Han, 2026-12-02): false until the switch is turned on, and no dialog asks. A key of
     /// its own: the pair it replaces was written by a one-time alert whose default button shared,
@@ -26,18 +31,108 @@ enum ProfilingService {
         OmniPrefs.remove("omni.profiling.uploadEnabled")
     }
 
-    /// POST the report. Fire-and-forget: a failed upload never fails the profiling run.
-    static func upload<Payload: Encodable>(_ report: Payload) async {
-        guard let url = URL(string: uploadURL) else { return }
+    /// Where reports go, or nil for nowhere: an isolated test run sends only where its own launch argument says.
+    private static let destination: URL? = {
+        let args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        if let own = args["omni.benchmark.uploadURL"] as? String { return URL(string: own) }
+        return AppModel.isolatedByLaunchArgument ? nil : URL(string: "https://hanxiao.io/omni/profiling")
+    }()
+
+    nonisolated static let directory = AppModel.benchmarkDirectory
+    private nonisolated static let outbox = directory.appendingPathComponent("outbox", isDirectory: true)
+    private nonisolated static let sentLog = directory.appendingPathComponent("sent.txt")
+
+    enum Delivery: Equatable { case notSent, waiting, sent, refused(String) }
+    /// Of the runs this process has asked about, by run id.
+    private(set) var deliveries: [String: Delivery] = [:]
+    @ObservationIgnored private var sending: Task<Void, Never>?
+
+    func delivery(_ runId: String) -> Delivery { deliveries[runId] ?? .notSent }
+
+    /// What became of a run from an earlier launch.
+    func refresh(_ runId: String) {
+        guard deliveries[runId] == nil else { return }
+        if FileManager.default.fileExists(atPath: Self.file(runId).path) { deliveries[runId] = .waiting }
+        else if let sent = try? String(contentsOf: Self.sentLog, encoding: .utf8), sent.split(separator: "\n").contains(Substring(runId)) {
+            deliveries[runId] = .sent
+        }
+    }
+
+    private nonisolated static func file(_ runId: String) -> URL { outbox.appendingPathComponent(runId + ".json") }
+
+    /// Keep it to be sent, and send it.
+    func send(_ upload: BenchUpload) {
         do {
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.timeoutInterval = 20
-            req.httpBody = try JSONEncoder().encode(report)
-            _ = try await URLSession.shared.data(for: req)
+            try FileManager.default.createDirectory(at: Self.outbox, withIntermediateDirectories: true)
+            try JSONEncoder().encode(upload).write(to: Self.file(upload.runId), options: .atomic)
         } catch {
-            // Non-fatal; the local report is kept regardless.
+            deliveries[upload.runId] = .refused(error.localizedDescription)
+            return
+        }
+        deliveries[upload.runId] = .waiting
+        sending?.cancel(); sending = nil   // a wait between two tries ends here
+        flush()
+    }
+
+    /// Send what waits, and go on trying while Omni runs: a minute later, then less and less often, at most hourly.
+    func flush() {
+        guard sending == nil, let url = Self.destination else { return }
+        sending = Task { [weak self] in
+            var pause = 60.0
+            while !Task.isCancelled {
+                let waiting = await Task.detached(priority: .utility) {
+                    ((try? FileManager.default.contentsOfDirectory(at: Self.outbox, includingPropertiesForKeys: nil)) ?? [])
+                        .filter { $0.pathExtension == "json" }
+                }.value
+                if waiting.isEmpty { break }
+                var left = false
+                for f in waiting where !Task.isCancelled {
+                    let id = f.deletingPathExtension().lastPathComponent
+                    let answer = await Self.post(f, to: url)
+                    if Task.isCancelled { return }
+                    if omniPerfEnabled { omniPerfLog("bench-upload \(id) \(answer)") }
+                    self?.deliveries[id] = answer
+                    if answer == .waiting { left = true }
+                }
+                if !left { break }
+                try? await Task.sleep(for: .seconds(pause))
+                pause = min(3600, pause * 3)
+            }
+            if !Task.isCancelled { self?.sending = nil }
+        }
+    }
+
+    /// One try. The file goes when the collector has it, and when it says it will never take it; what it
+    /// could not say (no network, an error of its own, too many at once) is tried again.
+    private nonisolated static func post(_ file: URL, to url: URL) async -> Delivery {
+        guard let body = try? Data(contentsOf: file) else { return .notSent }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        guard let (data, response) = try? await URLSession.shared.data(for: req),
+              let code = (response as? HTTPURLResponse)?.statusCode else { return .waiting }
+        switch code {
+        case 204:
+            let id = file.deletingPathExtension().lastPathComponent
+            let before = (try? String(contentsOf: sentLog, encoding: .utf8)) ?? ""
+            try? (before + id + "\n").write(to: sentLog, atomically: true, encoding: .utf8)
+            try? FileManager.default.removeItem(at: file)
+            return .sent
+        case 400:
+            try? FileManager.default.removeItem(at: file)
+            let why = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            return .refused(why ?? "error 400")
+        default: return .waiting
+        }
+    }
+
+    /// "Share results" turned off: what had not gone yet does not go.
+    func dropWaiting() {
+        sending?.cancel(); sending = nil
+        for f in (try? FileManager.default.contentsOfDirectory(at: Self.outbox, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: f)
+            deliveries[f.deletingPathExtension().lastPathComponent] = .notSent
         }
     }
 }
@@ -57,10 +152,7 @@ final class CancelFlag: @unchecked Sendable {
     }
 }
 
-/// Serves both runs: the 30-second profiling pass and the up-to-25-minute paper suite. One sheet
-/// rather than two, because they can never be on screen together (each refuses while the other is
-/// running) and the shape - title, clock, bar, detail, Cancel - is the same. Which run it is showing
-/// is read from the model, never passed in, so a sheet that outlives a run cannot show stale fields.
+/// What the run shows is read from the model, never passed in, so a sheet that outlives a run cannot show stale fields.
 struct ProfilingSheet: View {
     @Environment(AppModel.self) private var model: AppModel
 
@@ -117,10 +209,10 @@ struct ProfilingSheet: View {
             }
             HStack {
                 Spacer()
-                // HIG: every lengthy operation needs a cancel affordance - this one downloads a
-                // dataset and runs minutes of GPU work while blocking the window.
+                // Every finished case is kept: Settings has Continue for the rest.
                 Button("Cancel") { model.cancelPaperRun() }
                     .disabled(cancelled)
+                    .help("Finished tests are kept. Continue in Settings.")
             }
         }
         .padding(20)

@@ -18,6 +18,7 @@ public enum PaperUnit: String, Sendable, Codable, CaseIterable {
     case milliseconds, seconds, megabytes, gigabytes, bytes, percent
     case tokensPerSecond, filesPerSecond, chunksPerSecond, flushesPerSecond, microsecondsPerFile
     case tflops, speedup, count
+    case kilojoules, watts, imagesPerSecond
 
     /// Suffix appended to the metric key by the export formatter.
     public var keySuffix: String {
@@ -36,6 +37,9 @@ public enum PaperUnit: String, Sendable, Codable, CaseIterable {
         case .tflops: "_tflops"
         case .speedup: "_x"
         case .count: ""
+        case .kilojoules: "_kj"
+        case .watts: "_w"
+        case .imagesPerSecond: "_images_per_s"
         }
     }
 
@@ -299,15 +303,11 @@ public struct PaperParams: Sendable, Codable, Equatable {
 /// cannot drift between the sheet, the .txt and the .json.
 public enum PaperCaseStatus: String, Sendable, Codable {
     case ok
-    /// The case ran out of its own budget and reported whatever aggregates it had.
-    case timeout
     /// The operator cancelled. Completed cases are still reported (a PARTIAL run beats no run).
     case cancelled
-    /// The body threw. `note` carries the reason.
+    /// The body threw, twice. `note` carries the reason.
     case failed
-    /// The global wall-clock cap was reached before this case started.
-    case skippedBudget = "skipped:budget"
-    /// Image cases only: the vision tower is not resident and reloading it would double resident VRAM.
+    /// Image cases, headless on a model without its vision tower. The app loads the towers first.
     case skippedTowers = "skipped:towers"
     /// The case's measured peak does not fit this Mac's physical memory (PaperCaseCatalog.fits).
     /// A property of the machine, never of what else is running: free memory decides nothing.
@@ -318,8 +318,7 @@ public enum PaperCaseStatus: String, Sendable, Codable {
     case skippedDependency = "skipped:dependency"
 
     public var isSkip: Bool { rawValue.hasPrefix("skipped:") }
-    /// Whether the case contributed usable numbers. A timeout did, partially, and says so.
-    public var producedNumbers: Bool { self == .ok || self == .timeout }
+    public var producedNumbers: Bool { self == .ok }
 }
 
 /// The conditions one case measured under. Never a gate: the benchmark runs beside whatever the
@@ -373,20 +372,21 @@ public struct PaperCaseResult: Sendable, Codable {
     public var metrics: [PaperMetric]
     public var facts: [PaperFact]
     public var seconds: Double
+    /// The time box its sampling loops were given (PaperTimeBox).
     public var budgetSeconds: Double
-    /// The case stopped early on its budget and its rates cover only the completed portion.
-    public var truncated: Bool
+    /// Times it was measured: 2 or more when a try failed or the Mac slept through one, which the facts say.
+    public var attempts: Int
     public var environment: PaperCaseEnvironment?
 
     public init(id: String, title: String, deliverable: String, status: PaperCaseStatus,
                 note: String? = nil, arms: [String] = [], parameters: PaperParams = .empty,
                 metrics: [PaperMetric] = [], facts: [PaperFact] = [], seconds: Double = 0,
-                budgetSeconds: Double = 0, truncated: Bool = false,
+                budgetSeconds: Double = 0, attempts: Int = 1,
                 environment: PaperCaseEnvironment? = nil) {
         self.id = id; self.title = title; self.deliverable = deliverable; self.status = status
         self.note = note; self.arms = arms; self.parameters = parameters; self.metrics = metrics
         self.facts = facts; self.seconds = seconds; self.budgetSeconds = budgetSeconds
-        self.truncated = truncated; self.environment = environment
+        self.attempts = attempts; self.environment = environment
     }
 
     public func metric(_ key: String) -> PaperMetric? { metrics.first { $0.key == key } }
@@ -422,6 +422,10 @@ public struct PaperSuiteResult: Sendable, Codable {
     /// Signed percentage change of the thermal canary between the first and last case: how far the
     /// machine's speed moved over the run. Recorded with the conditions; nothing is dropped for it.
     public var thermalDriftPercent: Double?
+    /// Processes the run went through (PaperCheckpoint): 1 when nothing interrupted it.
+    public var sessions: Int = 1
+    /// Seconds macOS reported critical memory pressure and the run held no headroom, as the app does.
+    public var headroomZeroSeconds: Double = 0
     /// Worst-case latency to acknowledge a cancel: one indivisible unit of work.
     public var cancelLatencyBoundSeconds: Double
 

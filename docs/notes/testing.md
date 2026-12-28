@@ -690,6 +690,54 @@ What had to change in the suite to get there:
     1.14 and 0.95 s (delete, folder, kind) where v10's partly packed store read 4.34, 1.34 and 1.11.
   - A v10 row on the store (search under load, the queries, open) is not a v11 row. The suite id
     says which.
+- bench-v12 (2026-12-27, 0.25.2). Han: "previously the benchmark is always incomplete/paused/invalided on small machine when
+  the machine is busy or can't run bc oom or sth. Make sure our benchmark can be run everywhere."
+  - IT ENDS WITH EVERY CASE MEASURED. No case has a timeout or a budget any more. A loop has a time box
+    (`PaperTimeBox.more`): past it the case takes its least number of samples and says how many ("time_box.queries=60 of 200"). What fails is
+    measured once more. What was measured while the Mac slept is measured again.
+  - AND AN INTERRUPTED RUN GOES ON. Each case is on the disk when it is done (`PaperCheckpoint`, `<index folder>/Benchmark/run.json`),
+    for the same build and model. A quit, a crash, a cancel: Continue, or `omni benchmark`, goes on with the next case, and
+    writes the million-row store again, untimed, if a case needs it. A case that took Omni with it twice is
+    passed over and named. Killed in the app at 6 of 16 cases and in `omni-verify bench --state <dir>` three times: complete both
+    times, but for the case that was made to kill it.
+  - WHAT DOES NOT FIT AN 8 GB MAC IS NOT IN THE SUITE, rather than skipped there: the 2M-row scan needs 32 GB, everything else is the same
+    everywhere, one-bit store included (`OMNI_QUANT_BASE=1` for a small Mac's store here).
+  - A TIMED QUERY IS ENCODED (`BenchCases.encoded`). The engine has kept the vectors of the queries it has seen since
+    2026-10-22 (v0.19.0 on), and the suite's twelve texts came round again: "Text query, encode" read 0.001 ms, and a query beside indexing
+    or beside the GPU app was a scan alone, without the forward pass that does the waiting. v11 rows of those, and v10's from
+    a build of after that day, are not to be compared with v12's.
+  - DESIGNED FROM THE CLAIMS DOWN (docs/BENCHMARK.md; Han: "Think twice on which experiments r absolutely necessary"). 16
+    cases became 12 on every Mac, 9 more run by name on one (`machineIndependent`). What changed, and what it was before:
+    - WHAT A SEARCH RUNS BESIDE is every kind of file, new ones each cycle (`IndexLoad`). It was notes saved one at a
+      time. The first version indexed the same files again, and from its ninth cycle on was text alone: a known file
+      whose pixels did not change gets its stored vector back whatever is switched off (`samePayload`). Read off `dedup=` in the perf
+      log, which is where to look when a load is changed.
+    - `whole`, `layers`, `shaped`: with Nano on the M3 Ultra layers alone gain nothing (p99 123 ms whole, 143, then 44 with
+      shaping): a pass is as long as one 20 ms group there. It is for GPUs a pass is long on.
+    - THE SCORE BOUND AND THE FOLD ON THE FUNNEL, pinned on every Mac: 28% and 34% here. Under the ship policy an M3 Ultra scans
+      240,000 rows exactly, and both read 0.
+    - THE MEMORY SETTING MOVED THROUGH ITS RANGE (0 to 3 GB), one unmeasured pass first (the towers and the tags'
+      vocabulary were counted against whichever value came first). What is allowed is the sum of the limits the
+      setting gives (`OmniMemoryBudget.allowedAboveRest`): the arrays', the decoded media's, the page cache's. By the arrays' alone, 0 GB
+      read 290 MB over. AT REST IS PAST THE FIVE IDLE SECONDS after which the app drops its buffer cache: 896 MB before
+      that was waited for, 560 after, on the same store. Peak above rest here: 1.30, 1.27, 1.68, 2.19 GB; indexing 44 to 46 files/s at all four.
+    - A BULK DELETE WITHOUT ITS SLICES: a search waits 1.5 s at the longest, 0.11 with them; 2.8 s against 4.6 in all.
+    - THE GPU AGAINST THE NEURAL ENGINE on every Mac (`accelerators`), on a second engine, compiling only what it uses
+      (40 s of the 380). POWER IS THE WHOLE MAC'S (`PowerProbe`: the power controller's PSTR, once a second, no
+      privilege), less at rest right before and after. IOReport's Energy Model was tried first: macOS 27.2 on this Mac
+      fills in the GPU's channel only, and the Neural Engine read 0 W.
+    - Coverage as a curve, by turns and file by file, on a real library's shape (1.8% of files pass 64 KB and hold 47%
+      of the chunks past it).
+    - Off the list: p99 at rest, the first query of a filter, a leaning query, attention and recall per Mac.
+  - EVERY SAMPLE IS IN THE TEXT REPORT. A value was cut at 240 characters, and every list of samples with it.
+  - ON THE GPU WHATEVER THE APP IS SET TO: a Mac in Neural Engine mode ran every row on it under the same names.
+  - THE REPORT COMES BY ITSELF. With Share results on, or `omni benchmark --share`, the whole report goes to the worker, waits in
+    `Benchmark/outbox` while there is no network, and is fetched here with all the others by `Tools/bench/fetch-reports.sh <dir>`,
+    each checked against its own checksum. `cd worker && wrangler dev --port 8797` and `-omni.benchmark.uploadURL http://localhost:8797/omni/profiling`
+    is the same without the network; `LOCAL=1` fetches from there. An isolated run without that argument sends nowhere.
+  - FROM A TERMINAL: `omni benchmark`, `omni upgrade` (docs/CLI.md, "The app itself").
+  - WHAT IT FOUND IN THE APP: the identifiers' queue behind the connection's lock (index.md, "The
+    identifiers' runs"), and an update that left its disk image behind and removed the old app before the new one was there.
 - `--only store_build,search_under_writes` runs a subset (2 min); the report marks it SUBSET RUN.
   With OMNI_SEARCH_TIMING=1 every slice, checkpoint and slow search logs its phases.
 - WHAT IT FOUND ON ITS FIRST FULL RUN: a 1.3-1.8 s stall in the bulk delete (tombstones over budget

@@ -10,7 +10,12 @@ import OmniKit
 @MainActor
 enum Updater {
     /// Manifest the release CI writes alongside Omni-<version>.dmg.
-    static let feedURL = "https://hanxiao.io/omni/latest.json"
+    private static let publishedFeed = "https://hanxiao.io/omni/latest.json"
+    /// An isolated test instance reads the feed its own launch argument names (`-omni.update.feedURL`).
+    private static var feedURL: String {
+        guard AppModel.isolatedByLaunchArgument else { return publishedFeed }
+        return UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["omni.update.feedURL"] as? String ?? publishedFeed
+    }
     private static let lastCheckKey = "omni.update.lastCheckEpoch"
     private static var inProgress = false
     private static var offerOnScreen = false
@@ -43,18 +48,42 @@ enum Updater {
         check(userInitiated: false)
     }
 
+    /// What is published now.
+    static func latest() async throws -> Manifest {
+        // Cache-bust the manifest so a check sees new releases promptly even behind a CDN.
+        guard let url = URL(string: "\(feedURL)?t=\(Int(Date().timeIntervalSince1970))") else { throw UpdateError("The feed has no address.") }
+        var req = URLRequest(url: url)
+        req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        req.timeoutInterval = 15
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return try JSONDecoder().decode(Manifest.self, from: data)
+    }
+
+    /// How far an update is, for `omni upgrade`.
+    enum Stage { case idle, downloading(Double), installing, relaunching, failed(String) }
+    private(set) static var stage = Stage.idle
+
+    /// Why an update nobody is watching does not begin just now. The menu's asks a person, who sees all of this.
+    static var reasonNotNow: String? {
+        if inProgress { return nil }   // under way: the command follows it
+        if OCRSession.current?.hasUnsavedEdits == true { return "a transcript has unsaved edits; save it in Omni first" }
+        if AppModel.shared?.isPaperRunning == true { return "a benchmark is running; let it finish, or omni benchmark --cancel" }
+        return nil
+    }
+
+    /// `omni upgrade`: the menu's update without its window, question or alert. It says how it goes in `stage`.
+    static func upgradeUnattended(to m: Manifest) {
+        guard !inProgress else { return }
+        stage = .downloading(0)
+        startUpdate(m, attended: false)
+    }
+
     /// Check now. `userInitiated` (the menu command) also reports "up to date" / errors; the launch
     /// check stays silent unless there's an update.
     static func check(userInitiated: Bool) {
         Task {
             do {
-                // Cache-bust the manifest so the menu command sees new releases promptly even behind a CDN.
-                guard let url = URL(string: "\(feedURL)?t=\(Int(Date().timeIntervalSince1970))") else { return }
-                var req = URLRequest(url: url)
-                req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-                req.timeoutInterval = 15
-                let (data, _) = try await URLSession.shared.data(for: req)
-                let m = try JSONDecoder().decode(Manifest.self, from: data)
+                let m = try await latest()
                 // Stamped on an answer, not on asking: a launch with no network cost the next 24 h.
                 if !userInitiated { OmniPrefs.set(Date().timeIntervalSince1970, forKey: lastCheckKey) }
                 if isNewer(m.version, than: currentVersion) {
@@ -243,11 +272,12 @@ enum Updater {
 
     // MARK: - Update flow
 
-    private static func startUpdate(_ m: Manifest) {
+    private static func startUpdate(_ m: Manifest, attended: Bool = true) {
         inProgress = true
+        progressUI.silent = !attended
         Task { @MainActor in
             defer { inProgress = false }
-            var dmg: URL?
+            var dmg: URL?, stagedApp: URL?
             do {
                 guard let url = URL(string: m.url) else { throw UpdateError("The update has an invalid download URL.") }
                 progressUI.show("Updating Omni")
@@ -257,6 +287,7 @@ enum Updater {
                 let file = try await download(url)
                 dmg = file
 
+                stage = .installing
                 progressUI.cancellable(false)   // past this point the steps are not interruptible
                 progressUI.status("Verifying\u{2026}")
                 progressUI.indeterminate()
@@ -270,6 +301,7 @@ enum Updater {
                 // corrupt download is rejected before we ever touch the installed copy. Off-main so
                 // the long ditto/codesign do not stall the UI.
                 let staged = try await Task.detached(priority: .userInitiated) { try mountAndStage(dmg: file) }.value
+                stagedApp = staged
 
                 let dest = Bundle.main.bundleURL
                 let parent = dest.deletingLastPathComponent()
@@ -277,9 +309,15 @@ enum Updater {
                     throw UpdateError("Omni can\u{2019}t write to \(parent.path). Move Omni to your Applications folder, or install the update manually.")
                 }
                 progressUI.status("Omni will relaunch to finish updating\u{2026}")
-                launchReplaceAndQuit(staged: staged, dest: dest)   // does not return - quits the app
+                stage = .relaunching
+                // The command that asked reads the stage every half second; the app is gone after this.
+                if !attended { try? await Task.sleep(for: .seconds(1.5)) }
+                try launchReplaceAndQuit(staged: staged, dest: dest, dmg: file, attended: attended)   // quits the app
             } catch {
                 progressUI.close()
+                stage = .failed(error.localizedDescription)
+                if let stagedApp { try? FileManager.default.removeItem(at: stagedApp.deletingLastPathComponent()) }
+                if !attended { if let dmg { try? FileManager.default.removeItem(at: dmg) }; return }
                 // User-cancelled: just close - the fallback alert is for real failures.
                 if (error as? URLError)?.code == .cancelled { return }
                 fallback(m, dmg: dmg, reason: error.localizedDescription)
@@ -295,7 +333,12 @@ enum Updater {
     private static func download(_ url: URL) async throws -> URL {
         var req = URLRequest(url: url)
         req.timeoutInterval = 60
-        let delegate = DownloadDelegate { f in Task { @MainActor in progressUI.fraction(f) } }
+        let delegate = DownloadDelegate { f in
+            Task { @MainActor in
+                progressUI.fraction(f)
+                if case .downloading = stage { stage = .downloading(f) }
+            }
+        }
         let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate(); downloadTask = nil }
         return try await withCheckedThrowingContinuation { cont in
@@ -318,10 +361,33 @@ enum Updater {
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent("omni-update-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         let stagedApp = staging.appendingPathComponent("Omni.app")
-        try runProcess("/usr/bin/ditto", [appInDmg.path, stagedApp.path])   // preserves signature
-        // Reject anything that is not a valid signed bundle before it can replace the install.
-        try runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedApp.path])
+        do {
+            try runProcess("/usr/bin/ditto", [appInDmg.path, stagedApp.path])   // preserves signature
+            // Reject anything that is not a valid signed bundle before it can replace the install.
+            try runProcess("/usr/bin/codesign", ["--verify", "--deep", "--strict", stagedApp.path])
+            try checkSigner(of: stagedApp)
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
+        }
         return stagedApp
+    }
+
+    /// Signed by whoever signed this copy, not only signed: a valid signature is anybody's. A copy with no team of its
+    /// own (ad hoc, a test build) has nothing to compare with.
+    nonisolated static func checkSigner(of app: URL) throws {
+        var me: SecCode?, mine: SecStaticCode?, info: CFDictionary?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &mine) == errSecSuccess, let mine,
+              SecCodeCopySigningInformation(mine, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let signing = info as? [String: Any], let team = signing[kSecCodeInfoTeamIdentifier as String] as? String,
+              let id = signing[kSecCodeInfoIdentifier as String] as? String else { return }
+        var theirs: SecStaticCode?, requirement: SecRequirement?
+        let rule = "identifier \"\(id)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              SecStaticCodeCreateWithPath(app as CFURL, [], &theirs) == errSecSuccess, let theirs,
+              SecStaticCodeCheckValidity(theirs, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess else {
+            throw UpdateError("The update is not signed by Omni\u{2019}s developer.")
+        }
     }
 
     nonisolated private static func attach(_ dmg: URL) throws -> URL {
@@ -339,32 +405,36 @@ enum Updater {
     }
 
     /// Replace `dest` with `staged` after this process exits, then relaunch - via a detached shell
-    /// helper that reparents to launchd when we quit, so it survives our termination. The helper
-    /// re-verifies the staged signature before removing the old bundle, so a failure leaves the
-    /// current install intact. Quits the app; does not return.
-    private static func launchReplaceAndQuit(staged: URL, dest: URL) {
+    /// helper that reparents to launchd when we quit, so it survives our termination. Quits the app; does not return.
+    ///
+    /// THE OLD COPY GOES LAST. The new one is copied whole beside it first and the two change names, so a copy that
+    /// fails (a full disk) leaves the app that was there, and it is opened again. The old bundle was
+    /// removed before the copy began, and then a copy that failed left the Mac with no Omni.
+    private static func launchReplaceAndQuit(staged: URL, dest: URL, dmg: URL, attended: Bool) throws {
         let pid = ProcessInfo.processInfo.processIdentifier
         let script = """
-        pid="$1"; src="$2"; dst="$3"
+        pid="$1"; src="$2"; dst="$3"; front="$4"; shift 4
+        new="$dst.new"; old="$dst.old"
+        start() { if [ $# -gt 0 ]; then /usr/bin/open $front "$dst" --args "$@"; else /usr/bin/open $front "$dst"; fi; }
         i=0; while kill -0 "$pid" 2>/dev/null; do sleep 0.2; i=$((i+1)); [ "$i" -gt 600 ] && break; done
-        /usr/bin/codesign --verify --deep --strict "$src" || exit 1
-        /bin/rm -rf "$dst"
-        /usr/bin/ditto "$src" "$dst" || exit 1
-        /usr/bin/xattr -dr com.apple.quarantine "$dst" 2>/dev/null || true
-        /bin/rm -rf "$(/usr/bin/dirname "$src")"
-        /usr/bin/open "$dst"
+        /bin/rm -rf "$new" "$old"
+        if /usr/bin/codesign --verify --deep --strict "$src" && /usr/bin/ditto "$src" "$new" && /bin/mv "$dst" "$old"; then
+          /bin/mv "$new" "$dst" || /bin/mv "$old" "$dst"
+          /usr/bin/xattr -dr com.apple.quarantine "$dst" 2>/dev/null || true
+        fi
+        /bin/rm -rf "$new" "$old" "$(/usr/bin/dirname "$src")"
+        start "$@"
         """
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-c", script, "omni-update", String(pid), staged.path, dest.path]
-        do {
-            try p.run()
-        } catch {
-            progressUI.close()
-            info("Update failed", "Couldn\u{2019}t start the installer: \(error.localizedDescription)")
-            return
-        }
-        NSApp.terminate(nil)
+        // In the background when nobody asked at this Mac. An isolated test instance comes back isolated: without
+        // its arguments it would open on the user's own index.
+        p.arguments = ["-c", script, "omni-update", String(pid), staged.path, dest.path, attended ? "" : "-g"]
+            + (AppModel.isolatedByLaunchArgument ? Array(CommandLine.arguments.dropFirst()) : [])
+        do { try p.run() } catch { throw UpdateError("Couldn\u{2019}t start the installer: \(error.localizedDescription)") }
+        // The installer has its copy: every update through 0.25.1 left its image in the temporary folder.
+        try? FileManager.default.removeItem(at: dmg)
+        NSApp.terminate(nil)   // may come back first: an open sheet is closed before the app goes
     }
 
     /// Automatic install failed: fall back to the manual path - save the DMG to Downloads and open
@@ -469,8 +539,11 @@ private final class UpdateProgress {
     private var cancelButton: NSButton?
     /// Invoked by the Cancel button (set per update run; cleared by cancellable(false)).
     var onCancel: (() -> Void)?
+    /// An update from the command line: the command says how it goes, and no window comes up on a Mac somebody is using.
+    var silent = false
 
     func show(_ title: String) {
+        guard !silent else { return }
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 132),
                              styleMask: [.titled], backing: .buffered, defer: false)

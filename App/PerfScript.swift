@@ -563,7 +563,12 @@ enum PerfScript {
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
             omniPerfLog("shotwin \(parts[0]) \(image.width)x\(image.height) -> \(parts[1])")
         case "bench":       // Settings > Performance > Benchmark > Run Benchmark (returns at once; the run goes on)
-            Task { await model.runPaperBenchmark() }
+            Task { await model.runPaperBenchmark(fresh: arg == "fresh") }
+        case "benchresult": // Settings > Performance > Benchmark > Show Results
+            Task {
+                await model.refreshBenchmarkState()
+                if let r = model.lastPaperReport { model.activeSheet = .paperResult(r.result.runId) }
+            }
         case "benchcancel": // the progress sheet's Cancel
             model.cancelPaperRun()
         case "pressure":    // what macOS's memory-pressure source reports: warning | critical | normal

@@ -2720,7 +2720,8 @@ public final class Indexer: @unchecked Sendable {
     /// changes. Measured on 12 long text files queued ahead of 600 notes (omni-verify coverage, five
     /// interleaved pairs on a shared machine): every file searchable at 6.3 s, not 77 s (medians);
     /// the pass 151 vs 176 s, and 130.0 vs 129.9 s in the quietest pair.
-    static let firstWindowBytes = 65_536
+    /// Moved only by the benchmark, whose other arm reads every file whole before the next.
+    nonisolated(unsafe) static var firstWindowBytes = 65_536
 
     /// A plain-text file past FileExtractor.maxTextBytes. Below it nothing changes - the file is
     /// read whole and chunked exactly as before.
@@ -4902,7 +4903,7 @@ public final class Indexer: @unchecked Sendable {
         // Derived from the USER'S memory cap (unified memory: decoded pixel/mel buffers compete
         // with the GPU budget), not from physical RAM - phys/8 on a big machine was a 64GB gate,
         // i.e. no gate at all, regardless of how tight the user set the cap.
-        let byteCap = max(384_000_000, OmniMemoryBudget.capBytes / 6)
+        let byteCap = OmniMemoryBudget.decodedMediaBytes
         let decodeQ = DispatchQueue(label: "omni.decode", attributes: .concurrent)
         let producerQ = DispatchQueue(label: "omni.producer")
         let cond = NSCondition()

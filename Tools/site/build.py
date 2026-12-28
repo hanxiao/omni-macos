@@ -78,8 +78,13 @@ def cell(m, key, field="p50"):
 
 def ms(v): return "–" if v is None else f"{v:.0f} ms" if v >= 9.95 else f"{v:.1f} ms"
 
+def photos(m):
+    """Photos indexed a second: measured as that since bench-v12, one at a time before it."""
+    one = cell(m, "Indexing/Index one image")
+    return cell(m, "Indexing/Image indexing") or (1000 / one if one else None)
+
 def speeds(b):
-    rows = [(1000 / cell(m, "Indexing/Index one image"), m) for m in b["machines"] if cell(m, "Indexing/Index one image")]
+    rows = [(photos(m), m) for m in b["machines"] if photos(m)]
     rows.sort(key=lambda r: (r[1]["model"] != "nano", -r[0]))
     vs = sorted({v for m in b["machines"] for v in m["appVersions"]}, key=ver)
     span = f"v{vs[0]}" if len(vs) == 1 else f"v{vs[0]} to v{vs[-1]}"
@@ -172,7 +177,7 @@ def plain(t): return re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t.replace("**", "")
 
 def photo_rows(b):
     """Ten thousand photos on each Mac of the benchmark that runs Nano, fastest first."""
-    rows = [(cell(m, "Indexing/Index one image"), m) for m in b["machines"] if m["model"] == "nano" and cell(m, "Indexing/Index one image")]
+    rows = [(1000 / photos(m), m) for m in b["machines"] if m["model"] == "nano" and photos(m)]
     return ["| Mac | Photos a second | 10,000 photos |", "| --- | --- | --- |"] + [
         f"| {chip(m)}, {gb(m)} | {1000 / v:.0f} | {v / 6:.0f} minutes |" for v, m in sorted(rows, key=lambda r: r[0])]
 

@@ -65,6 +65,26 @@ Taken out of the app it opens Omni by its bundle id, and says where to get it wh
 Checked with the MCP Python SDK 1.30 and 2.4: initialized 15 ms after the process starts, 50 pings at
 once in 34 ms.
 
+## The app itself: omni upgrade, omni benchmark
+
+For a Mac that is worked on from another one (`Sources/OmniCLI/AppCommands.swift`):
+
+    ssh studio /Applications/Omni.app/Contents/Helpers/omni upgrade
+    omni benchmark --share           # about ten minutes; the table on stdout, how it goes on stderr
+    omni benchmark --status --json
+
+- They are not tools. `tools/list`, `omni skill` and `omni mcp` do not have them: an agent has no reason to
+  restart Omni or to take the Mac for ten minutes. They are the methods `omni/upgrade` and `omni/benchmark` of the
+  socket (`App/Serving/AppControl.swift`), answered to `omni` alone, on no TCP port, and before the rule that
+  holds every other request off during a benchmark.
+- `omni upgrade` is the app's own updater without its window: the same feed, download, checksum and
+  signature check, and an Omni that comes back in the background. It is over when the new version answers. It says no
+  while a transcript has unsaved edits or a benchmark is running.
+- `omni benchmark` starts a run or follows the one that is going. Ctrl-C leaves it going. When Omni quits in the
+  middle, the command starts it and the run goes on where it stopped; a test that takes Omni with it
+  twice is passed over. No sheet is left on that Mac's screen. `--share` sends this one report and
+  changes no setting.
+
 ## Starting the app
 
 When there is no socket and no Omni process, `omni` launches the app it ships in, in the

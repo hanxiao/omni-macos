@@ -121,7 +121,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,339 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,367 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -138,7 +138,9 @@ codebase were already measured there, and many were rejected.
 - The benchmark (Settings > Performance > Benchmark, shown in developer mode only: five clicks on the
   logo in About Omni, where the tenth is an easter egg; its upload is opt-in; testing.md, "The benchmark"): `omni-verify bench
   <nano model> [--scale 0.05]` runs the same suite headless on generated data. Run the scaled smoke
-  first; a full run is minutes on a wide Mac and longer on a small one.
+  first; a full run is minutes on a wide Mac and longer on a small one. Suite `bench-v12`, designed from the paper's claims (docs/BENCHMARK.md: read it before adding a row): it ends with every case
+  measured on any Mac, and an interrupted run goes on (`--state <dir>`). From a terminal `omni benchmark [--share]`, and `omni upgrade`
+  before it. All the Macs' reports in one go: `Tools/bench/fetch-reports.sh <dir>` (the worker's KV, 30 days).
 - Search QUALITY: `omni-verify evalbed /Volumes/han2tb/omni-eval-2` once, then `omni-verify eval <model>
   /Volumes/han2tb/omni-eval-2 [--json out] [--tag t]` - 155 labeled queries through the app's
   own search, scored at the right place and the right file. Any ranking change is judged here, A/B on
@@ -551,7 +553,7 @@ codebase were already measured there, and many were rejected.
   of a screenshot as a picture with the file menu.
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
-  outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11, and the README's
+  outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11 and v12 (a query timed without its encoding), and the README's
   pictures (`Tools/readme/demo-home.sh`, `shots.sh`, `clips.sh`: a home of public material, each window as the
   window server draws it, light and dark), and the suite on a Mac that is not the bench Mac (two
   tests that failed for the Mac, not the tree), and an older macOS in a virtual machine
@@ -564,7 +566,7 @@ codebase were already measured there, and many were rejected.
   clipboard (a grant of its own, windows only) and screenshot timeline, and through another Mac (one carries the
   connection of two others and cannot read it; linked with a code or without; one sheet for several; the way that measures best; the
   direct Wi-Fi link and what it costs; the map in Settings).
-- Also: `docs/OCR.md` (the OCR port's design and numbers), `docs/DECISION.md` (jina-decision-v1: the
+- Also: `docs/BENCHMARK.md` (what each measurement is for, its cell, table or plot), `docs/OCR.md` (the OCR port's design and numbers), `docs/DECISION.md` (jina-decision-v1: the
   port, its quantization, speed, the Neural Engine, serving), `docs/schema-v5.md`, `docs/clipboard.md`,
   `docs/CLI.md` (the command line, its socket, and why `omni` never `open`s a running app).
 

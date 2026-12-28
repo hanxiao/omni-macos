@@ -39,6 +39,7 @@ public final class PaperFS: Sendable {
         protected = protectedIndexURLs.map { $0.standardizedFileURL.path }
         let fm = FileManager.default
         try fm.createDirectory(at: runDir, withIntermediateDirectories: true)
+        try? String(getpid()).write(to: runDir.appendingPathComponent("pid"), atomically: true, encoding: .utf8)
         try fm.createDirectory(at: storesDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: scratchDir, withIntermediateDirectories: true)
     }
@@ -74,6 +75,16 @@ public final class PaperFS: Sendable {
         let base = storesDir.appendingPathComponent(name).path
         for suffix in Self.storeSuffixes {
             try? FileManager.default.removeItem(at: URL(fileURLWithPath: base + suffix))
+        }
+    }
+
+    /// Every store but one, for a case that failed and is tried again: what it had open is closed, and its files
+    /// may be what there was no room for.
+    public func discardStores(except kept: String?) {
+        let entries = (try? FileManager.default.contentsOfDirectory(at: storesDir, includingPropertiesForKeys: nil)) ?? []
+        for url in entries where url.lastPathComponent.contains(".sqlite") {
+            if let kept, url.lastPathComponent.hasPrefix(kept) { continue }
+            try? FileManager.default.removeItem(at: url)
         }
     }
 
@@ -135,17 +146,18 @@ public final class PaperFS: Sendable {
         let tmp = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         guard let entries = try? fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
         let cutoff = Date().addingTimeInterval(-24 * 3600)
-        // A run dir with no report never finished: the process was killed or crashed mid-run, and it
-        // still holds the stores. Those are dead weight the moment the process died, so they go an
-        // hour after their last write - well past the 25-minute wall cap, so a run in flight in
-        // another instance is never swept - instead of waiting the 24 h a FINISHED run's report is
-        // deliberately kept for.
-        // Longer than a full run, so a second launch never sweeps one still in progress.
+        // A run dir with no report never finished: the process was killed or crashed mid-run, and it still holds the
+        // stores, 1.9 GB of them. Dead weight the moment its process is gone, which the run's own `pid` file tells:
+        // a run that goes on after a crash writes them again, and each crash would add another 1.9 GB. A run in
+        // flight in another instance has a process that is there.
+        // By age, longer than a full run, for a directory with no such file or a number taken over by another process.
         let abandonedCutoff = Date().addingTimeInterval(-6 * 3600)
         for url in entries where url.lastPathComponent.hasPrefix("omni-paper-run-") {
             let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let hasReport = fm.fileExists(atPath: url.appendingPathComponent("report.json").path)
-            if (mtime ?? .distantPast) < (hasReport ? cutoff : abandonedCutoff) { try? fm.removeItem(at: url) }
+            let owner = (try? String(contentsOf: url.appendingPathComponent("pid"), encoding: .utf8)).flatMap(Int32.init)
+            let orphan = !hasReport && owner.map { $0 > 0 && kill($0, 0) != 0 && errno == ESRCH } ?? false
+            if orphan || (mtime ?? .distantPast) < (hasReport ? cutoff : abandonedCutoff) { try? fm.removeItem(at: url) }
         }
     }
 

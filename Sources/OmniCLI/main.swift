@@ -484,6 +484,8 @@ func inCLITerms(_ message: String, tool: [String: Any]) -> String {
     omni <command> --help-all  every option in full
     omni skill                 SKILL.md for agents
     omni mcp                   the same tools as an MCP server on stdin and stdout
+    omni upgrade               install the latest Omni and start it again
+    omni benchmark             benchmark this Mac
 
     Global: --json (structured output), --url <http://host:port> and --token <t> for another
     Mac's Serving, --no-launch. stdout is the answer; stderr is everything about it.
@@ -528,7 +530,9 @@ do {
     let first = args.first ?? "help"
     switch first {
     case "help", "-h", "--help":
-        if args.count > 1 {
+        if args.count > 1, let own = AppCommand.all.first(where: { $0.name == args[1] }) {
+            print(own.help, terminator: "")
+        } else if args.count > 1 {
             let tools = try rpc("tools/list")["tools"] as? [[String: Any]] ?? []
             guard let tool = tools.first(where: { ($0["name"] as? String) == args[1] }) else {
                 throw Failure(message: "omni: no command '\(args[1])'. Commands: \(tools.compactMap { $0["name"] as? String }.joined(separator: ", "))")
@@ -546,6 +550,10 @@ do {
         if jsonOutput { printJSON(tools) } else {
             for t in tools { print("\(t["name"] as? String ?? "")\t\(t["title"] as? String ?? "")") }
         }
+    case "benchmark", "upgrade":
+        let own = AppCommand.all.first { $0.name == first }!, words = Array(args.dropFirst())
+        if words.contains(where: { ["--help", "-h", "--help-all"].contains($0) }) { print(own.help, terminator: "") }
+        else if first == "benchmark" { try runBenchmark(words) } else { try runUpgrade(words) }
     case "mcp":
         serveStdio(endpoint())
     case "skill":
@@ -557,7 +565,7 @@ do {
         let tools = try rpc("tools/list")["tools"] as? [[String: Any]] ?? []
         let names = tools.compactMap { $0["name"] as? String }
         guard let tool = tools.first(where: { ($0["name"] as? String) == first }) else {
-            let hint = suggestion(first, names + ["tools", "skill", "mcp", "help"]).map { "Did you mean '\($0)'? " } ?? ""
+            let hint = suggestion(first, names + ["tools", "skill", "mcp", "help", "benchmark", "upgrade"]).map { "Did you mean '\($0)'? " } ?? ""
             throw Failure(message: "omni: no command '\(first)'. \(hint)Commands: \(names.joined(separator: ", ")). See: omni --help")
         }
         let words = Array(args.dropFirst())
@@ -605,6 +613,8 @@ do {
     }
 } catch let f as Failure {
     fail(f.message, code: f.code)
+} catch is NotRunning {
+    fail("omni: Omni is not running.", code: Exit.unavailable)
 } catch {
     fail("omni: \(error)", code: Exit.unavailable)
 }

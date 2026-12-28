@@ -18,8 +18,12 @@ import MLX
 //  - It is cancellable at every stage: at case boundaries, inside the inter-case gap, and inside a
 //    body at whatever granularity that body polls. Worst-case acknowledgement is one indivisible
 //    unit of work, which is stamped in the result rather than left to the reader.
-//  - It never runs over. A case gets a budget and the suite gets a cap; on exhaustion the case
-//    records `timeout` or `skipped:budget` and keeps whatever aggregates it had.
+//  - IT COMES TO AN END ON EVERY MAC (v12). No case is cut off and none is left out for time: a case
+//    has a time box, past which its sampling loops stop once they hold the samples a number needs
+//    (PaperTimeBox), and what is measured whole (a build, a pass over the corpus) is measured whole.
+//    A case that fails is tried once more, one the Mac slept through is measured again, and after every
+//    case the run is on the disk (PaperCheckpoint): quit, crashed or out of battery, it goes on where
+//    it was.
 //  - It never waits for a quiet machine (Han, 2026-10-16). Omni runs beside whatever its owner is
 //    doing, so that is where it is measured: no idle gap between cases, no gate on free memory,
 //    swap or heat, no case dropped for a slow clock. What the machine was doing is RECORDED per case
@@ -36,9 +40,6 @@ public struct PaperCaseOutput: Sendable {
     /// Sizes the body settled on at run time (the ladder rungs it actually reached, the chunk count
     /// a corpus produced). Merged over the spec's parameters in the result.
     public var extraParameters: PaperParams = .empty
-    /// The body stopped early on its budget. Its rates cover the completed portion only, which is
-    /// still citable as long as it says so.
-    public var truncated = false
     public var note: String?
     /// Arms actually run, in run order.
     public var arms: [String] = []
@@ -70,7 +71,7 @@ public struct PaperMemoryShort: Error, CustomStringConvertible {
 
 /// One case's measurement code. Synchronous on purpose: it is called from a detached task and may
 /// block on MLX, sleep and use semaphores, exactly as the omni-verify bench bodies it is ported
-/// from do. It must poll `ctx` for cancel and budget at a bounded granularity.
+/// from do. It must poll `ctx` for a cancel at a bounded granularity.
 public typealias PaperCaseBody = @Sendable (PaperContext) throws -> PaperCaseOutput
 
 /// Where the runner finds the twelve bodies. A missing body records `skipped:unimplemented`; the
@@ -88,7 +89,7 @@ public enum PaperRepetition: String, Sendable {
 /// Live progress for the sheet. No ETA: case durations vary too much across machines for a
 /// budget-derived estimate to be anything but a lie.
 public struct PaperProgress: Sendable {
-    public var caseIndex: Int      // 1-based, over invocations
+    public var caseIndex: Int      // 1-based, of the tests in the report: the canary's second visit counts with the last
     public var caseCount: Int
     public var caseId: String
     public var caseTitle: String
@@ -105,7 +106,9 @@ public struct PaperRunConfig: Sendable {
     /// Shrinks row counts, iteration counts and corpus sizes; changes nothing else. Any value below
     /// 1.0 makes the run a smoke run and the export says so.
     public var scale: Double
-    public var maxWallSeconds: Double
+    /// Where the run is kept after every case, and picked up from if an earlier one stopped part-way with the
+    /// same build, model and scale. nil keeps nothing.
+    public var checkpoint: PaperCheckpointFile?
     /// The memory headroom the run applies, exactly as the shipped app applies the user's setting:
     /// MLX's limit is what is resident plus the working floor plus this, and it follows the open
     /// stores' GPU bases as they grow (AppModel.applyMemoryLimit, followIndexMemory). nil leaves
@@ -121,12 +124,12 @@ public struct PaperRunConfig: Sendable {
 
     public init(runId: String = UUID().uuidString,
                 scale: Double = 1.0,
-                maxWallSeconds: Double = PaperCaseCatalog.maxWallSeconds,
+                checkpoint: PaperCheckpointFile? = nil,
                 pinHeadroomBytes: Int? = nil,
                 restoreMemoryCap: (@Sendable () -> Void)? = nil,
                 cancelLatencyBoundSeconds: Double = 3.0,
                 clockCheck: Bool = true) {
-        self.runId = runId; self.scale = scale; self.maxWallSeconds = maxWallSeconds
+        self.runId = runId; self.scale = scale; self.checkpoint = checkpoint
         self.pinHeadroomBytes = pinHeadroomBytes; self.restoreMemoryCap = restoreMemoryCap
         self.cancelLatencyBoundSeconds = cancelLatencyBoundSeconds
         self.clockCheck = clockCheck
@@ -135,7 +138,7 @@ public struct PaperRunConfig: Sendable {
 
 /// Everything a case body is allowed to reach. There is no back door to the app, to UserDefaults or
 /// to a store constructor: a body gets the engine, the run's filesystem, its own sizes, and the
-/// three controls it must respect (cancel, deadline, arms).
+/// three controls it must respect (cancel, time box, arms).
 public struct PaperContext: Sendable {
     public let spec: PaperCaseSpec
     /// The spec's parameters, already scaled. A body reads its sizes from here, never from a
@@ -149,21 +152,27 @@ public struct PaperContext: Sendable {
     public let capClass: PaperCapClass
     public let memoryBytes: Int
     public let repetition: PaperRepetition
-    /// When this case must stop. Cooperative: MLX work is not interruptible, so a body checks this
-    /// between indivisible units and returns what it has with `truncated = true`.
-    public let deadline: Date
 
     let levers: PaperLeverController
     let cancelled: @Sendable () -> Bool
     let relay: PaperProgressRelay
     /// What other processes did while each arm ran, summed over every scope the arm opened.
     let armLog: PaperArmConditions
+    let boxLog: PaperBoxLog
+    let memory: PaperSuite.PaperMemoryFollower?
+
+    /// The memory setting, moved for the one case that measures it. nil puts the run's own back.
+    func setHeadroom(_ bytes: Int?) {
+        if let memory { memory.set(bytes) } else if let bytes { omniSetMemoryHeadroom(bytes, residentBytes: omniGPUActiveMemory()) }
+    }
 
     public var isCancelled: Bool { cancelled() }
-    public var isExpired: Bool { Date() >= deadline }
-    public var remainingSeconds: Double { max(0, deadline.timeIntervalSinceNow) }
-    /// True while there is still time AND no cancel: the one condition a measurement loop tests.
-    public var shouldContinue: Bool { !isExpired && !cancelled() }
+
+    /// A time box from now, `share` of the case's: for one loop of samples among the case's several, so that
+    /// the first of them cannot spend what the last one needs.
+    public func box(_ share: Double = 1) -> PaperTimeBox {
+        PaperTimeBox(end: Date().addingTimeInterval(spec.budgetSeconds * share), cancelled: cancelled, log: boxLog)
+    }
 
     public func checkCancel() throws {
         if cancelled() { throw CancellationError() }
@@ -200,7 +209,7 @@ final class PaperProgressRelay: @unchecked Sendable {
     }
 
     func beginCase(index: Int, id: String, title: String, fraction: Double) {
-        mutate { $0.caseIndex = index; $0.caseId = id; $0.caseTitle = title
+        mutate { $0.caseIndex = min(index, $0.caseCount); $0.caseId = id; $0.caseTitle = title
                  $0.fraction = fraction; $0.detail = "" }
     }
     func detail(_ s: String) { mutate { $0.detail = s } }
@@ -270,9 +279,8 @@ final class PaperArmConditions: @unchecked Sendable {
 
 public enum PaperSuite {
 
-    /// Run the suite to completion, to cancellation or to abort, and ALWAYS return a result.
-    /// Nothing here throws: a cancel at case nine must still produce a partial report, because
-    /// discarding minutes of work on a borrowed laptop would be indefensible.
+    /// Run the suite to its end or to a cancel, and ALWAYS return a result: a cancel at case nine is still
+    /// eight cases, and with a checkpoint the next run begins at the ninth.
     ///
     /// Call from `Task.detached(priority: .userInitiated)`. The caller is responsible for the other
     /// half of the "no work in flight" contract before this returns: live indexing paused and
@@ -292,12 +300,9 @@ public enum PaperSuite {
             specs.map { ($0, $0.runsAtBothEnds ? .first : .only) }
         let canarySpec = specs.first { $0.runsAtBothEnds }
         if let canarySpec { plan.append((canarySpec, .last)) }
-        // Budget held back so the closing canary runs even when the cap is reached: a run that
-        // throttled is exactly the run whose drift stamp matters most.
-        let closingReserve = canarySpec?.budgetSeconds ?? 0
-        let totalWeight = plan.reduce(0) { $0 + $1.spec.budgetSeconds }
+        let totalWeight = plan.reduce(0) { $0 + $1.spec.weight }
 
-        let relay = PaperProgressRelay(caseCount: plan.count, sink: onProgress)
+        let relay = PaperProgressRelay(caseCount: specs.count, sink: onProgress)
         let shared = PaperShared()
         let levers = PaperLeverController()
         defer { levers.restore() }
@@ -310,9 +315,6 @@ public enum PaperSuite {
             // open store's GPU base to it, as the app's stats tick adds its index's.
             let engineRest = omniGPUActiveMemory()
             omniSetMemoryHeadroom(headroom, residentBytes: engineRest)
-            // AND through the lever controller, so the budget the batch sizes scale from is the
-            // value every arm restores to, rather than the owner's own setting.
-            levers.pin(PaperLeverSet(memoryCapBytes: OmniMemoryBudget.capBytes))
             follower = PaperMemoryFollower(headroom: headroom, engineRest: engineRest, fs: fs)
         }
         defer {
@@ -322,203 +324,244 @@ public enum PaperSuite {
             }
         }
 
+        // What an interrupted run left, if it was this build, this model and this scale.
+        let key = PaperCheckpoint.Key(app: PaperAppIdentity.collect(engine: engine), scale: config.scale)
+        let sessionStart = Date()
+        var state = config.checkpoint?.load(key) ?? PaperCheckpoint(
+            key: key, runId: config.runId, startedAt: sessionStart, updatedAt: sessionStart, sessions: 0, activeSeconds: 0,
+            begin: SystemProbe.snapshot(), clockBest: nil, cases: [], caseCount: specs.count, current: nil)
+        state.sessions += 1
+        let earlierSeconds = state.activeSeconds
+        func save() {
+            guard let file = config.checkpoint else { return }
+            state.updatedAt = Date()
+            state.activeSeconds = earlierSeconds + Date().timeIntervalSince(sessionStart)
+            file.save(state)
+        }
+        save()
+
         // The clock each case is compared with: the FASTEST probe of the run so far, first taken here
         // after the cap is pinned. Not the first probe alone: it can land on cold clocks (0.669 ms
         // against 0.475-0.594 for the rest of one run). How much slower a case left the machine
         // (display sleep, App Nap, heat, someone else's GPU work) is recorded with it.
-        var clockBase = config.clockCheck ? PaperCasesCompute.clockProbeMilliseconds() : nil
+        if config.clockCheck {
+            let probe = PaperCasesCompute.clockProbeMilliseconds()
+            state.clockBest = min(state.clockBest ?? probe, probe)
+        }
 
-        let startedAt = Date()
-        let begin = SystemProbe.snapshot()
-        var maxThermalRank = PaperRunConditions.thermalRank(begin.thermal)
+        var maxThermalRank = PaperRunConditions.thermalRank(state.begin.thermal)
         var maxBusy = -1.0
         var busyProcs = SystemProbe.processesOver20Percent()
-
-        var results: [PaperCaseResult] = []
-        var canaryFirst: PaperCaseResult?
         var canaryLast: PaperCaseResult?
-        var status: PaperSuiteStatus = .complete
         var completedWeight = 0.0
+
+        /// One measurement of a case, with what the machine did meanwhile.
+        func measure(_ spec: PaperCaseSpec, _ repetition: PaperRepetition) -> (result: PaperCaseResult, slept: Double) {
+            // No idle gap: a case starts at once, on whatever the machine is doing. The buffer cache is
+            // dropped and the peak reset so the case's own high-water mark is its own, and no typing
+            // window is carried over from a case that simulated keystrokes.
+            MLX.Memory.clearCache()
+            MLX.GPU.resetPeakMemory()
+            engine.endInteractive()
+            // Reseeded per case so a case's inputs never depend on what ran before it.
+            MLXRandom.seed(PaperCaseCatalog.mlxSeed)
+            let envBegin = SystemProbe.snapshot()
+            relay.environment(thermal: envBegin.thermal, swapDeltaMB: max(0, envBegin.swapUsedMB - state.begin.swapUsedMB))
+            let armLog = PaperArmConditions(), boxLog = PaperBoxLog()
+            let ctx = PaperContext(spec: spec, params: spec.params, engine: engine, fs: fs, shared: shared,
+                                   scale: config.scale, capClass: capClass, memoryBytes: memoryBytes,
+                                   repetition: repetition, levers: levers, cancelled: isCancelled, relay: relay,
+                                   armLog: armLog, boxLog: boxLog, memory: follower)
+            let t0 = Date(), clock = PaperSleepClock()
+            let peak = CaseSampler(from: envBegin.footprintMB)
+            var output = PaperCaseOutput()
+            var status = PaperCaseStatus.ok
+            var note: String?
+            do {
+                output = try bodies.body(for: spec.id)!(ctx)
+            } catch is CancellationError {
+                status = .cancelled
+                note = "cancelled mid-case"
+            } catch let missing as PaperDependencyMissing {
+                status = .skippedDependency
+                note = missing.description
+            } catch let short as PaperMemoryShort {
+                status = .skippedMemory
+                note = short.description
+            } catch {
+                status = .failed
+                note = "\(error)"
+            }
+            let seconds = Date().timeIntervalSince(t0), slept = clock.slept
+            output.facts += armLog.facts() + boxLog.facts()
+            if status == .ok, isCancelled() {
+                status = .cancelled
+                note = "cancelled mid-case"
+            }
+            // Never "ok" with nothing in it: a body that returned no measurement says why in its
+            // note, and the status says it did not measure.
+            if status == .ok, output.metrics.isEmpty {
+                status = .failed
+                note = output.note ?? "the case returned no measurements"
+            }
+
+            // The case's own GPU work, finished: a kernel it queued must not land on the closing
+            // probe and read as a slow machine. This waits for this process's queue only.
+            Stream.defaultStream(.gpu).synchronize()
+            // The conditions end where the case's work ends, before the closing probe, whose own
+            // GPU work would otherwise count as the case's.
+            let envEnd = SystemProbe.snapshot()
+            let sampled = peak.stop()
+
+            // The closing probe: how much slower than its fastest the machine ran after this case.
+            // Recorded with the case, never a reason to drop it.
+            var slowdown: Double?
+            if let base = state.clockBest, base > 0, status.producedNumbers, repetition == .only {
+                let probe = PaperCasesCompute.clockProbeMilliseconds()
+                slowdown = 100 * (probe - base) / base
+                output.facts.append(PaperFact("clock_probe_ms", String(format: "%.3f", probe)))
+                output.facts.append(PaperFact("clock_probe_best_ms", String(format: "%.3f", base)))
+                state.clockBest = min(base, probe)
+            }
+
+            let swapIn = envEnd.swapInMB.flatMap { e in envBegin.swapInMB.map { e - $0 } }
+            let busy = SystemProbe.busy(from: envBegin, to: envEnd)
+            let logical = Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
+            maxBusy = max(maxBusy, busy.systemBusyPct)
+            return (PaperCaseResult(
+                id: spec.id.rawValue, title: spec.title, deliverable: spec.deliverable,
+                status: status, note: note ?? output.note, arms: output.arms,
+                parameters: spec.params.merging(output.extraParameters),
+                metrics: output.metrics, facts: output.facts, seconds: seconds,
+                budgetSeconds: spec.budgetSeconds,
+                environment: PaperCaseEnvironment(
+                    thermalBegin: envBegin.thermal, thermalEnd: envEnd.thermal,
+                    thermalWorst: sampled.thermalWorst,
+                    memFreeBeginMB: envBegin.memFreeMB,
+                    swapDeltaMB: envEnd.swapUsedMB - envBegin.swapUsedMB,
+                    footprintDeltaMB: envEnd.footprintMB - envBegin.footprintMB,
+                    footprintPeakDeltaMB: sampled.footprintPeakDeltaMB, swapInMB: swapIn,
+                    pressureWorst: sampled.pressureWorst,
+                    mlxPeakMB: envEnd.mlxPeakMB,
+                    systemBusyPercent: busy.systemBusyPct, ownCPUCores: busy.ownCores,
+                    backgroundCPUPercent: busy.systemBusyPct < 0 ? -1
+                        : max(0, busy.systemBusyPct - 100 * busy.ownCores / logical),
+                    backgroundGPUPercent: sampled.othersGPUPercent,
+                    ownGPUPercent: sampled.ownGPUPercent,
+                    gpuUtilizationPercent: sampled.gpuUtilizationMean,
+                    clockSlowdownPercent: slowdown,
+                    powerSource: envBegin.powerSource, lowPowerMode: envBegin.lowPowerMode)), slept)
+        }
+
+        /// A case until it has a result: again after a failure, once, and after a sleep, whose hours are in the
+        /// middle of its timings, twice.
+        func settle(_ spec: PaperCaseSpec, _ repetition: PaperRepetition) -> PaperCaseResult {
+            var tries = 0, sleeps = 0, failedBefore = false, why: [String] = []
+            while true {
+                tries += 1
+                var (result, slept) = measure(spec, repetition)
+                if result.status != .cancelled {
+                    if result.status == .failed, !failedBefore {
+                        failedBefore = true
+                        why.append("failed: " + (result.note ?? ""))
+                        fs.discardStores(except: shared.builtStore?.name)
+                        continue
+                    }
+                    if result.status == .ok, slept > 1, sleeps < 2 {
+                        sleeps += 1
+                        why.append(String(format: "the Mac slept %.0f s", slept))
+                        continue
+                    }
+                }
+                result.attempts = tries
+                if !why.isEmpty { result.facts.append(PaperFact("measured_again", why.joined(separator: "; "))) }
+                if slept > 1 { result.facts.append(PaperFact("slept_s", String(format: "%.0f", slept))) }
+                return result
+            }
+        }
 
         for (index, step) in plan.enumerated() {
             let spec = step.spec
-            let elapsed = Date().timeIntervalSince(startedAt)
             relay.beginCase(index: index + 1, id: spec.id.rawValue, title: spec.title,
                             fraction: totalWeight > 0 ? completedWeight / totalWeight : 0)
+            defer { completedWeight += spec.weight }
+            if step.repetition != .last, state.cases.contains(where: { $0.id == spec.id.rawValue }) { continue }
 
-            // Order of the gates matters: cancel beats budget beats capability beats the machine's
-            // memory, so the recorded reason is the FIRST thing that made the case impossible.
-            var precheck: (PaperCaseStatus, String)?
+            func skipped(_ status: PaperCaseStatus, _ note: String) -> PaperCaseResult {
+                PaperCaseResult(id: spec.id.rawValue, title: spec.title, deliverable: spec.deliverable, status: status,
+                                note: note, parameters: spec.params, budgetSeconds: spec.budgetSeconds, attempts: 0)
+            }
+            let result: PaperCaseResult
+            let starts = state.current?.id == spec.id.rawValue ? state.current!.starts : 0
+            // Cancel beats capability beats the machine's memory, so the recorded reason is the FIRST
+            // thing that kept the case from running.
             if isCancelled() {
-                precheck = (.cancelled, "cancelled before the case started")
-                status = .cancelled
-            } else if step.repetition != .last, elapsed + closingReserve + spec.budgetSeconds > config.maxWallSeconds {
-                precheck = (.skippedBudget, String(format: "global cap reached at %.0f s", elapsed))
+                result = skipped(.cancelled, "cancelled before the case started")
             } else if spec.requiresVisionTower, !engine.supportsImages {
-                precheck = (.skippedTowers, "vision tower not resident")
+                result = skipped(.skippedTowers, "vision tower not resident")
             } else if bodies.body(for: spec.id) == nil {
-                precheck = (.skippedUnimplemented, "no body compiled in for \(spec.id.rawValue)")
-            }
-
-            if precheck == nil {
-                // No idle gap: the next case starts at once, on whatever the machine is doing. The
-                // buffer cache is dropped and the peak reset so the case's own high-water mark is its
-                // own.
-                if index > 0 { MLX.Memory.clearCache() }   // GPU.clearCache is the deprecated spelling
-                MLX.GPU.resetPeakMemory()
-                // The run's own state, reset rather than waited out: no typing window carried over
-                // from a case that simulated keystrokes.
-                engine.endInteractive()
-                if let block = capacityBlock(spec, memoryBytes: memoryBytes) {
-                    precheck = (.skippedMemory, block)
-                }
-            }
-
-            var result: PaperCaseResult
-            if let (skipStatus, note) = precheck {
-                result = PaperCaseResult(id: spec.id.rawValue, title: spec.title,
-                                         deliverable: spec.deliverable, status: skipStatus,
-                                         note: note, parameters: spec.params,
-                                         budgetSeconds: spec.budgetSeconds)
+                result = skipped(.skippedUnimplemented, "no body compiled in for \(spec.id.rawValue)")
+            } else if let block = capacityBlock(spec, memoryBytes: memoryBytes) {
+                result = skipped(.skippedMemory, block)
+            } else if step.repetition != .last, starts >= 2 {
+                result = skipped(.failed, "Omni quit \(starts) times while this case ran")
             } else {
-                let body = bodies.body(for: spec.id)!
-                // Reseeded per case so a case's inputs never depend on what ran before it.
-                MLXRandom.seed(PaperCaseCatalog.mlxSeed)
-                let envBegin = SystemProbe.snapshot()
-                relay.environment(thermal: envBegin.thermal,
-                                  swapDeltaMB: max(0, envBegin.swapUsedMB - begin.swapUsedMB))
-                let armLog = PaperArmConditions()
-                let ctx = PaperContext(spec: spec, params: spec.params, engine: engine, fs: fs,
-                                       shared: shared,
-                                       scale: config.scale, capClass: capClass,
-                                       memoryBytes: memoryBytes, repetition: step.repetition,
-                                       deadline: Date().addingTimeInterval(spec.budgetSeconds),
-                                       levers: levers, cancelled: isCancelled, relay: relay, armLog: armLog)
-                let t0 = Date()
-                let peak = CaseSampler(from: envBegin.footprintMB)
-                var output = PaperCaseOutput()
-                var caseStatus = PaperCaseStatus.ok
-                var note: String?
-                do {
-                    output = try body(ctx)
-                } catch is CancellationError {
-                    caseStatus = .cancelled
-                    note = "cancelled mid-case"
-                } catch let missing as PaperDependencyMissing {
-                    caseStatus = .skippedDependency
-                    note = missing.description
-                } catch let short as PaperMemoryShort {
-                    caseStatus = .skippedMemory
-                    note = short.description
-                } catch {
-                    caseStatus = .failed
-                    note = "\(error)"
+                if step.repetition != .last {
+                    state.current = PaperCheckpoint.Current(id: spec.id.rawValue, starts: starts + 1)
+                    save()
                 }
-                let seconds = Date().timeIntervalSince(t0)
-                output.facts += armLog.facts()
-                if caseStatus == .ok {
-                    if isCancelled() {
-                        caseStatus = .cancelled
-                        note = "cancelled mid-case"
-                    } else if output.truncated || seconds > spec.budgetSeconds {
-                        // Whatever aggregates it has are kept: the case says it ran short, which is
-                        // citable, rather than pretending it completed.
-                        caseStatus = .timeout
-                        note = output.note ?? String(format: "budget %.0f s exhausted", spec.budgetSeconds)
-                    }
-                }
-                if caseStatus == .cancelled { status = .cancelled }
-                // Never "ok" with nothing in it: a body that returned no measurement says why in its
-                // note, and the status says it did not measure.
-                if caseStatus == .ok, output.metrics.isEmpty {
-                    caseStatus = .failed
-                    note = output.note ?? "the case returned no measurements"
-                }
-
-                // The case's own GPU work, finished: a kernel it queued must not land on the closing
-                // probe and read as a slow machine. This waits for this process's queue only.
-                Stream.defaultStream(.gpu).synchronize()
-                // The conditions end where the case's work ends, before the closing probe, whose own
-                // GPU work would otherwise count as the case's.
-                let envEnd = SystemProbe.snapshot()
-                let sampled = peak.stop()
-
-                // The closing probe: how much slower than its fastest the machine ran after this case.
-                // Recorded with the case, never a reason to drop it.
-                var slowdown: Double?
-                if let base = clockBase, base > 0, caseStatus.producedNumbers, step.repetition == .only {
-                    let probe = PaperCasesCompute.clockProbeMilliseconds()
-                    slowdown = 100 * (probe - base) / base
-                    output.facts.append(PaperFact("clock_probe_ms", String(format: "%.3f", probe)))
-                    output.facts.append(PaperFact("clock_probe_best_ms", String(format: "%.3f", base)))
-                    clockBase = min(base, probe)
-                }
-
-                let swapIn = envEnd.swapInMB.flatMap { e in envBegin.swapInMB.map { e - $0 } }
-                let busy = SystemProbe.busy(from: envBegin, to: envEnd)
-                let logical = Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
-                maxBusy = max(maxBusy, busy.systemBusyPct)
-                maxThermalRank = max(maxThermalRank, PaperRunConditions.thermalRank(sampled.thermalWorst))
-                result = PaperCaseResult(
-                    id: spec.id.rawValue, title: spec.title, deliverable: spec.deliverable,
-                    status: caseStatus, note: note ?? output.note, arms: output.arms,
-                    parameters: spec.params.merging(output.extraParameters),
-                    metrics: output.metrics, facts: output.facts, seconds: seconds,
-                    budgetSeconds: spec.budgetSeconds, truncated: output.truncated,
-                    environment: PaperCaseEnvironment(
-                        thermalBegin: envBegin.thermal, thermalEnd: envEnd.thermal,
-                        thermalWorst: sampled.thermalWorst,
-                        memFreeBeginMB: envBegin.memFreeMB,
-                        swapDeltaMB: envEnd.swapUsedMB - envBegin.swapUsedMB,
-                        footprintDeltaMB: envEnd.footprintMB - envBegin.footprintMB,
-                        footprintPeakDeltaMB: sampled.footprintPeakDeltaMB, swapInMB: swapIn,
-                        pressureWorst: sampled.pressureWorst,
-                        mlxPeakMB: envEnd.mlxPeakMB,
-                        systemBusyPercent: busy.systemBusyPct, ownCPUCores: busy.ownCores,
-                        backgroundCPUPercent: busy.systemBusyPct < 0 ? -1
-                            : max(0, busy.systemBusyPct - 100 * busy.ownCores / logical),
-                        backgroundGPUPercent: sampled.othersGPUPercent,
-                        ownGPUPercent: sampled.ownGPUPercent,
-                        gpuUtilizationPercent: sampled.gpuUtilizationMean,
-                        clockSlowdownPercent: slowdown,
-                        powerSource: envBegin.powerSource, lowPowerMode: envBegin.lowPowerMode))
+                result = settle(spec, step.repetition)
             }
-
-            completedWeight += spec.budgetSeconds
-            switch step.repetition {
-            case .only: results.append(result)
-            case .first: canaryFirst = result; results.append(result)
-            case .last: canaryLast = result
+            if let worst = result.environment?.thermalWorst {
+                maxThermalRank = max(maxThermalRank, PaperRunConditions.thermalRank(worst))
             }
+            // A cancel is not a crash: the case begins afresh next time, with nothing held against it.
+            state.current = nil
+            if result.status == .cancelled { save(); break }
+            if step.repetition == .last { canaryLast = result } else { state.cases.append(result) }
+            save()
         }
 
         // The canary's two invocations become ONE case result: start, end and the drift between.
-        if let first = canaryFirst, let spec = canarySpec, let key = spec.driftMetricKey,
+        var results = state.cases
+        if let spec = canarySpec, let key = spec.driftMetricKey,
            let slot = results.firstIndex(where: { $0.id == spec.id.rawValue }) {
-            results[slot] = mergeCanary(first: first, last: canaryLast, driftKey: key)
+            results[slot] = mergeCanary(first: results[slot], last: canaryLast, driftKey: key)
         }
         let drift = results.first { $0.id == canarySpec?.id.rawValue }?
             .metric((canarySpec?.driftMetricKey ?? "") + "_drift")?.value
+        // What a cancel left out is said, case by case.
+        let done = Set(results.map(\.id))
+        for spec in specs where !done.contains(spec.id.rawValue) {
+            results.append(PaperCaseResult(id: spec.id.rawValue, title: spec.title, deliverable: spec.deliverable,
+                                           status: .cancelled, note: "cancelled before it was measured",
+                                           parameters: spec.params, budgetSeconds: spec.budgetSeconds, attempts: 0))
+        }
 
         let end = SystemProbe.snapshot()
         let endedAt = Date()
         maxThermalRank = max(maxThermalRank, PaperRunConditions.thermalRank(end.thermal))
         busyProcs = max(busyProcs, SystemProbe.processesOver20Percent())
         // One rule for the whole run rather than a status assignment at every gate: anything short
-        // of twelve ok cases is a partial run, whatever made it short.
-        if status == .complete, results.contains(where: { $0.status != .ok }) { status = .partial }
+        // of every case ok is a partial run, whatever made it short.
+        let status: PaperSuiteStatus = isCancelled() ? .cancelled : results.contains { $0.status != .ok } ? .partial : .complete
 
-        return PaperSuiteResult(
-            suite: PaperCaseCatalog.suiteId, schema: PaperCaseCatalog.schema, runId: config.runId,
+        var result = PaperSuiteResult(
+            suite: PaperCaseCatalog.suiteId, schema: PaperCaseCatalog.schema, runId: state.runId,
             scale: config.scale, capClass: capClass,
-            pinnedCapBytes: config.pinHeadroomBytes != nil ? OmniMemoryBudget.capBytes : originalCap,
-            startedAtUTC: startedAt, endedAtUTC: endedAt,
-            wallSeconds: endedAt.timeIntervalSince(startedAt), status: status, cases: results,
-            begin: begin, end: end, maxThermal: PaperRunConditions.thermalName(maxThermalRank),
+            pinnedCapBytes: config.pinHeadroomBytes.map { omniBudgetBaseBytes + $0 } ?? originalCap,
+            startedAtUTC: state.startedAt, endedAtUTC: endedAt,
+            wallSeconds: earlierSeconds + endedAt.timeIntervalSince(sessionStart), status: status, cases: results,
+            begin: state.begin, end: end, maxThermal: PaperRunConditions.thermalName(maxThermalRank),
             maxSystemBusyPercent: maxBusy,
-            swapDeltaMB: (begin.swapUsedMB >= 0 && end.swapUsedMB >= 0) ? end.swapUsedMB - begin.swapUsedMB : -1,
+            swapDeltaMB: (state.begin.swapUsedMB >= 0 && end.swapUsedMB >= 0) ? end.swapUsedMB - state.begin.swapUsedMB : -1,
             processesOver20Percent: busyProcs, thermalDriftPercent: drift,
             cancelLatencyBoundSeconds: config.cancelLatencyBoundSeconds)
+        result.sessions = state.sessions
+        result.headroomZeroSeconds = follower?.zeroSeconds ?? 0
+        // THE CHECKPOINT STAYS: whoever asked for the run removes it once the report is written, or a
+        // quit between the two would leave neither.
+        return result
     }
 
     // MARK: - Gates and helpers
@@ -595,12 +638,31 @@ public enum PaperSuite {
     /// floor plus the headroom once it has changed by 64 MB - the same rule and the same threshold as
     /// AppModel.followIndexMemory. Without it a case that opens a store would run its MLX work in a
     /// limit that does not count the store's base.
+    ///
+    /// CRITICAL PRESSURE TAKES THE HEADROOM, as it does in the app (AppModel.memoryPressureChanged), or on
+    /// a small Mac the run would be what pushes it into swap. Only critical: two 16 GB Macs sat at
+    /// "warning" from the first case to the last of a bench-v10 run and measured well, and to give the
+    /// headroom up for that would time another configuration than theirs. How long it was is in the report.
     final class PaperMemoryFollower: @unchecked Sendable {
         private let lock = NSLock()
         private var running = true
         private var gpu: [ObjectIdentifier: Int] = [:]
         private let done = DispatchSemaphore(value: 0)
+        private var zero = 0.0
+        /// Seconds without headroom.
+        var zeroSeconds: Double { lock.withLock { zero } }
+        private let own: Int
+        private var wanted: Int, held: Int, ticks = 0
+
+        /// Another value than the run's, or with nil the run's again. Back once it is in force.
+        func set(_ headroom: Int?) {
+            let from = lock.withLock { () -> Int in wanted = headroom ?? own; return ticks }
+            let end = Date().addingTimeInterval(10)
+            while lock.withLock({ ticks < from + 2 }), Date() < end { Thread.sleep(forTimeInterval: 0.02) }
+        }
+
         init(headroom: Int, engineRest: Int, fs: PaperFS) {
+            own = headroom; wanted = headroom; held = headroom
             Thread.detachNewThread { [self] in
                 var applied = engineRest
                 while lock.withLock({ running }) {
@@ -619,12 +681,21 @@ public enum PaperSuite {
                             gpu = gpu.filter { live.contains($0.key) }
                             return gpu.values.reduce(0, +)
                         }
-                        if abs(resident - applied) >= 64_000_000 {
-                            omniSetMemoryHeadroom(headroom, residentBytes: resident)
-                            applied = resident
+                        let critical = SystemProbe.sysctlInt("kern.memorystatus_vm_pressure_level") == 4
+                        let (now, before) = lock.withLock { () -> (Int, Int) in
+                            if critical { zero += 1 }
+                            return (critical ? 0 : wanted, held)
                         }
+                        if abs(resident - applied) >= 64_000_000 || now != before {
+                            omniSetMemoryHeadroom(now, residentBytes: resident)
+                            if now < before { omniClearGPUCache() }
+                            applied = resident
+                            lock.withLock { held = now }
+                        }
+                        lock.withLock { ticks += 1 }
                     }
-                    Thread.sleep(forTimeInterval: 1)
+                    // A second, or less when another value is wanted.
+                    for _ in 0 ..< 20 where lock.withLock({ running && (wanted == held || held == 0) }) { Thread.sleep(forTimeInterval: 0.05) }
                 }
                 done.signal()
             }
@@ -660,7 +731,6 @@ public enum PaperSuite {
         merged.facts += last.facts.map { PaperFact($0.key + "_end", $0.value, arm: $0.arm) }
         merged.seconds = first.seconds + last.seconds
         merged.budgetSeconds = first.budgetSeconds + last.budgetSeconds
-        merged.truncated = first.truncated || last.truncated
         merged.status = first.status == .ok ? last.status : first.status
         let notes = [first.note, last.note].compactMap { $0 }
         merged.note = notes.isEmpty ? nil : notes.joined(separator: "; ")

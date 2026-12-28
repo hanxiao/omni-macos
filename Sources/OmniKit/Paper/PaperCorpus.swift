@@ -43,7 +43,7 @@ import CoreVideo
 public struct PaperCorpusSpec: Sendable, Equatable, Codable {
     /// Bumped deliberately, exactly like `ProfilingService.datasetVersion`. A bump produces a new
     /// cache directory rather than silently reusing old bytes under a new meaning.
-    public static let version = "bench-corpus-2"
+    public static let version = "bench-corpus-3"
     /// The one seed. ASCII "OMNI_P1L". Every stream in this file derives from it by index.
     public static let seed: UInt64 = 0x4F4D_4E49_5F50_314C
 
@@ -484,13 +484,14 @@ public struct PaperCorpus: Sendable {
         return bytes
     }
 
-    /// H.264 at 320x240 and 2 fps: each frame is a painted image, so the decoded pixels are pinned
-    /// even where the encoder's container bytes are not.
+    /// H.264 at 1280x720 and 30 fps, two new pictures a second and each held: each is painted, so the decoded pixels are
+    /// pinned even where the encoder's container bytes are not. 320x240 at 2 fps through v11, which no camera makes: on a
+    /// real library of 2,447 videos the average frame is 1.6 megapixels.
     private static func writeVideo(spec: PaperCorpusSpec, into tree: URL,
                                    progress: (String) -> Void, cancelled: () -> Bool) throws {
         try FileManager.default.createDirectory(at: tree.appendingPathComponent("video", isDirectory: true),
                                                 withIntermediateDirectories: true)
-        let (w, h, fps) = (320, 240, 2)
+        let (w, h, fps, held) = (1280, 720, 30, 15)
         for i in 0 ..< spec.videoClips {
             if cancelled() { throw CancellationError() }
             progress("Generating corpus video \(i)/\(spec.videoClips)")
@@ -506,8 +507,7 @@ public struct PaperCorpus: Sendable {
             writer.add(input)
             guard writer.startWriting() else { throw OmniError.store("video writer: \(String(describing: writer.error))") }
             writer.startSession(atSourceTime: .zero)
-            for f in 0 ..< videoSeconds(i) * fps {
-                while !input.isReadyForMoreMediaData { usleep(2_000) }
+            for f in 0 ..< videoSeconds(i) * fps / held {
                 var pb: CVPixelBuffer?
                 guard let pool = adaptor.pixelBufferPool,
                       CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb) == kCVReturnSuccess, let pb
@@ -524,7 +524,10 @@ public struct PaperCorpus: Sendable {
                     }
                 }
                 CVPixelBufferUnlockBaseAddress(pb, [])
-                adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps)))
+                for k in 0 ..< held {
+                    while !input.isReadyForMoreMediaData { usleep(2_000) }
+                    adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f * held + k), timescale: CMTimeScale(fps)))
+                }
             }
             input.markAsFinished()
             let done = DispatchSemaphore(value: 0)

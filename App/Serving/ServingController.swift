@@ -132,7 +132,10 @@ final class ServingController {
         let router = Router(backend: backend, auth: { _ in true }, appVersion: AppModel.appVersion, sources: sources,
                             onSocket: true)
         let held = self.held
-        return { req in held.isOn ? Self.heldResponse : await router.handle(req) }
+        return { req in
+            if let answer = await AppControl.answer(req) { return answer }
+            return held.isOn ? Self.heldResponse : await router.handle(req)
+        }
     }
 
     private func httpHandler(backend: any ServingBackend, auth: @escaping @Sendable (HTTPRequest) -> Bool) -> HTTPServer.Handler {

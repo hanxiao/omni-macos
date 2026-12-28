@@ -983,8 +983,18 @@ private struct PerformanceTab: View {
                 Section {
                     LabeledContent("Benchmark this Mac") {
                         HStack(spacing: 8) {
-                            Text(BenchmarkDuration.minutesLabel).foregroundStyle(.secondary)
-                            if let r = model.lastPaperReport {
+                            if let b = model.benchmarkBegun {
+                                Text("\(b.done) of \(b.of) done").foregroundStyle(.secondary).monospacedDigit()
+                                Button("Start Over") {
+                                    openWindow(id: "main")
+                                    Task { await model.runPaperBenchmark(fresh: true) }
+                                }
+                                .controlSize(.small)
+                                .disabled(model.isPaperRunning || model.phase != .ready || model.neuralEngineBuilding)
+                            } else {
+                                Text(BenchmarkDuration.minutesLabel).foregroundStyle(.secondary)
+                            }
+                            if model.benchmarkBegun == nil, let r = model.lastPaperReport {
                                 Button("Show Results") { model.activeSheet = .paperResult(r.result.runId) }
                                     .controlSize(.small)
                                     .disabled(model.isPaperRunning)
@@ -992,7 +1002,7 @@ private struct PerformanceTab: View {
                             // Opens the main window FIRST: the progress sheet - and the only Cancel button
                             // the run has - is presented by ContentView, and the main window is closable
                             // while Settings stays open.
-                            Button("Run Benchmark") {
+                            Button(model.benchmarkBegun == nil ? "Run Benchmark" : "Continue") {
                                 openWindow(id: "main")
                                 Task { await model.runPaperBenchmark() }
                             }
@@ -1005,13 +1015,14 @@ private struct PerformanceTab: View {
                     // alert used to say, kept because it is what the switch sends and where.
                     Toggle(isOn: Binding(get: { model.shareProfilingResults }, set: { model.shareProfilingResults = $0 })) {
                         Text("Share results")
-                        Text("Chip, memory, macOS version and timings, to hanxiao.io/omni")
+                        Text("Chip, memory, macOS version, running conditions and timings, to hanxiao.io/omni")
                     }
                     .toggleStyle(.switch)
                     .accessibilityIdentifier("benchmark.share")
                 } header: {
                     Text("Benchmark")
                 }
+                .task(id: model.phase) { await model.refreshBenchmarkState() }
             }
         }
         .formStyle(.grouped)

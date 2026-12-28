@@ -17,7 +17,7 @@ public struct BenchRow: Sendable, Codable, Equatable, Identifiable {
 /// upload carries. The table is a view over the metrics: every cell names the metric it came from,
 /// so nothing here is measured or computed beyond picking one value.
 public enum BenchTable {
-    public static let groups = ["Indexing", "Queries", "Search under load", "Sharing the GPU", "Memory", "Mechanisms",
+    public static let groups = ["Indexing", "Queries", "Search under load", "Memory", "GPU and Neural Engine (ANE)", "Mechanisms",
                                 "Conditions"]
     public static let latencyColumns = ["p50", "p95", "p99", "max"]
 
@@ -41,50 +41,54 @@ public enum BenchTable {
 
     private static let specs: [Spec] = [
         value("Indexing", "Text indexing", "tokens/s", .index_text, "fresh", .tokensPerSecond),
-        value("Indexing", "Text indexing, files", "files/s", .index_text, "fresh", .filesPerSecond),
-        value("Indexing", "Peak memory while indexing", "MB", .index_text, "fresh_peak_rss_delta"),
-        latency("Indexing", "Index one image", .index_image, "tags_on.index_image"),
+        value("Indexing", "Image indexing", "images/s", .index_media, "images"),
+        value("Indexing", "Audio indexing", "x real time", .index_media, "audio"),
+        value("Indexing", "Video indexing", "x real time", .index_media, "video"),
         latency("Indexing", "Save one edit", .save_edit, "reuse_on.save"),
-        value("Indexing", "Write vectors in bulk", "rows/s", .store_build, "write"),
-        value("Indexing", "Every file searchable", "s", .coverage, "all_searchable"),
-        value("Indexing", "Whole pass, same files", "s", .coverage, "pass"),
 
         latency("Queries", "Filename query", .queries, "filename_query"),
         latency("Queries", "Text query", .queries, "text_query"),
         latency("Queries", "Text query, encode", .queries, "text_encode"),
         latency("Queries", "Text query, search", .queries, "text_scan"),
         latency("Queries", "Identifier query", .queries, "identifier_query"),
-        latency("Queries", "Query leaning toward images, search", .queries, "leaning_scan"),
         latency("Queries", "Filtered query", .queries, "filtered_query"),
         latency("Queries", "Find similar", .queries, "find_similar"),
         latency("Queries", "Image query", .queries, "image_query"),
         latency("Queries", "Audio query", .queries, "audio_query"),
         latency("Queries", "Video query", .queries, "video_query"),
 
-        latency("Search under load", "No writes, a search every 50 ms", .search_under_writes, "idle.search"),
-        latency("Search under load", "While indexing", .search_while_indexing, "shaped.loaded"),
-        latency("Search under load", "While re-indexing changed files", .search_under_writes, "reindex.search", op: "reindex.op"),
-        latency("Search under load", "While deleting files", .search_under_writes, "delete.search", op: "delete.op"),
+        latency("Search under load", "Nothing else running", .search_while_indexing, "idle"),
+        latency("Search under load", "While indexing every kind", .search_while_indexing, "shaped.loaded"),
+        latency("Search under load", "While rewriting 5,000 files", .search_under_writes, "reindex.search", op: "reindex.op"),
+        latency("Search under load", "While deleting 50,000 files", .search_under_writes, "delete.search", op: "delete.op"),
         latency("Search under load", "While removing a folder", .search_under_writes, "folder.search", op: "folder.op"),
         latency("Search under load", "While removing a kind", .search_under_writes, "kind.search", op: "kind.op"),
         latency("Search under load", "While reclaiming space", .search_under_writes, "reclaim.search", op: "reclaim.op"),
 
-        latency("Sharing the GPU", "GPU app frame, alone", .gpu_app, "alone.frame"),
-        latency("Sharing the GPU", "GPU app frame, Omni indexing", .gpu_app, "indexing.frame"),
-        latency("Sharing the GPU", "GPU app frame, Omni searching", .gpu_app, "searching.frame"),
-        value("Sharing the GPU", "GPU app frames missed, Omni indexing", "%", .gpu_app, "indexing.missed"),
-        latency("Sharing the GPU", "Search, GPU app running", .gpu_app, "searching.search"),
-        value("Sharing the GPU", "Indexing throughput lost, GPU app running", "%", .gpu_app, "index_cost"),
-
-        value("Memory", "Peak process memory, indexing every kind while searching", "MB", .memory_trace, "index.peak"),
-        value("Memory", "Peak process memory, deleting and compacting", "MB", .memory_trace, "compact.peak"),
         value("Memory", "At rest, model and index loaded", "MB", .memory_trace, "idle.peak"),
-        value("Memory", "Peak over what the setting allows", "MB", .memory_trace, "peak_over_budget"),
+        value("Memory", "At rest, mapped from files beside it", "MB", .memory_trace, "idle.mapped"),
+        value("Memory", "Peak, indexing every kind while searching", "MB", .memory_trace, "index.peak"),
+        value("Memory", "Peak, deleting and compacting", "MB", .memory_trace, "compact.peak"),
+        value("Memory", "What the setting allows", "MB", .memory_trace, "budget"),
 
-        value("Mechanisms", "Shaping, search p99 saved", "%", .search_while_indexing, "shaping_gain_p99"),
-        value("Mechanisms", "Shaping, indexing throughput lost", "%", .search_while_indexing, "shaping_index_cost"),
-        value("Mechanisms", "Can't-win prune, latency saved", "%", .prune_fold, "cantwin_gain"),
-        value("Mechanisms", "Idle fold, latency saved", "%", .prune_fold, "idlefold_gain"),
+        value("GPU and Neural Engine (ANE)", "Text on the GPU", "tokens/s", .accelerators, "gpu.index_text"),
+        value("GPU and Neural Engine (ANE)", "Text on the ANE", "tokens/s", .accelerators, "ne.index_text"),
+        value("GPU and Neural Engine (ANE)", "Images on the GPU", "images/s", .accelerators, "gpu.index_images"),
+        value("GPU and Neural Engine (ANE)", "Images on the ANE", "images/s", .accelerators, "ne.index_images"),
+        value("GPU and Neural Engine (ANE)", "Energy for a million tokens, GPU", "kJ", .accelerators, "gpu.energy_per_mtok"),
+        value("GPU and Neural Engine (ANE)", "Energy for a million tokens, ANE", "kJ", .accelerators, "ne.energy_per_mtok"),
+        latency("GPU and Neural Engine (ANE)", "Search while indexing, GPU", .accelerators, "gpu.loaded"),
+        latency("GPU and Neural Engine (ANE)", "Search while indexing, ANE", .accelerators, "ne.loaded"),
+        value("GPU and Neural Engine (ANE)", "Another app's frames missed, GPU", "%", .accelerators, "gpu.missed"),
+        value("GPU and Neural Engine (ANE)", "Another app's frames missed, ANE", "%", .accelerators, "ne.missed"),
+
+        value("Mechanisms", "Layers at a time, search p99 saved", "%", .search_while_indexing, "layers_gain_p99"),
+        value("Mechanisms", "Layers and shaping, search p99 saved", "%", .search_while_indexing, "shaping_gain_p99"),
+        value("Mechanisms", "Layers and shaping, indexing throughput lost", "%", .search_while_indexing, "shaping_index_cost"),
+        value("Mechanisms", "Slices, longest wait of a search saved", "%", .search_under_writes, "slices_gain_max"),
+        value("Mechanisms", "Chunk reuse, time to save an edit saved", "%", .save_edit, "reuse_gain_p50"),
+        value("Mechanisms", "Score bound, query time saved", "%", .prune_fold, "cantwin_gain"),
+        value("Mechanisms", "Idle fold, query time saved", "%", .prune_fold, "idlefold_gain"),
     ]
 
     public static func rows(_ result: PaperSuiteResult) -> [BenchRow] {
@@ -111,8 +115,7 @@ public enum BenchTable {
             guard !cells.isEmpty else { continue }
             out.append(BenchRow(group: s.group, task: s.task, unit: s.unit, cells: cells))
         }
-        // Derived rows whose metric key depends on the machine: the scan ladder's rungs and the
-        // recall grid's shipped point.
+        // Derived rows whose metric key depends on the machine: the scan ladder's rungs.
         // One row PER SIZE, not one for each machine's largest: the ladder's top rung follows the
         // memory (500k at 16 GB, 2M at 32 GB and up), and a row named by it split the site's table
         // into half-empty rows that no two machines shared.
@@ -121,13 +124,6 @@ public enum BenchTable {
                 out.append(BenchRow(group: "Mechanisms", task: "One-bit scan speedup, \(sizeLabel(rung(m.key))) rows",
                                     unit: "x", cells: ["value": m.value]))
             }
-        }
-        // The shipped funnel's search time at 500k rows. Its recall is not a row: the vectors are
-        // seeded, so recall is the same on every Mac (bench-v8: 95.78% on all four) and says nothing
-        // about the machine.
-        if let m = metric(.recall, "b1m\(VectorStore.bitCandidateMultiplier).query_p50") {
-            out.append(BenchRow(group: "Queries", task: "One-bit funnel search, 500k rows", unit: "ms",
-                                cells: ["p50": m.value]))
         }
         out += conditionRows(cases)
         // Grouped in the table's order, stable within a group: the derived rows above join their
@@ -146,7 +142,6 @@ public enum BenchTable {
         var byGroup: [String: Set<String>] = [:]
         for s in specs { byGroup[s.group, default: []].insert(s.caseID.rawValue) }
         byGroup["Mechanisms", default: []].insert(PaperCaseID.scan_ladder.rawValue)
-        byGroup["Queries", default: []].insert(PaperCaseID.recall.rawValue)
         func row(_ task: String, _ ids: Set<String>?) -> BenchRow? {
             let picked = cases.filter { ids == nil || ids!.contains($0.id) }
             guard !picked.isEmpty else { return nil }
@@ -208,9 +203,11 @@ public enum BenchTable {
     }
 }
 
-/// What a run uploads, when the user has agreed to share: the hardware, the table, and the indexing
-/// figures under the field names the community page already aggregates by chip. Compact on purpose:
-/// the collector takes at most 8 KB, and the full report is hundreds.
+/// What a run uploads, when the user has agreed to share: the hardware, the table, the indexing
+/// figures under the field names the community page already aggregates by chip, and the whole report, the
+/// text the result sheet shows (about 150 KB: no file, no path, no name; PaperReport's header). The
+/// table is public. The report is kept 30 days for whoever runs the collector (Tools/bench/fetch-reports.sh),
+/// so a table made of several Macs takes one command and not a copy from each.
 public struct BenchUpload: Sendable, Codable {
     public struct Row: Sendable, Codable {
         public let g: String, t: String, u: String
@@ -223,8 +220,11 @@ public struct BenchUpload: Sendable, Codable {
     public let hardware: HardwareProfile
     public let metrics: ProfilingMetrics
     public let table: [Row]
+    /// "complete", or "partial" when a case failed: that one is stored and not put into the table.
+    public let status: String
+    public let report: String
 
-    public init(report: PaperReport, appVersion: String, model: String) {
+    public init(report: PaperReport, text: String, appVersion: String, model: String) {
         let index = report.result.cases.first { $0.id == PaperCaseID.index_text.rawValue }
         func m(_ key: String, _ unit: PaperUnit? = nil) -> Double {
             index?.metrics.first { $0.key == key && (unit == nil || $0.unit == unit) }?.value ?? 0
@@ -239,8 +239,11 @@ public struct BenchUpload: Sendable, Codable {
                                    filesPerSec: m("fresh", .filesPerSecond), tokens: Int(m("fresh_tokens")),
                                    tokensPerSec: m("fresh", .tokensPerSecond), errorRate: 0,
                                    peakVramDeltaBytes: Int(m("fresh_peak_gpu_delta") * 1_048_576))
-        table = report.table.map { r in
-            Row(g: r.group, t: r.task, u: r.unit, c: r.cells.mapValues { ($0 * 100).rounded() / 100 })
+        status = report.result.status.rawValue
+        self.report = text
+        table = report.table.compactMap { r in
+            let cells = r.cells.filter { $0.value.isFinite }.mapValues { ($0 * 100).rounded() / 100 }
+            return cells.isEmpty ? nil : Row(g: r.group, t: r.task, u: r.unit, c: cells)
         }
     }
 }

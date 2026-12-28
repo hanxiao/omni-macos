@@ -71,11 +71,6 @@ public enum PaperVectors {
     /// An image row of the large store: cosine about 0.6 with the image axis.
     public static func imageRow(_ i: Int, dim: Int = dim) -> [Float] { lean(vec(i, dim: dim), weight: 0.6, dim: dim) }
 
-    /// A query that leans toward images (cosine about 0.9 with the image axis), as a description of
-    /// something seen does: the modality lift takes it to the text scale and adds the images' own
-    /// best hits from a second, restricted scan.
-    public static func leaningQuery(_ q: Int, dim: Int = dim) -> [Float] { lean(query(q, dim: dim), weight: 0.9, dim: dim) }
-
     private static func lean(_ noise: [Float], weight w: Float, dim: Int) -> [Float] {
         let axis = vec(imageAxisIndex, dim: dim)
         let r = (1 - w * w).squareRoot()

@@ -10,14 +10,13 @@ import MLXFast
 // (main.swift:1735), `embbench` (:1843), `tokbench` (:1894) and `editbench` (:3496). The ports keep
 // the measured quantity identical and change only what an in-app run requires - `print` becomes a
 // metric, `exit(0)` is gone, `CommandLine.arguments` becomes `ctx.params`, `setenv` becomes an arm
-// scope, the inputs are seeded, and every loop polls cancel and the deadline.
+// scope, the inputs are seeded, and every loop polls for a cancel.
 //
 // Four rules are enforced here rather than documented, because they are what makes the numbers
 // mergeable across machines and safe on a base M-series chip with 8 GB:
 //
-//  1. NOTHING IS EVER RECORDED THAT WAS NOT MEASURED. A loop that stops on the deadline emits the
-//     runs it actually completed and sets `truncated`; a loop that completed none emits no metric at
-//     all. There is no zero, no carried-over value and no extrapolation anywhere in this file.
+//  1. NOTHING IS EVER RECORDED THAT WAS NOT MEASURED. A loop that stops on its time box emits the
+//     runs it actually completed and says how many of how many (PaperTimeBox). There is no zero, no carried-over value and no extrapolation anywhere in this file.
 //  2. Inputs are pure functions of a seed. The SDPA tensors are drawn after an explicit
 //     `MLXRandom.seed`, the synthetic chunk texts come out of `PaperCorpus`, and the file corpus is
 //     re-hashed by `PaperCorpus.ensure` before it is used. Two machines run over the same bytes or
@@ -79,21 +78,19 @@ extension PaperCasesCompute {
         for n in sizes {
             var times: [String: [Double]] = [:]
             for arm in ctx.spec.arms {
-                guard ctx.shouldContinue else { out.truncated = true; break }
                 try ctx.checkCancel()
                 let dtype = Self.armDType(arm.id)
                 ctx.progress("n=\(n) \(arm.id)")
                 let point = try ctx.withArm(arm.id) {
                     try Self.sdpaPoint(n: n, heads: heads, headDim: headDim, dtype: dtype,
                                        iters: iters, warmup: warmup,
-                                       warmupMilliseconds: Double(ctx.params.int("warmup_ms")), ctx: ctx)
+                                       warmupMilliseconds: Double(ctx.params.int("warmup_ms")), ctx: ctx,
+                                       box: ctx.box(1 / Double(sizes.count * ctx.spec.arms.count)))
                 }
-                guard !point.milliseconds.isEmpty else { out.truncated = true; continue }
                 out.ran(arm.id)
                 let key = "\(Self.armKeyPrefix(arm.id))_n\(n)"
                 out.add(PaperMetric(key, runs: point.milliseconds, unit: .milliseconds, arm: arm.id))
                 out.add(PaperMetric(key, runs: point.tflops, unit: .tflops, arm: arm.id))
-                if point.milliseconds.count < iters { out.truncated = true }
                 times[Self.armKeyPrefix(arm.id)] = point.milliseconds
                 // The spread of the point itself, so a ratio near one can be read against it: the
                 // interquartile range as a share of the median (reviewers, ODI 2026).
@@ -106,19 +103,15 @@ extension PaperCasesCompute {
             }
             // fp32-operand time over bf16-operand time at this size, the paper's ratio, from the
             // medians of the same interleaved series.
-            let keys = times.keys.sorted()
-            if keys.count == 2, let a = times[keys[0]], let b = times[keys[1]] {
-                let med = { (x: [Double]) in x.sorted()[x.count / 2] }
-                let (bf16, fp32) = keys[0].contains("bf16") ? (a, b) : (b, a)
-                if med(bf16) > 0 {
-                    out.add(PaperMetric.derived("n\(n).fp32_over_bf16", value: med(fp32) / med(bf16), unit: .speedup,
-                                                from: keys.map { "\($0)_n\(n)" },
-                                                note: "above one: bf16 operands are faster"))
-                }
+            // fp16 beside it, which has hardware of its own on every Apple GPU where bf16 is converted.
+            let med = { (x: [Double]) in x.sorted()[x.count / 2] }
+            for (name, over, under, note) in [("fp32_over_bf16", "sdpa_fp32", "sdpa_bf16", "above one: bf16 operands are faster"),
+                                              ("bf16_over_fp16", "sdpa_bf16", "sdpa_fp16", "above one: fp16 operands are faster")] {
+                guard let a = times[over], let b = times[under], med(b) > 0 else { continue }
+                out.add(PaperMetric.derived("n\(n).\(name)", value: med(a) / med(b), unit: .speedup,
+                                            from: ["\(over)_n\(n)", "\(under)_n\(n)"], note: note))
             }
-            if out.truncated { break }
         }
-        if out.metrics.isEmpty { out.note = "no attention point completed inside the budget" }
         return out
     }
 
@@ -149,14 +142,8 @@ extension PaperCasesCompute {
                                        iters: ctx.params.int("iters"), warmup: 1,
                                        warmupMilliseconds: Double(ctx.params.int("warmup_ms")),
                                        ctx: ctx)
-        guard !point.milliseconds.isEmpty else {
-            out.truncated = true
-            out.note = "the canary point did not complete an iteration, so the suite has no drift stamp"
-            return out
-        }
         out.add(PaperMetric("canary", runs: point.tflops, unit: .tflops))
         out.add(PaperMetric("canary", runs: point.milliseconds, unit: .milliseconds))
-        if point.milliseconds.count < ctx.params.int("iters") { out.truncated = true }
         return out
     }
 
@@ -202,15 +189,14 @@ extension PaperCasesCompute {
     /// the longest indivisible unit this case can be stuck in.
     private static func sdpaPoint(n: Int, heads: Int, headDim: Int, dtype: DType,
                                   iters: Int, warmup: Int, warmupMilliseconds: Double = 0,
-                                  ctx: PaperContext) throws -> SDPAPoint {
+                                  ctx: PaperContext, box: PaperTimeBox? = nil) throws -> SDPAPoint {
         // QK^T plus AV, the same count sdpabench uses, so the TFLOPS figures are comparable with the
         // ones already recorded in measurements.md.
         let flops = 4.0 * Double(n) * Double(n) * Double(heads * headDim)
         let scale = Float(pow(Double(headDim), -0.5))
 
         // Re-seeded per point: the draw order inside one case must not depend on which sizes ran
-        // before it, or a truncated run's remaining points would hold different values than a
-        // complete run's would at the same size.
+        // before it.
         MLXRandom.seed(PaperCaseCatalog.mlxSeed)
         let q = MLXRandom.normal([1, heads, n, headDim]).asType(dtype)
         let k = MLXRandom.normal([1, heads, n, headDim]).asType(dtype)
@@ -230,7 +216,6 @@ extension PaperCasesCompute {
         if warmupMilliseconds > 0 {
             let until = Date().addingTimeInterval(warmupMilliseconds / 1000)
             while Date() < until {
-                guard ctx.shouldContinue else { break }
                 try ctx.checkCancel()
                 MLX.eval(attention())
             }
@@ -238,9 +223,9 @@ extension PaperCasesCompute {
 
         var ms: [Double] = []
         ms.reserveCapacity(iters)
-        for _ in 0 ..< iters {
-            guard ctx.shouldContinue else { break }
+        for i in 0 ..< iters {
             try ctx.checkCancel()
+            if let box, !box.more(i, of: iters, atLeast: 15, "n\(n)_\(dtype)") { break }
             let t0 = Date()
             MLX.eval(attention())
             ms.append(-t0.timeIntervalSinceNow * 1000)
@@ -251,13 +236,13 @@ extension PaperCasesCompute {
     /// Arm name to dtype. The arm ids are the spec's, so a renamed arm fails loudly here rather than
     /// quietly measuring fp32 under a bf16 key.
     private static func armDType(_ arm: String) -> DType {
-        arm.hasSuffix("fp32") ? .float32 : .bfloat16
+        arm.hasSuffix("fp32") ? .float32 : arm.hasSuffix("fp16") ? .float16 : .bfloat16
     }
     private static func dtype(named s: String) -> DType { s == "fp32" ? .float32 : .bfloat16 }
     /// `steel_bf16` -> `sdpa_bf16`, so the exported key reads as the quantity rather than as the
     /// kernel family: `m.attention.sdpa_bf16_n1000_tflops`.
     private static func armKeyPrefix(_ arm: String) -> String {
-        arm.hasSuffix("fp32") ? "sdpa_fp32" : "sdpa_bf16"
+        arm.replacingOccurrences(of: "steel_", with: "sdpa_")
     }
     /// `PaperParams` has no `text(_:)` reader and the canary's dtype is declared as `.text`.
     private static func textParam(_ p: PaperParams, _ name: String) -> String {
@@ -297,7 +282,6 @@ extension PaperCasesCompute {
         // its own Metal pipelines to compile, and a cold compile in rep 1 would be attributed to
         // whichever arm was measured first.
         for arm in ctx.spec.arms {
-            guard ctx.shouldContinue else { out.truncated = true; break }
             try ctx.checkCancel()
             ctx.progress("warming \(arm.id)")
             ctx.withArm(arm.id) { _ = Self.embedWindows(windows, engine: ctx.engine) }
@@ -309,7 +293,6 @@ extension PaperCasesCompute {
 
         pairLoop: for pair in 0 ..< pairs {
             for arm in ctx.spec.arms {
-                guard ctx.shouldContinue else { out.truncated = true; break pairLoop }
                 try ctx.checkCancel()
                 ctx.progress("rep \(pair + 1) of \(pairs) \u{00B7} \(arm.id)")
                 let rep = ctx.withArm(arm.id) { Self.embedWindows(windows, engine: ctx.engine) }
@@ -374,9 +357,7 @@ extension PaperCasesCompute {
     /// only thing between the user and a full re-encode. Its token count is the measurement - a
     /// non-zero one means dedup did not fire.
     ///
-    /// Because every headline number here is a RATE, a deadline truncation does not invalidate it:
-    /// the harness records the files, chunks and tokens actually completed and divides by the wall
-    /// that produced them, with `truncated` set so the row says what it is.
+    /// Every pass is measured whole, however long this Mac takes over it.
     static func indexPass(_ ctx: PaperContext) throws -> PaperCaseOutput {
         var out = PaperCaseOutput()
         let passes = Set(ctx.params.texts("passes"))
@@ -396,6 +377,15 @@ extension PaperCasesCompute {
                                               settings: .paper, force: true, label: "fresh", ctx: ctx)
             let files = fresh.progress.embedded
             let chunks = store.count
+            // Again on a new index while a pass is quick, for the median: one of eight seconds is one draw.
+            var rates = [Double(fresh.tokens) / fresh.wallSeconds], busy = [100 * fresh.gpuBusySeconds / fresh.wallSeconds]
+            while rates.count < 3, fresh.wallSeconds * Double(rates.count) < 40 {
+                let name = "p03-again.sqlite", again = try ctx.fs.store(named: name)
+                defer { ctx.fs.discard(again, named: name) }
+                let r = try Self.runIndexPass(indexer: Indexer(store: again, embedder: ctx.engine), root: corpus.textRoot,
+                                              settings: .paper, force: true, label: "pass \(rates.count + 1),", ctx: ctx)
+                rates.append(Double(r.tokens) / r.wallSeconds); busy.append(100 * r.gpuBusySeconds / r.wallSeconds)
+            }
             out.add(PaperMetric("fresh_wall", runs: [fresh.wallSeconds], unit: .seconds, aggregate: .single))
             out.add(Self.count("fresh_files", files))
             out.add(Self.count("fresh_chunks", chunks))
@@ -407,14 +397,12 @@ extension PaperCasesCompute {
                                 unit: .filesPerSecond, aggregate: .single))
             out.add(PaperMetric("fresh", runs: [Double(chunks) / fresh.wallSeconds],
                                 unit: .chunksPerSecond, aggregate: .single))
-            out.add(PaperMetric("fresh", runs: [Double(fresh.tokens) / fresh.wallSeconds],
-                                unit: .tokensPerSecond, aggregate: .single))
+            out.add(PaperMetric("fresh", runs: rates, unit: .tokensPerSecond, aggregate: .median))
             out.add(PaperMetric("fresh_gpu_busy", runs: [fresh.gpuBusySeconds], unit: .seconds, aggregate: .single))
             // The occupancy number the section is about: wall minus this is the time the GPU pipeline
             // sat idle waiting on the host (decode, chunking, store writes, scheduling).
             out.add(PaperMetric("fresh_gpu_busy",
-                                runs: [100 * fresh.gpuBusySeconds / fresh.wallSeconds],
-                                unit: .percent, aggregate: .single))
+                                runs: busy, unit: .percent, aggregate: .median))
             out.add(PaperMetric("fresh_peak_gpu_delta", runs: [Double(fresh.peakGPUDeltaBytes) / 1_048_576],
                                 unit: .megabytes, aggregate: .single,
                                 note: "above the loaded-model baseline, peak reset before the pass"))
@@ -426,15 +414,10 @@ extension PaperCasesCompute {
             out.add(PaperFact("fresh_host_cpu_cores", String(format: "%.2f", fresh.hostCPUCores)))
             out.add(PaperFact("fresh_scanned", fresh.progress.scanned))
             out.add(PaperFact("fresh_failed", fresh.progress.failed))
-            if fresh.stoppedEarly {
-                out.truncated = true
-                out.note = "the fresh pass hit the case budget; its rates cover \(files) of "
-                    + "\(corpus.spec.textFiles) files"
-            }
         }
 
         // 2. The same tree, unchanged and not forced: the (mtime, size) rejection path.
-        if passes.contains("unchanged"), ctx.shouldContinue, !out.truncated {
+        if passes.contains("unchanged") {
             let unchanged = try Self.runIndexPass(indexer: indexer, root: corpus.textRoot,
                                                   settings: .paper, force: false, label: "unchanged", ctx: ctx)
             out.add(PaperMetric("unchanged_wall", runs: [unchanged.wallSeconds], unit: .seconds, aggregate: .single))
@@ -445,7 +428,7 @@ extension PaperCasesCompute {
 
         // 3. Touch-storm: every mtime moves, no byte does. The stat check must fail and content
         //    dedup must catch it, which is exactly what a zero token count proves.
-        if passes.contains("touch"), ctx.shouldContinue, !out.truncated {
+        if passes.contains("touch") {
             ctx.progress("touching \(corpus.spec.textFiles) files")
             let stamp = Date()
             let fm = FileManager.default
@@ -465,14 +448,13 @@ extension PaperCasesCompute {
         //    Measured last on purpose: the crawl's cost is per-file directory work, and running it
         //    first would warm the directory cache for the fresh pass, moving cost out of the number
         //    the section is actually about.
-        if ctx.shouldContinue {
+        do {
             let crawler = FileCrawler(roots: [corpus.treeRoot], ignore: IndexSettings.paper.ignore,
                                       enabledKinds: [.text, .image, .video, .audio])
             ctx.progress("crawl warm-up")
             var files = Self.crawlCount(crawler, ctx: ctx)
             var perFile: [Double] = []
             for rep in 0 ..< 3 {
-                guard ctx.shouldContinue else { break }
                 try ctx.checkCancel()
                 ctx.progress("crawl \(rep + 1) of 3")
                 let t0 = Date()
@@ -511,14 +493,12 @@ extension PaperCasesCompute {
         var peakFootprintDeltaBytes: Int
         /// Host CPU seconds over wall seconds: how many cores the pass kept busy off the GPU.
         var hostCPUCores: Double
-        /// The pass was wound down on the case deadline and covers part of the tree.
-        var stoppedEarly: Bool
     }
 
     /// Run one pass of the real indexer and measure it, cancellably.
     ///
     /// `Indexer.index` is synchronous - it returns when the pass is done - so this blocks the suite
-    /// thread, which is where the suite is supposed to block. Cancel and the deadline are both
+    /// thread, which is where the suite is supposed to block. A cancel is
     /// serviced from the progress tick: `indexer.cancel()` winds the pass down at the next file
     /// boundary, which is the same path the app's own pause takes, so the worst-case latency is one
     /// file's embed.
@@ -527,25 +507,21 @@ extension PaperCasesCompute {
     /// `runProfilingPass` does (ProfilingRunner.swift), so `peakGPUDeltaBytes` is what THIS pass
     /// added rather than what the model already occupied.
     static func runIndexPass(indexer: Indexer, root: URL, settings: IndexSettings, force: Bool,
-                             label: String, ctx: PaperContext) throws -> PaperIndexPass {
+                             label: String, ctx: PaperContext, engine: OmniEngine? = nil) throws -> PaperIndexPass {
+        let engine = engine ?? ctx.engine
         MLX.Memory.clearCache()
         MLX.GPU.resetPeakMemory()
         let baseActive = MLX.Memory.activeMemory
         let footprint0 = SystemProbe.footprintBytes()
         let cpu0 = SystemProbe.snapshot().ownCPUSeconds
-        let tokens0 = ctx.engine.tokensProcessed
-        let busy0 = ctx.engine.gpuBusySeconds
+        let tokens0 = engine.tokensProcessed
+        let busy0 = engine.gpuBusySeconds
 
         let box = PaperPassBox(footprintBytes: footprint0)
         let t0 = Date()
         indexer.index(roots: [root], settings: settings, force: force) { p in
             box.note(p, footprint: SystemProbe.footprintBytes())
-            // One poll, two outcomes: a cancel throws below and produces no result at all, while a
-            // deadline keeps whatever the pass completed and says the rate covers only that.
-            if !ctx.shouldContinue {
-                if ctx.isExpired { box.markExpired() }
-                indexer.cancel()
-            }
+            if ctx.isCancelled { indexer.cancel() }   // and `checkCancel` below throws
             if p.scanned % 40 == 0 || p.done {
                 ctx.progress("\(label) \(p.embedded + p.unchanged)/\(p.scanned)")
             }
@@ -556,12 +532,11 @@ extension PaperCasesCompute {
         return PaperIndexPass(
             progress: box.progress,
             wallSeconds: wall,
-            tokens: max(0, ctx.engine.tokensProcessed - tokens0),
-            gpuBusySeconds: max(0, ctx.engine.gpuBusySeconds - busy0),
+            tokens: max(0, engine.tokensProcessed - tokens0),
+            gpuBusySeconds: max(0, engine.gpuBusySeconds - busy0),
             peakGPUDeltaBytes: max(0, MLX.Memory.peakMemory - baseActive),
             peakFootprintDeltaBytes: max(0, box.peakFootprintBytes - footprint0),
-            hostCPUCores: cpu1 > cpu0 ? (cpu1 - cpu0) / wall : 0,
-            stoppedEarly: box.expired || box.progress.cancelled)
+            hostCPUCores: cpu1 > cpu0 ? (cpu1 - cpu0) / wall : 0)
     }
 
     /// The corpus, generated once per machine and REVALIDATED here.
@@ -679,13 +654,11 @@ private final class PaperPassBox: @unchecked Sendable {
     private let lock = NSLock()
     private var _progress = IndexProgress()
     private var _peakFootprint: Int
-    private var _expired = false
 
     init(footprintBytes: Int) { _peakFootprint = footprintBytes }
 
     var progress: IndexProgress { lock.withLock { _progress } }
     var peakFootprintBytes: Int { lock.withLock { _peakFootprint } }
-    var expired: Bool { lock.withLock { _expired } }
 
     func note(_ p: IndexProgress, footprint: Int) {
         lock.withLock {
@@ -693,5 +666,4 @@ private final class PaperPassBox: @unchecked Sendable {
             _peakFootprint = max(_peakFootprint, footprint)
         }
     }
-    func markExpired() { lock.withLock { _expired = true } }
 }

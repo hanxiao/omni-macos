@@ -56,10 +56,9 @@ public struct PaperLeverSet: Sendable, Codable, Equatable {
     /// Dead rows are marked and skipped rather than compacted out. Off, a delete moves every row
     /// after it, which is the cost the design claims to have removed and which no case measured.
     public var tombstones: Bool?
-    /// The user memory setting, in bytes. THE lever the crossover attribution needs: every other
-    /// candidate cause is a property of the machine and cannot be varied, so a claim that the cap
-    /// decides something can only be identified by varying the cap on one machine.
-    public var memoryCapBytes: Int?
+    /// A forward pass submitted a few layers at a time, with a hand-over between two groups
+    /// (LayerPace). Off, a pass is one submission and a query waits for all of it.
+    public var layerPace: Bool?
 
     public init(adaptiveBatch: Bool? = nil, tailRows: Bool? = nil, chunkCache: Bool? = nil,
                 contentDedup: Bool? = nil, globalChunkReuse: Bool? = nil,
@@ -67,7 +66,7 @@ public struct PaperLeverSet: Sendable, Codable, Equatable {
                 vacuumSmallCache: Bool? = nil, idleFold: Bool? = nil, proactiveFold: Bool? = nil,
                 lexical: Bool? = nil, quantBase: PaperQuantBase? = nil,
                 bitCandidateMultiplier: Int? = nil, indexGateWindow: Int? = nil,
-                tombstones: Bool? = nil, memoryCapBytes: Int? = nil) {
+                tombstones: Bool? = nil, layerPace: Bool? = nil) {
         self.adaptiveBatch = adaptiveBatch; self.tailRows = tailRows; self.chunkCache = chunkCache
         self.contentDedup = contentDedup; self.globalChunkReuse = globalChunkReuse
         self.cantWinGate = cantWinGate; self.gemvSlice = gemvSlice
@@ -76,7 +75,7 @@ public struct PaperLeverSet: Sendable, Codable, Equatable {
         self.bitCandidateMultiplier = bitCandidateMultiplier
         self.indexGateWindow = indexGateWindow
         self.tombstones = tombstones
-        self.memoryCapBytes = memoryCapBytes
+        self.layerPace = layerPace
     }
 
     /// The suite-wide pins from the plan's settings table. Held for the whole run and restored with
@@ -102,8 +101,7 @@ public struct PaperLeverSet: Sendable, Codable, Equatable {
         if let q = quantBase { out["quant_base"] = { if case .bits(let b) = q { "\(b)" } else { "auto" } }() }
         if let m = bitCandidateMultiplier { out["bit_cand_mult"] = String(m) }
         if let w = indexGateWindow { out["index_gate_window"] = w == Int.max ? "unbounded" : String(w) }
-        put("tombstones", tombstones)
-        if let c = memoryCapBytes { out["memory_cap_mb"] = String(c / 1_000_000) }
+        put("tombstones", tombstones); put("layer_pace", layerPace)
         return out
     }
 }
@@ -126,7 +124,7 @@ public struct PaperLevers: Sendable, Equatable {
     public var bitCandidateMultiplier: Int
     public var indexGateWindow: Int
     public var tombstones: Bool
-    public var memoryCapBytes: Int
+    public var layerPace: Bool
 
     public static func capture() -> PaperLevers {
         PaperLevers(
@@ -145,7 +143,7 @@ public struct PaperLevers: Sendable, Equatable {
             bitCandidateMultiplier: VectorStore.bitCandidateMultiplier,
             indexGateWindow: OmniEngine.indexGateWindow,
             tombstones: VectorStore.tombstones,
-            memoryCapBytes: OmniMemoryBudget.capBytes
+            layerPace: LayerPace.enabled
         )
     }
 
@@ -165,9 +163,10 @@ public struct PaperLevers: Sendable, Equatable {
         VectorStore.bitCandidateMultiplier = bitCandidateMultiplier
         OmniEngine.indexGateWindow = indexGateWindow
         VectorStore.tombstones = tombstones
-        // The cap reaches allocators the setting names and several it does not, so it moves through
-        // the shipped setter rather than by assigning the budget directly.
-        if OmniMemoryBudget.capBytes != memoryCapBytes { omniSetMemoryLimit(memoryCapBytes) }
+        LayerPace.enabled = layerPace
+        // MEMORY IS NOT A LEVER. The run's follower moves the headroom as the app does, pressure
+        // included (PaperSuite.PaperMemoryFollower), and an arm that put a pinned cap back on its way
+        // out would undo that.
     }
 
     public func applying(_ set: PaperLeverSet) -> PaperLevers {
@@ -187,7 +186,7 @@ public struct PaperLevers: Sendable, Equatable {
         if let v = set.bitCandidateMultiplier { out.bitCandidateMultiplier = v }
         if let v = set.indexGateWindow { out.indexGateWindow = v }
         if let v = set.tombstones { out.tombstones = v }
-        if let v = set.memoryCapBytes { out.memoryCapBytes = v }
+        if let v = set.layerPace { out.layerPace = v }
         return out
     }
 
@@ -201,7 +200,7 @@ public struct PaperLevers: Sendable, Equatable {
                       bitCandidateMultiplier: bitCandidateMultiplier,
                       indexGateWindow: indexGateWindow,
                       tombstones: tombstones,
-                      memoryCapBytes: memoryCapBytes).stamped
+                      layerPace: layerPace).stamped
     }
 }
 

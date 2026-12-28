@@ -9,6 +9,11 @@ binding = "DB"
 database_name = "omni-profiling"
 database_id = "27ee8e5e-6c69-4274-962b-b41bd40c629f"
 
+# KV binding: the full reports of benchmark runs, 30 days each (`wrangler kv namespace create omni-bench-reports`).
+[[kv_namespaces]]
+binding = "REPORTS"
+id = "15b1dfb64eec4191842fcd8febff7394"
+
 # Route: map ONLY the exact /omni/profiling endpoint to this worker. Do NOT use a "*" suffix:
 # "hanxiao.io/omni/profiling*" also matches /omni/profiling-v1.zip and /omni/profiling-v1.json
 # (the dataset + manifest served by GitHub Pages), which the worker then 404s. The exact pattern
