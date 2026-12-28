@@ -13,8 +13,9 @@
   SKILL.md        the skill of this repository (skills/), at an address of its own
   sitemap.xml     every page, with the day its words last changed (pages.json)
 
---refresh reads the community benchmark first and keeps the last copy when it cannot be reached.
-The deploy workflows run it with --refresh; run it after editing index.html, faq.json or an asset.
+Run it after editing index.html, faq.json or an asset. --refresh first takes the benchmark's table from the
+collector (worker/), and says what is new in it. Anyone can send a run, so that is done by hand, and bench.json
+is read and committed: a deploy publishes what is committed and asks the collector nothing.
 """
 import hashlib, html, json, os, re, sys, time, urllib.request
 
@@ -62,14 +63,23 @@ def refresh():
     try:
         r = urllib.request.Request(URL + "profiling", headers={"User-Agent": "Mozilla/5.0 (omni site build)"})
         d = json.load(urllib.request.urlopen(r, timeout=30))
-        if d["bench"]["machines"]:
-            json.dump({"updatedAt": d["updatedAt"], "bench": d["bench"]}, open(BENCH, "w"), indent=0, sort_keys=True); print("benchmark refreshed")
+        b = d["bench"]
+        # A run on a copy of the weights that has no name says `unknown`, and is in nobody's column. Nano first, then Small.
+        b["machines"] = sorted((m for m in b["machines"] if m["model"] in SIZES), key=lambda m: m["model"] != "nano")
+        b["runs"] = sum(m["runs"] for m in b["machines"])
+        if b["machines"]:
+            had = {(m["chip"], m["model"]): m["runs"] for m in json.load(open(BENCH))["bench"]["machines"]}
+            for m in b["machines"]:
+                if had.get((m["chip"], m["model"])) != m["runs"]: print(f'to read: {m["chip"]}, {m["model"]}, {m["runs"]} runs (had {had.get((m["chip"], m["model"]), 0)})')
+            json.dump({"updatedAt": d["updatedAt"], "bench": b}, open(BENCH, "w"), indent=0, sort_keys=True); print("benchmark refreshed")
     except Exception as e:
         print("benchmark not refreshed:", e)
 
+SIZES = {"nano": "Nano", "small": "Small"}
 chip = lambda m: re.sub(r"^Apple ", "", m["chip"])
 gb = lambda m: f"{m['memoryBytes'] / 2**30:.0f} GB"
-size = lambda m: {"nano": "Nano", "small": "Small"}.get(m["model"], m["model"])
+size = lambda m: SIZES[m["model"]]
+macs = lambda b: len({(m["chip"], m["memoryBytes"]) for m in b["machines"]})   # one that ran both sizes is one Mac
 ver = lambda v: [int(x) for x in v.split(".")]
 
 def cell(m, key, field="p50"):
@@ -78,10 +88,7 @@ def cell(m, key, field="p50"):
 
 def ms(v): return "–" if v is None else f"{v:.0f} ms" if v >= 9.95 else f"{v:.1f} ms"
 
-def photos(m):
-    """Photos indexed a second: measured as that since bench-v12, one at a time before it."""
-    one = cell(m, "Indexing/Index one image")
-    return cell(m, "Indexing/Image indexing") or (1000 / one if one else None)
+def photos(m): return cell(m, "Indexing/Image indexing")
 
 def speeds(b):
     rows = [(photos(m), m) for m in b["machines"] if photos(m)]
@@ -97,7 +104,7 @@ def speed_html(b):
         f'<td class="meter"><span><i style="--w:{100 * r / top:.0f}%;--n:{i}"></i>{r:.0f}</span></td>'
         f'<td>{ms(cell(m, "Queries/Text query"))}</td><td class="opt">{ms(cell(m, "Queries/Image query"))}</td>'
         f'<td class="opt">{ms(cell(m, "Indexing/Save one edit"))}</td></tr>' for i, (r, m) in enumerate(rows))
-    return (f'<p class="intro">The same benchmark on {len(rows)} Macs, median per Mac, on an index of 946,568 passages. '
+    return (f'<p class="intro">The same benchmark on {macs(b)} Macs, on an index of 946,568 passages. '
             f'Nano is the model Omni installs; Small finds more and takes longer.</p>'
             '<table class="speed"><thead><tr><th scope="col">Mac</th><th scope="col" class="meter">Photos indexed a second</th>'
             '<th scope="col">Search with words</th><th scope="col" class="opt">Search with a picture</th><th scope="col" class="opt">Index one saved edit</th></tr></thead>'
@@ -106,6 +113,10 @@ def speed_html(b):
 def answer(a): return re.sub(r"(https?://[^\s)]+[^\s).,])", r"<code>\1</code>", esc(a, quote=False))
 
 # ------------------------------------------------------------------ the pages
+def menu(up):
+    """The title bar's, the same on every page. What it leaves out is in the footer."""
+    return f'<a href="{up}films/">Films</a><a href="{up}guides/">Guides</a><a href="{up}help/">Help</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a>'
+
 def subpage(title, description, path, body, h1=None, ld=None, md=None, kind="", image="assets/og-image.jpg", size=(2400, 1260), script=""):
     up = "../" * (path.count("/") + 1)
     ld = [{"@type": "BreadcrumbList", "itemListElement": [
@@ -141,7 +152,7 @@ def subpage(title, description, path, body, h1=None, ld=None, md=None, kind="", 
 <body>
   <header class="bar" id="bar"><div class="wrap">
     <a class="brand" href="{up}"><img src="{up}assets/mole-mark.webp" alt="" width="30" height="28" />Omni</a>
-    <nav aria-label="Pages"><a href="{up}">Overview</a><a href="{up}films/">Films</a><a href="{up}guides/">Guides</a><a href="{up}help/">Help</a><a href="{up}benchmarks/">Benchmarks</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <nav aria-label="Pages">{menu(up)}</nav>
     <a class="btn go small" href="{up}#download">Download</a>
   </div></header>
   <main class="wrap doc{' ' + kind if kind else ''}">
@@ -291,12 +302,13 @@ def bench_page(b, updated):
             tds += "<td>–</td>" if not c else f'<td>{num(cell(m, key))}{" / " + num(c.get("max")) if load else ""}</td>'
         body += f'<tr><th scope="row">{esc(r["t"])}<span class="u">{"ms, median / worst" if load else esc(r["u"])}</span></th>{tds}</tr>'
     day = time.strftime("%B %-d, %Y", time.gmtime(updated / 1000))
-    return subpage("Omni benchmarks on Macs from M1 to M5", "Indexing speed, search latency, memory and search under load of Omni on Macs from M1 to M5, measured on the same generated data.", "benchmarks",
+    chips = sorted(int(re.search(r"M(\d+)", m["chip"])[1]) for m in ms_); chips = f"M{chips[0]} to M{chips[-1]}"
+    return subpage(f"Omni benchmarks on Macs from {chips}", f"Indexing speed, search latency, memory, search under load and the Neural Engine of Omni on Macs from {chips}, measured on the same generated data.", "benchmarks",
                    f'''<h1>Benchmarks</h1>
-<p class="intro">{b["runs"]} runs on {len(ms_)} Macs, with the same generated data on each: text, images, audio, video and an index of 946,568 passages. Values are medians over a Mac's runs, as of {day}.</p>
+<p class="intro">{b["runs"]} runs on {macs(b)} Macs, with the same generated data on each: text, images, audio, video and an index of 946,568 passages. Values are medians over a Mac's runs, as of {day}.</p>
 <div class="sheet" tabindex="0" role="region" aria-label="Benchmark results"><table><thead><tr><th scope="col">Task</th>{head}</tr></thead><tbody>{body}</tbody></table></div>
-<p class="fine">Search under load is a search every 50 ms while the index takes one bulk change. The runs share the Mac with whatever else is open on it.</p>
-<p class="after">To add yours, click the logo in Omni &gt; About Omni five times, open Settings &gt; Performance, turn on Share results and run the benchmark.</p>''')
+<p class="fine">Search under load: during a bulk change a search starts every 50 ms, and in the first two rows each comes 180 ms after a keystroke. Energy is what the whole Mac draws, less what it draws at rest. Mechanisms: the same work with one part of Omni's design on and off; a one-bit scan speedup below 1 means the exact scan is faster at that size. The runs share the Mac with whatever else is open on it.</p>
+<p class="after">To add yours, run <code>omni benchmark --share</code> in Terminal; Settings &gt; Serving &gt; Install puts <code>omni</code> on your PATH. It takes 15 to 30 minutes on most Macs, and search and indexing wait until it is done. A shared run is looked at before it is added here.</p>''')
 
 def markdown(home, faq, b, films):
     """The home page's own words, tables included, then every question."""
@@ -320,7 +332,7 @@ def markdown(home, faq, b, films):
                                  "\n".join(f"- {h}: {p}" for h, p in zip(grab(r"<dt>(<code>.*?</code>)</dt>", s), grab(r"<dt><code>.*?</code></dt><dd>(.*?)</dd>", s)))]
     s = sec("privacy"); out += [f"## {title(s)}", intro(s), table(s)]
     rows, span = speeds(b)
-    out += ["## Speed", f"The same benchmark on {len(rows)} Macs, medians, on an index of 946,568 passages, Omni {span}.",
+    out += ["## Speed", f"The same benchmark on {macs(b)} Macs, on an index of 946,568 passages, Omni {span}.",
             "\n".join(["| Mac | Memory | Model | Photos indexed a second | Search with words | Search with a picture | Index one saved edit |", "|" + " --- |" * 7]
                       + [f'| {chip(m)} | {gb(m)} | {size(m)} | {r:.0f} | {ms(cell(m, "Queries/Text query"))} | {ms(cell(m, "Queries/Image query"))} | {ms(cell(m, "Indexing/Save one edit"))} |' for r, m in rows])]
     out += ["## Questions"]
@@ -385,6 +397,7 @@ def main():
     data = json.load(open(BENCH)); b = data["bench"]; faq = json.loads(read("faq.json"))
     every = {i["q"]: i["a"] for c in faq["categories"] for i in c["items"]}
     home = read("index.html")
+    home = fill(home, "menu", menu(""))
     home = fill(home, "speed", speed_html(b))
     home = fill(home, "faq", "".join(f"<details><summary>{esc(q, quote=False)}</summary><div class=\"a\">{answer(every[q])}</div></details>" for q in HOME_QUESTIONS))
     home = fill(home, "more-faq", f'<p class="after"><a href="help/">All {len(every)} questions and answers</a>, and <a href="guides/">guides</a> to finding photos, scenes, scans and screenshots.</p>')

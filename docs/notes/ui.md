@@ -1064,8 +1064,15 @@ toolbar to /tmp/omni-debug-toolbar.txt inside the VM. The nano model runs in the
   the speed table and a content hash on every asset, and writes `help/`, `benchmarks/`, `index.md` and
   `sitemap.xml`. Run it after editing index.html, faq.json or an asset. Every page reads whole without
   JavaScript: the FAQ and the benchmark used to be fetched by script, and an agent saw two empty sections.
-- `gh workflow run site.yml` deploys WITHOUT an app release, `release.yml` with one. Both run `build.py
-  --refresh` (the community benchmark as it stands) and `Tools/site/stamp.sh`, the one place that writes
+- ONE MENU ON EVERY PAGE (2026-12-28): Films, Guides, Help, GitHub, from `menu()` in build.py. The home page had one of its
+  own that pointed at its sections, so the title bar changed on a click. The benchmark is reached from Speed and the footers.
+- The speed table and `benchmarks/` are `Tools/site/bench.json` as committed. `build.py --refresh` takes the collector's table
+  and names each Mac that has new runs; the diff is read before it is committed, since anyone can send a run. Until 2026-12-28
+  every deploy, a release's too, took the table as it stood, unread, and a version that was no number stopped the build. A new suite changes what a row
+  measures: read the FAQ and the guides for numbers taken from the old one (photos a second went from 16 to 10 on an M4,
+  from one picture at a time to a folder of them).
+- `gh workflow run site.yml` deploys WITHOUT an app release, `release.yml` with one. Both run `build.py`
+  and `Tools/site/stamp.sh`, the one place that writes
   version, MD5, DMG address and date into the deployed copy; it fails when the page has lost a hook.
   (`deploy-site.yml` was a second copy of site.yml, and removed.) No Cloudflare secrets are set, so an
   asset's address must change with its content: that is what the hashes are for.

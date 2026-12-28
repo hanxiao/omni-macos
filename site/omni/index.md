@@ -32,7 +32,7 @@ Open one and you are there: Preview on the page with the words highlighted, your
 - Folders: Browse, sort, Quick Look and drag files out as you do in Finder.
 - Shortcuts, Siri: Search from a shortcut, by voice, or on text selected in any app.
 - Clipboard: What you copied, kept and searchable, if you turn it on.
-- Neural Engine: One switch moves indexing from the GPU to the Neural Engine (ANE): the Mac draws 21 W above idle instead of 134 on an M3 Ultra, and the GPU stays free.
+- Neural Engine: One switch moves indexing from the GPU to the Neural Engine (ANE): text takes 20 to 45% of the energy, and the GPU stays free.
 - Decisions: An optional model that answers yes or no, picks an option or scores a text.
 
 ## Ten films, a minute each
@@ -48,7 +48,7 @@ Each shows one thing Omni does, in the app, and explains the design behind it.
 - [Rewind your screen](https://hanxiao.io/omni/films/rewind-your-screen/) (1:01): Describe what you saw on Tuesday and go back to it. A private screen history for the Mac: Omni keeps your screen as video, on the Mac only, and finds a moment by what was on it. Off until you turn it on.
 - [Search for your agents](https://hanxiao.io/omni/films/search-for-your-agents/) (1:00): Claude Code, Codex and Cursor get the page and the passage. Give Claude Code, Codex or Cursor local semantic search over your Mac: files, pages, photos and recordings through MCP, a command line or HTTP.
 - [One search, every Mac](https://hanxiao.io/omni/films/linked-macs/) (0:54): Six digits link two Macs. Each keeps its own index. Search all your Macs at once: link them with six digits, and each searches its own index. TLS 1.3, no server in between, and what the six digits prove.
-- [On the Neural Engine](https://hanxiao.io/omni/films/search-on-the-neural-engine/) (1:08): Half the speed, under a third of the energy, and a free GPU. Omni moves its embedding model to the Apple Neural Engine: 21 W instead of 134 on an M3 Ultra while indexing. Fixed shapes, 16 bits, and the results.
+- [On the Neural Engine](https://hanxiao.io/omni/films/search-on-the-neural-engine/) (1:08): Under half the energy, and a free GPU. Omni moves its embedding model to the Apple Neural Engine: indexing text takes 20 to 45% of the energy it takes on the GPU. Fixed shapes, 16 bits, and the results.
 
 ## Your agents get the same search
 
@@ -87,19 +87,16 @@ Indexing, search, tagging and OCR run on the Mac. There is no account and no ana
 
 ## Speed
 
-The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.17.3 to v0.20.5.
+The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 | Mac | Memory | Model | Photos indexed a second | Search with words | Search with a picture | Index one saved edit |
 | --- | --- | --- | --- | --- | --- | --- |
-| M3 Ultra | 512 GB | Nano | 65 | 6.7 ms | 31 ms | 8.7 ms |
-| M1 Ultra | 128 GB | Nano | 39 | 5.2 ms | 63 ms | 16 ms |
-| M4 Pro | 48 GB | Nano | 30 | 9.2 ms | 68 ms | 15 ms |
-| M3 Pro | 18 GB | Nano | 20 | 12 ms | 104 ms | 19 ms |
-| M1 Pro | 16 GB | Nano | 19 | 12 ms | 111 ms | 27 ms |
-| M4 | 16 GB | Nano | 16 | 13 ms | 128 ms | 21 ms |
-| M2 | 16 GB | Nano | 12 | 17 ms | 187 ms | 31 ms |
-| M5 Max | 128 GB | Small | 48 | 5.1 ms | 43 ms | 19 ms |
-| M3 Pro | 36 GB | Small | 8 | 19 ms | 245 ms | 53 ms |
+| M3 Ultra | 512 GB | Nano | 57 | 6.0 ms | 27 ms | 8.2 ms |
+| M4 Pro | 48 GB | Nano | 21 | 8.9 ms | 58 ms | 16 ms |
+| M3 Pro | 18 GB | Nano | 13 | 12 ms | 90 ms | 19 ms |
+| M4 | 16 GB | Nano | 10 | 14 ms | 110 ms | 22 ms |
+| M2 | 16 GB | Nano | 9 | 16 ms | 176 ms | 34 ms |
+| M3 Ultra | 512 GB | Small | 20 | 12 ms | 71 ms | 21 ms |
 
 ## Questions
 
@@ -113,7 +110,7 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **Can I install Omni with Homebrew?** Yes: brew install omni. It is the same app as in the disk image, and it updates itself the same way.
 
-**How long does the first index take?** It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 16 photos a second, so ten thousand photos take a little over ten minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.
+**How long does the first index take?** It depends on the Mac and the files. In the benchmark an M4 reads about 13 text files or 10 photos a second, so ten thousand photos take about 16 minutes; an M3 Ultra does the same in under three. You can search while it runs, and later passes only read what is new or changed.
 
 **What does Omni cost?** Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.
 
@@ -265,7 +262,7 @@ The same benchmark on 9 Macs, medians, on an index of 946,568 passages, Omni v0.
 
 **What does Use the Neural Engine (ANE) do?** It moves embedding to the Neural Engine and the index scan to the CPU, so Omni leaves the GPU to other apps. Turn it on in Settings > Performance. The first time, each kind of file moves over as its program is prepared.
 
-**Where is the benchmark?** In developer mode: click the logo in Omni > About Omni five times, then open Settings > Performance. It generates the same data on every Mac (text, images, audio, video and a 946,568-row index) and reports indexing speed, query latency, search during bulk changes and memory. Your files and index are not touched, indexing pauses during the run, and results are shared only if Share results is on.
+**Where is the benchmark?** In developer mode: click the logo in Omni > About Omni five times, then open Settings > Performance. It generates the same data on every Mac (text, images, audio, video and a 946,568-row index) and reports indexing speed, query latency, search during bulk changes, memory, and the GPU against the Neural Engine (ANE). In Terminal it is omni benchmark, and omni benchmark --share sends that one report. Your files and index are not touched, indexing pauses during the run, and results are shared only if Share results is on.
 
 **How are updates delivered?** Omni checks once a day on launch and prompts when a newer version exists. Omni > Check for Updates... checks now.
 

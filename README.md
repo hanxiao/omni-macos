@@ -60,7 +60,7 @@ Ten films of about a minute. Each shows one feature in the app and explains the 
   <tr>
     <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/search-for-your-agents/"><img src="docs/assets/readme/films/search-for-your-agents.webp" alt="Film: Search for your agents"></a><br><b><a href="https://hanxiao.io/omni/films/search-for-your-agents/">Search for your agents</a></b><br>Claude Code, Codex and Cursor get the page and the passage.</td>
     <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/linked-macs/"><img src="docs/assets/readme/films/linked-macs.webp" alt="Film: One search, every Mac"></a><br><b><a href="https://hanxiao.io/omni/films/linked-macs/">One search, every Mac</a></b><br>Six digits link two Macs. Each keeps its own index.</td>
-    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/search-on-the-neural-engine/"><img src="docs/assets/readme/films/search-on-the-neural-engine.webp" alt="Film: On the Neural Engine"></a><br><b><a href="https://hanxiao.io/omni/films/search-on-the-neural-engine/">On the Neural Engine</a></b><br>Half the speed, under a third of the energy, and a free GPU.</td>
+    <td width="33%" valign="top"><a href="https://hanxiao.io/omni/films/search-on-the-neural-engine/"><img src="docs/assets/readme/films/search-on-the-neural-engine.webp" alt="Film: On the Neural Engine"></a><br><b><a href="https://hanxiao.io/omni/films/search-on-the-neural-engine/">On the Neural Engine</a></b><br>Under half the energy, and a free GPU.</td>
   </tr>
 </table>
 
@@ -197,10 +197,12 @@ at pairing.
 
 ### Neural Engine (ANE)
 
-Omni runs on the GPU by default, which is fastest. Settings > Performance > Use the Neural Engine
-(ANE) moves embedding to the Neural Engine and the index scan to the CPU, which leaves the GPU to
-other applications. While it indexes text, an M3 Ultra then draws 21 W above idle instead of
-134 W, at 39,600 tokens a second instead of 78,300.
+Omni runs on the GPU by default. Settings > Performance > Use the Neural Engine (ANE) moves
+embedding to the Neural Engine and the index scan to the CPU, which leaves the GPU to other
+applications. Indexing text then takes 20 to 45% of the energy. An M4 reads 23,400 tokens a second
+instead of 12,800; an M3 Ultra, whose GPU is much larger, 41,900 instead of 80,600, and the whole Mac
+draws 39 W above idle instead of 180 W. Images are slower than on the GPU of a Pro or Ultra chip.
+[Every Mac measured](https://hanxiao.io/omni/benchmarks/).
 
 <p align="center">
 <picture>

@@ -191,7 +191,7 @@ jobs:
           # The DMG ships under a VERSIONED filename (Omni-<version>.dmg). Each release is therefore a
           # brand-new URL Cloudflare has never cached, so a download can never serve a stale binary -
           # which the old fixed Omni.dmg name did (CF caches the binary on a long TTL).
-          python3 Tools/site/build.py --refresh   # the community benchmark as it stands today
+          python3 Tools/site/build.py   # the benchmark as committed: anyone can send a run, so none is published unread
           # Self-healing deploy: the page (index.html + all assets) is owned by this repo's site/omni/
           # and pushed in full every release, so a dropped asset or an outside clobber self-repairs.
           rm -rf /tmp/site   # self-hosted runner reuses /tmp; a prior run's clone would block this one

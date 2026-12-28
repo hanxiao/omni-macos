@@ -1,11 +1,11 @@
 {
  "": {
-  "day": "2026-12-27",
-  "hash": "c8e8609f222f"
+  "day": "2026-12-28",
+  "hash": "7d29c1d20364"
  },
  "films/": {
-  "day": "2026-12-27",
-  "hash": "efc09dc935ea"
+  "day": "2026-12-28",
+  "hash": "2ac290a9cf46"
  },
  "films/a-folder-as-a-map/": {
   "day": "2026-12-27",
@@ -40,8 +40,8 @@
   "hash": "50d3f7e30426"
  },
  "films/search-on-the-neural-engine/": {
-  "day": "2026-12-27",
-  "hash": "7ba6417eb899"
+  "day": "2026-12-28",
+  "hash": "6e08467aab17"
  },
  "films/search-your-mac-by-meaning/": {
   "day": "2026-12-27",
@@ -64,8 +64,8 @@
   "hash": "244c6ccc5db7"
  },
  "guides/search-mac-files-from-claude-codex-cursor/": {
-  "day": "2026-12-26",
-  "hash": "3733a1dc7dac"
+  "day": "2026-12-28",
+  "hash": "43aeeb4e08b7"
  },
  "guides/search-scanned-pdfs-mac/": {
   "day": "2026-12-26",
@@ -80,7 +80,7 @@
   "hash": "7b8b34783336"
  },
  "help/": {
-  "day": "2026-12-26",
-  "hash": "c0cbff2a87d8"
+  "day": "2026-12-28",
+  "hash": "1cc395cedf64"
  }
 }

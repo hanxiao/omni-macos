@@ -57,7 +57,7 @@ All the tools are in the [help](https://hanxiao.io/omni/help/#which-mcp-tools-ar
 
 ## How well it works
 
-We gave Claude 24 questions whose answers are inside files, with Omni’s tools only. When a search also returned the passage that matched and files could be read by page, it answered 23 of them, against 16 without. The search itself takes 5 to 20 milliseconds on an index of 946,568 passages, [depending on the Mac](https://hanxiao.io/omni/benchmarks/).
+We gave Claude 24 questions whose answers are inside files, with Omni’s tools only. When a search also returned the passage that matched and files could be read by page, it answered 23 of them, against 16 without. The search itself takes 6 to 16 milliseconds on an index of 946,568 passages, [depending on the Mac](https://hanxiao.io/omni/benchmarks/).
 
 ## What to know before
 

@@ -53,7 +53,7 @@ All the tools are in the [help](https://hanxiao.io/omni/help/#which-mcp-tools-ar
 
 ## How well it works
 
-We gave Claude 24 questions whose answers are inside files, with Omni’s tools only. When a search also returned the passage that matched and files could be read by page, it answered 23 of them, against 16 without. The search itself takes 5 to 20 milliseconds on an index of 946,568 passages, [depending on the Mac](https://hanxiao.io/omni/benchmarks/).
+We gave Claude 24 questions whose answers are inside files, with Omni’s tools only. When a search also returned the passage that matched and files could be read by page, it answered 23 of them, against 16 without. The search itself takes 6 to 16 milliseconds on an index of 946,568 passages, [depending on the Mac](https://hanxiao.io/omni/benchmarks/).
 
 ## What to know before
 
@@ -63,4 +63,4 @@ We gave Claude 24 questions whose answers are inside files, with Omni’s tools 
 - The server answers this Mac only. Access from the local network has to be turned on and always needs a token.
 - Something it cannot find may just not be indexed yet. Agents can ask with `file_status`.
 
-Last changed 2026-12-26. https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/
+Last changed 2026-12-28. https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/

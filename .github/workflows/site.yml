@@ -42,7 +42,7 @@ jobs:
           h = [l.split(":", 1)[1].strip() for l in sys.stdin if l.lower().startswith("last-modified:")]
           print(eu.parsedate_to_datetime(h[0]).date())')
           echo "stamping ${VER} md5 ${MD5} updated ${UPDATED}"
-          python3 Tools/site/build.py --refresh   # the community benchmark as it stands today
+          python3 Tools/site/build.py   # the benchmark as committed: anyone can send a run, so none is published unread
           rm -rf /tmp/site-only
           git clone --depth 2 "https://x-access-token:${SITE_TOKEN}@github.com/hanxiao/hanxiao.github.io.git" /tmp/site-only
           # The blog publishes to the same repository. When it gets in between, take its tree and lay

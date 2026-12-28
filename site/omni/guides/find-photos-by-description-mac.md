@@ -24,13 +24,11 @@ You can search while the first index is being made. Later only new and changed f
 
 | Mac | Photos a second | 10,000 photos |
 | --- | --- | --- |
-| M3 Ultra, 512 GB | 65 | 3 minutes |
-| M1 Ultra, 128 GB | 39 | 4 minutes |
-| M4 Pro, 48 GB | 30 | 6 minutes |
-| M3 Pro, 18 GB | 20 | 8 minutes |
-| M1 Pro, 16 GB | 19 | 9 minutes |
-| M4, 16 GB | 16 | 10 minutes |
-| M2, 16 GB | 12 | 14 minutes |
+| M3 Ultra, 512 GB | 57 | 3 minutes |
+| M4 Pro, 48 GB | 21 | 8 minutes |
+| M3 Pro, 18 GB | 13 | 12 minutes |
+| M4, 16 GB | 10 | 16 minutes |
+| M2, 16 GB | 9 | 19 minutes |
 
 The pictures are described on the Mac. None of them is uploaded, and it works with the network off.
 

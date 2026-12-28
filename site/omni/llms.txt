@@ -43,11 +43,11 @@ v0.25.0, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/o
 - [Rewind Your Mac: Search Everything That Was on Your Screen](https://hanxiao.io/omni/films/rewind-your-screen/): Describe what you saw on Tuesday and go back to it.
 - [Give Claude Code and Codex a Search Engine for Your Mac (MCP)](https://hanxiao.io/omni/films/search-for-your-agents/): Claude Code, Codex and Cursor get the page and the passage.
 - [Linked Macs: One Search Across All Your Macs](https://hanxiao.io/omni/films/linked-macs/): Six digits link two Macs. Each keeps its own index.
-- [Semantic Search on the Apple Neural Engine: 21 W Instead of 134](https://hanxiao.io/omni/films/search-on-the-neural-engine/): Half the speed, under a third of the energy, and a free GPU.
+- [Semantic Search on the Apple Neural Engine: Under Half the Energy](https://hanxiao.io/omni/films/search-on-the-neural-engine/): Under half the energy, and a free GPU.
 
 ## More
 
-- [The whole page as Markdown](https://hanxiao.io/omni/index.md): features, tools, speed on nine Macs, every question and answer
+- [The whole page as Markdown](https://hanxiao.io/omni/index.md): features, tools, speed by Mac, every question and answer
 - [Command line](https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md)
 - [Source, Apache 2.0](https://github.com/hanxiao/omni-macos); model weights CC BY-NC 4.0
 - [Paper](https://arxiv.org/abs/2608.05543): omni-macos: On-Device Omni-Modal Search on Apple Silicon, NeurIPS 2026 Workshop on On-Device Intelligence
