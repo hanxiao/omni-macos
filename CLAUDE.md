@@ -121,7 +121,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports) (1,367 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports; EngineReleaseTests with `OMNI_MAPPED_MODEL_DIR=<installed v5.1 folder>`, on the internal disk) (1,373 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -449,6 +449,8 @@ codebase were already measured there, and many were rejected.
   `AppUsage` accumulatedGPUTime in `ioreg -l -c AGXDeviceUserClient` (what Activity Monitor reads),
   each record counted ONCE - child nodes repeat the creator line, and summing per line read 9.7 s
   for 1.35 s. System power by unit (IOReport) sees every app on the Mac.
+- AN MLXArray OVER MEMORY THAT SOMETHING OWNS IS MADE WITH `MLXArray(over:keeping:)`, never with a finalizer that captures the
+  owner: mlx-swift keeps what a finalizer captured for good, and every reload left the last model's files mapped (index.md, "What Omni holds").
 - NEVER RUN ONE COMPILED GRAPH IN BOTH fp16 AND bf16. MLX 0.31.1 names a compiled kernel by kind
   and byte size, so both are "f2" and the second type runs the first's kernel: NaN or cosine 0.35,
   silently, across different closures of the same shape too (mlx#3427, fixed in core 0.31.2). The

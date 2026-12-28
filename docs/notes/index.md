@@ -5387,6 +5387,13 @@ a search that was 4 ms and still is.
 - THE MODEL IS A FILE, NOT A COPY OF ONE (`ModelFile`). Its tensors are arrays over the mapped safetensors, no copy, when they are
   stored in the type they are computed in, which is all of a released model: at rest 1,851 -> 152 MB. The pages are clean, macOS
   takes them back when it wants them. A Hugging Face snapshot, whose adapter is merged at load, is copied as before.
+- AND A MODEL LET GO WAS STILL MAPPED (fixed 2026-12-27, 0.25.2). mlx-swift 0.31.3 retains what a finalizer captures
+  (`FinalizerCaptureState`) and never releases it, so every engine that was replaced - a part of the model fetched, the other size, a setting that
+  loads again - left its files mapped, 1,895 MB each time. Found by the benchmark on an M4 Pro: at rest ~725 MB in
+  the run that fetched the audio part, 490 in the next. An array over somebody's memory is made with `MLXArray(over:keeping:)`, whose finalizer
+  empties a box. With it 355 to 559 on that Mac, and 2,125 MB mapped where it was 2,702. `omniMappedModelBytes` fell to nothing all the while (it counts what is under
+  arrays); EngineReleaseTests asks the kernel what is mapped (`proc_pidinfo`). In a heap dump, read it off the
+  counts: 750 deleters for 750 live weights, and 262 capture states more.
 - THE EXACT TIER'S MATRIX IS THE VECTOR FILE (`Vec16Buffer.gpuRows`), 946,000 rows 1,603 -> 150 MB, and THE 1-BIT SCAN'S CODES ARE A
   FILE OF THEIR OWN, `index.sqlite.codes`, mapped, where they were copied out of `.quant` into memory. 9.73M passages at
   rest 3,800 -> 841 MB; the app with a small index 2,414 -> 520. The codes are claimed in `meta` (`codes_rows`) only after an

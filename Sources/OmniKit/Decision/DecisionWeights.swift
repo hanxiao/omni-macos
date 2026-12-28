@@ -118,7 +118,7 @@ final class DecisionWeights: @unchecked Sendable {
         buffers = mappings.indices.map { i in
             guard i != table else { return nil }
             let m = mappings[i]
-            return MLXArray(rawPointer: m.base, [m.mapped / 4], dtype: .uint32, finalizer: { withExtendedLifetime(m) {} })
+            return MLXArray(over: m.base, [m.mapped / 4], dtype: .uint32, keeping: m)
         }
         gpuBytes = gpu.reduce(0) { $0 + mappings[$1].size }
         eval(buffers.compactMap { $0 })

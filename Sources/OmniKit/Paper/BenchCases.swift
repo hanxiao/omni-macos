@@ -940,9 +940,8 @@ public enum BenchCases {
         let images = (0 ..< corpus.spec.images).map(corpus.imageURL)
         let rounds = ctx.params.int("rounds")
         let arms = ["tags_off", "tags_on"]
-        let savedTagger = ctx.engine.tagger
+        guard let savedTagger = ctx.engine.tagger else { throw PaperCaseError("no tagger is attached, so there is nothing to compare") }
         defer { ctx.engine.tagger = savedTagger }
-        if savedTagger == nil { out.facts.append(PaperFact("tags_on_status", "no tagger attached")) }
         var stores: [String: VectorStore] = [:], indexers: [String: Indexer] = [:]
         defer { for arm in arms { if let st = stores[arm] { ctx.fs.discard(st, named: "image-\(arm).sqlite") } } }
         for arm in arms {
@@ -953,11 +952,15 @@ public enum BenchCases {
         // ALTERNATED image by image, the order flipping each image (bench-v10): both arms index the
         // same image back to back, so what else the Mac does falls on both alike. Through v9 every
         // tags-off image came before every tags-on one.
-        var samples: [String: [Double]] = [:], paired: [Double] = []
+        var samples: [String: [Double]] = [:], paired: [Double] = [], repainted = Set<Int>()
+        defer { for i in repainted { try? corpus.repaintImage(i, as: i) } }   // the corpus is every case's
         let box = ctx.box()
         rounds: for r in 0 ..< rounds {
             for (i, url) in images.enumerated() {
                 guard box.more(r * images.count + i, of: rounds * images.count, atLeast: 24, "images") else { break rounds }
+                // A picture nobody has indexed, every round: the same bytes again are answered by their content key,
+                // in a millisecond (through v11 half the samples were that).
+                if r > 0 { repainted.insert(i); try corpus.repaintImage(i, as: r * images.count + i) }
                 var pair: [String: Double] = [:]
                 for arm in ((i + r) % 2 == 0 ? arms : arms.reversed()) {
                     try ctx.checkCancel()
@@ -975,9 +978,6 @@ public enum BenchCases {
             out.metrics += PaperMetric.distribution("index_image", samples: samples[arm]!, unit: .milliseconds, arm: arm)
         }
         // PAIRED: each image's own tags-on time against its tags-off time, the median over images.
-        // Image times fall in two clusters (large and small pictures), and a median of either arm
-        // sits between them: the two arms' medians read 15.2 and 22.8 ms in one run for a cost the
-        // paired median puts at a few percent (bench-v10, M3 Ultra).
         if !paired.isEmpty {
             out.metrics.append(PaperMetric("tag_overhead_p50", runs: paired, unit: .percent, aggregate: .median,
                                            note: "median over images of each image's tags-on time against its tags-off time"))

@@ -736,6 +736,9 @@ What had to change in the suite to get there:
       fills in the GPU's channel only, and the Neural Engine read 0 W.
     - Coverage as a curve, by turns and file by file, on a real library's shape (1.8% of files pass 64 KB and hold 47%
       of the chunks past it).
+    - THE TAGS' COST PER PICTURE (`index_image`) was two wrong readings. Headless there was no tagger, and off was compared with
+      off; the case fails now without one (`attachTagger`, as the eval does it). And its second round indexed the same bytes, answered by their content key in 1 ms, so the
+      median lay between 25 and 1; that was taken for large and small pictures. Every round paints new ones: 25.1 to 25.9 ms, 3.1% by pairs.
     - Off the list: p99 at rest, the first query of a filter, a leaning query, attention and recall per Mac.
   - EVERY SAMPLE IS IN THE TEXT REPORT. A value was cut at 240 characters, and every list of samples with it.
   - ON THE GPU WHATEVER THE APP IS SET TO: a Mac in Neural Engine mode ran every row on it under the same names.

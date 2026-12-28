@@ -2,6 +2,22 @@ import Foundation
 import MLX
 import os
 
+extension MLXArray {
+    /// An array over memory that `owner` keeps, let go with the last array over it.
+    ///
+    /// mlx-swift 0.31.3 never frees what a finalizer captures (`FinalizerCaptureState` is retained for the C side and
+    /// not released), so a mapping captured there outlived its model: every reload left the whole file mapped. The
+    /// finalizer captures a box, and empties it.
+    convenience init(over at: UnsafeMutableRawPointer, _ shape: [Int], dtype: DType, keeping owner: AnyObject, _ done: @escaping @Sendable () -> Void = {}) {
+        let box = OSAllocatedUnfairLock<AnyObject?>(uncheckedState: owner)
+        self.init(rawPointer: at, shape, dtype: dtype, finalizer: {
+            // Out of the lock first: letting go of it runs the owner's own deinit.
+            let last = box.withLockUnchecked { held in defer { held = nil }; return held }
+            withExtendedLifetime(last) { done() }
+        })
+    }
+}
+
 /// A safetensors file mapped into memory, and its tensors as the GPU can use them where they lie.
 ///
 /// THE WEIGHTS ARE THE FILE'S OWN PAGES. Loaded the usual way they are a second copy of a file on this disk, in
@@ -53,12 +69,8 @@ final class ModelFile: @unchecked Sendable {
         guard let t = tensors[name], t.bytes > 0, t.dtype == (dtype == .bfloat16 ? "BF16" : dtype == .float16 ? "F16" : ""),
               t.at % 4 == 0, t.shape.reduce(2, *) == t.bytes else { return nil }
         let from = t.at / Self.page * Self.page, end = (t.at + t.bytes + Self.page - 1) / Self.page * Self.page
-        // The buffer keeps the mapping: `self` is let go with the last array over it.
         Self.viewed.withLock { $0 += end - from }
-        let pages = MLXArray(rawPointer: base + from, [(end - from) / 2], dtype: dtype, finalizer: {
-            withExtendedLifetime(self) {}
-            Self.viewed.withLock { $0 -= end - from }
-        })
+        let pages = MLXArray(over: base + from, [(end - from) / 2], dtype: dtype, keeping: self) { Self.viewed.withLock { $0 -= end - from } }
         var strides = [Int](repeating: 1, count: t.shape.count)
         for i in t.shape.indices.dropLast().reversed() { strides[i] = strides[i + 1] * t.shape[i + 1] }
         return asStrided(pages, t.shape, strides: strides, offset: (t.at - from) / 2)

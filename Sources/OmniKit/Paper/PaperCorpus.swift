@@ -433,6 +433,11 @@ public struct PaperCorpus: Sendable {
         return bytes
     }
 
+    /// Picture `other` in the place of picture `i`: a file that changed.
+    func repaintImage(_ i: Int, as other: Int) throws {
+        try PaperPNG.encodeRGB8(Self.paintImage(other, side: spec.imagePixels), width: spec.imagePixels, height: spec.imagePixels).write(to: imageURL(i))
+    }
+
     private static func writeImages(spec: PaperCorpusSpec, into tree: URL,
                                     progress: (String) -> Void, cancelled: () -> Bool) throws -> Int {
         let fm = FileManager.default

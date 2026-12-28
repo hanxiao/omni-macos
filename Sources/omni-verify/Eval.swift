@@ -79,6 +79,21 @@ struct EvalSpec: Decodable {
     let queries: [Query]
 }
 
+/// The tagger, as the app attaches it (AppModel.ensureTagger): labels gated for this model, a cache built once in `dir`, the prior
+/// seeded before the tagger is used.
+func attachTagger(_ engine: OmniEngine, modelDir: URL, in dir: URL) {
+    guard engine.supportsImages else { return }
+    let labels = OmniTagger.gatedLabels(modelDir: modelDir)
+    let cache = dir.appendingPathComponent("tags-\(OmniTagger.labelsFingerprint(labels)).bin")
+    if !FileManager.default.fileExists(atPath: cache.path) {
+        _ = OmniTagger.buildCache(labels: labels, embedder: engine, to: cache, isCancelled: { false })
+    }
+    if let tagger = OmniTagger(cacheURL: cache, dim: engine.dim) {
+        engine.seedTaggerPrior(tagger)
+        engine.tagger = tagger
+    }
+}
+
 enum EvalCommand {
     static func run(_ args: [String]) async {
         do {
@@ -613,19 +628,7 @@ enum EvalCommand {
         if args.contains("--rebuild") { try? FileManager.default.removeItem(at: indexDir) }
         try FileManager.default.createDirectory(at: indexDir, withIntermediateDirectories: true)
 
-        // The tagger, as the app attaches it (AppModel.ensureTagger): labels gated for this model,
-        // a cache built once, the prior seeded before the tagger is used.
-        if engine.supportsImages {
-            let labels = OmniTagger.gatedLabels(modelDir: modelDir)
-            let cache = indexDir.appendingPathComponent("tags-\(OmniTagger.labelsFingerprint(labels)).bin")
-            if !FileManager.default.fileExists(atPath: cache.path) {
-                _ = OmniTagger.buildCache(labels: labels, embedder: engine, to: cache, isCancelled: { false })
-            }
-            if let tagger = OmniTagger(cacheURL: cache, dim: engine.dim) {
-                engine.seedTaggerPrior(tagger)
-                engine.tagger = tagger
-            }
-        }
+        attachTagger(engine, modelDir: modelDir, in: indexDir)
         let store = try VectorStore(dbURL: indexDir.appendingPathComponent("index.sqlite"))
         defer { store.close() }
         store.mediaGeneration = engine.generation   // as the app pairs them (kindScale)

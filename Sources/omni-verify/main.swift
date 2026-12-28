@@ -511,6 +511,10 @@ if args.count >= 3 && (args[1] == "bench" || args[1] == "paper") {
     }
     guard scale > 0, scale <= 1.0 else { print("--scale must be in (0, 1]"); exit(2) }
     let engine = try await OmniEngine.loadValidated(modelDir: URL(fileURLWithPath: args[2]))
+    // The app's engine tags the images it indexes, and so does this one.
+    let tags = FileManager.default.temporaryDirectory.appendingPathComponent("omni-bench-tags-\(URL(fileURLWithPath: args[2]).lastPathComponent)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tags, withIntermediateDirectories: true)
+    attachTagger(engine, modelDir: URL(fileURLWithPath: args[2]), in: tags)
     exit(try paperRun(engine: engine, scale: scale, outPath: outPath, stateDir: stateDir, pinCap: pinCap))
 }
 
