@@ -2192,6 +2192,8 @@ final class AppModel {
     /// the other is up; one shared flag would make that unprovable, and the paper run's progress
     /// carries per-case state a 30-second dataset pass has no use for.
     var isPaperRunning = false
+    /// The benchmark has the engine with every part and on the GPU, whatever the settings say (PaperBenchmark.benchmarkEngine).
+    @ObservationIgnored var benchmarkHoldsEngine = false
     var paperCancel: CancelFlag?
     /// Phase label, shown only when there is no timing line yet ("Preparing...", "Cancelling...").
     var paperPhase = ""
@@ -2982,7 +2984,7 @@ final class AppModel {
     /// engine's own weights the first time and its shortest length compiled (Nano ~7 s, Small ~27 s);
     /// every other size compiles the first time something needs it.
     func applyComputeUnit() {
-        guard let engine else { return }
+        guard let engine, !benchmarkHoldsEngine else { return }   // the benchmark's is on the GPU; giveEngineBack comes here after it
         aneBuildGeneration += 1   // a build still running for the other setting stops at its next step
         let unit = computeUnit
         guard unit == .neuralEngine else {
@@ -4857,7 +4859,8 @@ final class AppModel {
     /// Towers the loaded engine must keep for the enabled modalities. Vision serves BOTH image and
     /// video; audio is its own tower. A turned-off tower is dropped at load so it never sits in VRAM.
     private var enabledKindTowers: (vision: Bool, audio: Bool) {
-        (vision: settings.enabledKinds.contains(.image) || settings.enabledKinds.contains(.video),
+        if benchmarkHoldsEngine { return (true, true) }
+        return (vision: settings.enabledKinds.contains(.image) || settings.enabledKinds.contains(.video),
          audio: settings.enabledKinds.contains(.audio))
     }
 
@@ -4977,7 +4980,7 @@ final class AppModel {
     private var towersReconciling = false
     private var towersAgain = false
     private static let towerRetryDelay: Double = 30
-    private func reconcileTowers() async {
+    func reconcileTowers() async {
         if towersReconciling { towersAgain = true; return }
         towersReconciling = true
         defer { towersReconciling = false }
@@ -5017,7 +5020,7 @@ final class AppModel {
     /// toggle, and nothing else looked again when it ended.
     @ObservationIgnored private var towersChangedDuringReload = false
     @discardableResult
-    private func reloadEngine(forGPUTowers: Bool = false) async -> Bool {
+    func reloadEngine(forGPUTowers: Bool = false) async -> Bool {
         // A reload for the GPU towers that a switch back to the Neural Engine overtook: the engine in
         // hand still has the programs as its towers, and a second model would only be loaded, checked
         // on the GPU and set up for the Neural Engine again (Small: longer than a quick switch back).
@@ -5048,7 +5051,7 @@ final class AppModel {
         let loaded: OmniEngine
         do {
             loaded = try await OmniEngine.loadValidated(modelDir: dir, keepVision: towers.vision, keepAudio: towers.audio,
-                                                        validateMedia: computeUnit != .neuralEngine)
+                                                        validateMedia: computeUnit != .neuralEngine || benchmarkHoldsEngine)
         } catch {
             omniPerfLog("engine reload failed: \(error)")
             return false   // the old engine keeps working

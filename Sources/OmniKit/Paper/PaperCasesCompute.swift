@@ -148,7 +148,8 @@ extension PaperCasesCompute {
     }
 
     /// The runner's clock probe: the canary's point (bf16 attention at n=1272) behind the same
-    /// wall-clock warm-up, as the median of 15 calls, in milliseconds. About 0.3 s.
+    /// wall-clock warm-up, as the fastest of 30 calls, in milliseconds. About 0.3 s. The fastest, because the clock is what is
+    /// asked: the median took another app's burst on the GPU for a clock at less than half (2026-12-27).
     ///
     /// Taken once before the first case and again after every case. A display that slept 10 minutes
     /// into a bench-v8 run left the M3 Ultra and the M4 Pro running every later case 5x slower with
@@ -168,12 +169,12 @@ extension PaperCasesCompute {
         let until = Date().addingTimeInterval(0.25)
         while Date() < until { MLX.eval(attention()) }
         var ms: [Double] = []
-        for _ in 0 ..< 15 {
+        for _ in 0 ..< 30 {
             let t0 = Date()
             MLX.eval(attention())
             ms.append(-t0.timeIntervalSinceNow * 1000)
         }
-        return ms.sorted()[ms.count / 2]
+        return ms.min() ?? 0
     }
 
     private struct SDPAPoint {

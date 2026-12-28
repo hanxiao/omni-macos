@@ -56,13 +56,15 @@ extension AppModel {
         }
     }
 
-    /// The engine the suite runs on: the app's, when it has every part the suite measures. One without the vision
-    /// or audio tower (their kinds are off in Settings) or the image labels is left as it is, and a second one with all of
-    /// them is loaded for the run: the weights are mapped from the same files, so it costs a small Mac
-    /// little. Whatever cannot be had (no network for the part that hears) leaves its row out and nothing else.
-    private func benchmarkEngine(_ engine: OmniEngine, cancel: CancelFlag) async -> OmniEngine {
-        let dir = engine.modelDir, variant = modelVariant
-        if !engine.supportsAudio, engine.lacksAudioPart, !ModelDownloader.hasAudio(in: dir) {
+    /// The engine the suite runs on: the app's own, whatever its settings left out of it. One without the vision or audio tower
+    /// (their kinds are off in Settings), or on the Neural Engine, is loaded again whole and on the GPU, in place of the one there
+    /// (`benchmarkHoldsEngine`), and `giveEngineBack` puts it as it was. Never a second engine beside the first: a run begun
+    /// seconds after a launch, before the image labels were attached, had one, and read 830 MB at rest for 600.
+    /// Whatever cannot be had (no network for the part that hears) leaves its row out and nothing else.
+    private func benchmarkEngine(cancel: CancelFlag) async -> OmniEngine? {
+        guard let dir = paperEngine?.modelDir else { return nil }
+        let variant = modelVariant
+        if let engine = paperEngine, !engine.supportsAudio, engine.lacksAudioPart, !ModelDownloader.hasAudio(in: dir) {
             paperPhase = "Downloading the part of the model for sound\u{2026}"
             let d = ModelDownloader()
             let watch = Task { while !Task.isCancelled { if cancel.on { d.cancel(); return }; try? await Task.sleep(for: .milliseconds(200)) } }
@@ -81,18 +83,35 @@ extension AppModel {
             d.close()
             paperFraction = nil
         }
-        let hears = engine.supportsAudio || !ModelDownloader.hasAudio(in: dir)
-        if !engine.neuralEngineActive, engine.supportsImages, hears, engine.tagger != nil || cancel.on { return engine }
-        paperPhase = "Loading the model\u{2026}"
-        guard let own = try? await OmniEngine.loadValidated(modelDir: dir, keepVision: true, keepAudio: true) else { return engine }
-        if let tagger = engine.tagger { own.tagger = tagger; return own }
-        guard let cacheDir = try? Self.indexURL().deletingLastPathComponent() else { return own }
-        await Task.detached(priority: .userInitiated) {
-            guard let url = await Self.ensureTagCache(engine: own, cacheDir: cacheDir),
-                  let tagger = OmniTagger(cacheURL: url, dim: own.dim), own.seedTaggerPrior(tagger) else { return }
-            own.tagger = tagger
-        }.value
-        return own
+        if cancel.on { return paperEngine }
+        let heard = ModelDownloader.hasAudio(in: dir)
+        if paperEngine.map({ $0.neuralEngineActive || !$0.supportsImages || heard && !$0.supportsAudio }) ?? true {
+            paperPhase = "Loading the model\u{2026}"
+            benchmarkHoldsEngine = true
+            guard await reloadEngine() else { omniPerfLog("bench: the engine could not be loaded whole"); return nil }
+        }
+        // Nothing here has held on to the engine that was there: it went when the new one came.
+        guard let engine = paperEngine else { return nil }
+        if engine.tagger == nil { await ensureTagger() }   // seconds after a launch the app's are still on their way
+        if engine.tagger == nil, let cacheDir = try? Self.indexURL().deletingLastPathComponent() {
+            benchmarkHoldsEngine = true
+            await Task.detached(priority: .userInitiated) {
+                guard let url = await Self.ensureTagCache(engine: engine, cacheDir: cacheDir),
+                      let tagger = OmniTagger(cacheURL: url, dim: engine.dim), engine.seedTaggerPrior(tagger) else { return }
+                engine.tagger = tagger
+            }.value
+        }
+        await Task.detached(priority: .userInitiated) { engine.warmText() }.value   // or the reload's own would run beside the first case
+        return engine
+    }
+
+    /// The engine as the settings have it again, as their switches would make it.
+    private func giveEngineBack() {
+        guard benchmarkHoldsEngine else { return }
+        benchmarkHoldsEngine = false
+        if !imageTagsEnabled { paperEngine?.tagger = nil }
+        if computeUnit == .neuralEngine { applyComputeUnit() }
+        Task { await reconcileTowers() }
     }
 
     /// Entry point for the section's button. Never throws and never leaves the app in a paused state.
@@ -103,7 +122,7 @@ extension AppModel {
         // two clicks in the same runloop pass cannot both get through. The button is also disabled
         // while running and the progress sheet is modal - three independent locks, because the
         // second run would race the first one's levers on process-wide statics.
-        guard !isPaperRunning, phase == .ready, !neuralEngineBuilding, let engine = paperEngine else { return }
+        guard !isPaperRunning, phase == .ready, !neuralEngineBuilding, paperEngine != nil else { return }
         // Captured on the main actor, before the detached work: the live family measures the user's
         // own corpus, and reaching for the store from the detached task would touch actor-isolated
         // state. nil when no index is open, which the live cases report rather than measure around.
@@ -145,6 +164,7 @@ extension AppModel {
             profilingShowsTiming = false
             serving.pausedForBenchmark = false
             link.responder.holdForBenchmark(false)
+            giveEngineBack()
             restartWatcherForPaperRun()
             // Resume where it left off (incremental) AND drain everything the run's guards deferred:
             // buffered FS events, added-folder catch-ups, folder removals, the tag backfill.
@@ -198,8 +218,13 @@ extension AppModel {
         let offGPU = OmniCompute.offGPU
         await setStoreOffGPU(false)?.value
         defer { setStoreOffGPU(offGPU) }
-        let runEngine = await benchmarkEngine(engine, cancel: cancel)
+        let runEngine = await benchmarkEngine(cancel: cancel)
         if cancel.on { return }
+        guard let runEngine else {
+            failure = "the model could not be loaded"
+            if attended { paperAlert("The benchmark could not start", "The model could not be loaded. Try again.") }
+            return
+        }
 
         let runId = UUID().uuidString
         PaperFS.sweepStale(currentCorpusVersion: Self.paperCorpusVersion)

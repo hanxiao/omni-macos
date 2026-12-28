@@ -222,11 +222,13 @@ public enum PaperCaseCatalog {
     /// engine's own query vectors is built at it; at a fixed 768 every Small search (1,024) was a
     /// dimension mismatch answered empty at once, and Small's query rows read 0.01 ms.
     public static func specs(memoryBytes: Int, scale: Double = 1.0, modelDim: Int = 768) -> [PaperCaseSpec] {
-        // What a user sees first, then what each mechanism is worth. The Neural Engine last: it compiles, and
-        // on a Mac without one it is half a case.
-        let all = [canary(scale), indexPass(scale), indexMedia(scale), saveEdit(scale),
-                   storeBuildSpec(scale: scale, dim: modelDim), queries(scale), searchWhileIndexing(scale),
-                   searchUnderWrites(scale), gate(scale), scan(memoryBytes, scale), memoryTrace(scale), accelerators(scale),
+        // MEMORY FIRST, as soon as there is an index to hold: every other case leaves the allocator in pieces, 50 to 150 MB
+        // of them each, and a process at rest read 717 MB after six cases for what one that had run none held in 520
+        // (2026-12-27). Then what a user sees, then what each mechanism is worth. The Neural Engine last: it compiles, and on
+        // a Mac without one it is half a case.
+        let all = [canary(scale), storeBuildSpec(scale: scale, dim: modelDim), memoryTrace(scale), indexPass(scale), indexMedia(scale),
+                   saveEdit(scale), queries(scale), searchWhileIndexing(scale),
+                   searchUnderWrites(scale), gate(scale), scan(memoryBytes, scale), accelerators(scale),
                    coverage(scale), indexImage(scale), textLever(scale), sdpa(scale), recall(scale), recallScale(scale),
                    select(scale), compact(scale), deleteCost(scale)]
         guard let only = onlyCases else { return all.filter { !machineIndependent.contains($0.id) } }
@@ -325,10 +327,11 @@ public enum PaperCaseCatalog {
             PaperParameter("queries", .int(30), scaling: .scaled(minimum: 5)),
             PaperParameter("chunks_per_file", .int(4)),
             PaperParameter("quiet_seconds", .double(4), unit: .seconds),
+            PaperParameter("fold_rounds", .int(3), scaling: .scaled(minimum: 1)),
         ]).scaled(by: scale)
         return PaperCaseSpec(
             id: .prune_fold, title: "Score bound and idle fold",
-            deliverable: "Mechanisms table, can't-win prune and idle fold",
+            deliverable: "Mechanisms table, score bound and idle fold",
             budgetSeconds: 260,
             // Both pairs run against ONE store, toggled between query sets: rebuilding per arm would
             // spend the budget on inserts and would not even be the same rows.

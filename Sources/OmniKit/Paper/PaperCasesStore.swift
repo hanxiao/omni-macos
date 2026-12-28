@@ -166,28 +166,34 @@ public enum PaperCasesStore {
             out.add(PaperFact("hits_repeatable", repeatable))
         }
 
-        // --- The idle-fold pair. Same store, same rows, and one four-row write per arm whose only
-        // job is to schedule the debounced fold; with the lever off nothing is scheduled, with it on
-        // the quiet period folds the delta away. Both arms hold the SAME total row count, so the
-        // difference between them is folded-versus-merged and not size.
-        for arm in ["idlefold_off", "idlefold_on"] {
-            try ctx.checkCancel()
-            let r: PaperTimedQueries = try ctx.withArm(arm) {
-                ctx.progress("\(arm) - settling")
-                // The previous arm's queries must age out of the store's 2 s search-active window, or
-                // the fold this arm is measuring would skip itself for the wrong reason.
-                try sleepChecked(foldQuietLeadSeconds, ctx)
-                _ = try appendRows(store, from: cursor, to: cursor + cpf, chunksPerFile: cpf,
-                                   dim: dim, ctx: ctx, label: "fold trigger")
-                cursor += cpf
-                ctx.progress("\(arm) - quiet \(Int(quiet)) s")
-                try sleepChecked(quiet, ctx)
-                return try timedQueries(store, count: queries, dim: dim, queryBase: 1000, ctx: ctx,
-                                        dumpHits: false, label: arm)
+        // --- The idle-fold pair, in rounds. A round's rows are appended and stay beside the base for the first arm; the second
+        // arm's one four-row write schedules the debounced fold, and the quiet after it folds them away. Both arms wait as long and
+        // hold the same rows, so the difference is folded against merged and not size. In rounds because of a run in which
+        // another app took half the GPU during one arm: 5.7 against 5.6 ms where every other run read 4.0 to 4.4 (2026-12-27).
+        var fold: [String: [Double]] = [:]
+        for round in 0 ..< p.int("fold_rounds") {
+            for arm in ["idlefold_off", "idlefold_on"] {
+                try ctx.checkCancel()
+                let label = "\(arm) - round \(round + 1)"
+                let r: PaperTimedQueries = try ctx.withArm(arm) {
+                    ctx.progress("\(label), settling")
+                    // The queries before this must age out of the store's 2 s search-active window, or
+                    // the fold this arm is measuring would skip itself for the wrong reason.
+                    try sleepChecked(foldQuietLeadSeconds, ctx)
+                    // The first round's rows are the ones the prune pair ran on.
+                    let rows = arm == "idlefold_off" && round > 0 ? deltaTarget : cpf
+                    cursor += try appendRows(store, from: cursor, to: cursor + rows, chunksPerFile: cpf,
+                                             dim: dim, ctx: ctx, label: "fold rows")
+                    ctx.progress("\(label), quiet \(Int(quiet)) s")
+                    try sleepChecked(quiet, ctx)
+                    return try timedQueries(store, count: queries, dim: dim, queryBase: 1000 + round * queries, ctx: ctx,
+                                            dumpHits: false, label: label)
+                }
+                out.ran(arm)
+                fold[arm, default: []] += r.milliseconds
             }
-            out.ran(arm)
-            out.add("\(arm).p50", r.milliseconds, unit: .milliseconds, arm: arm)
         }
+        for arm in ["idlefold_off", "idlefold_on"] { out.add("\(arm).p50", fold[arm] ?? [], unit: .milliseconds, arm: arm) }
         if let a = out.metrics.first(where: { $0.key == "idlefold_off.p50" })?.value,
            let b = out.metrics.first(where: { $0.key == "idlefold_on.p50" })?.value, a > 0 {
             out.add(PaperMetric.derived("idlefold_gain", value: 100 * (a - b) / a, unit: .percent,

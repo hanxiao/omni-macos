@@ -716,11 +716,15 @@ What had to change in the suite to get there:
       shaping): a pass is as long as one 20 ms group there. It is for GPUs a pass is long on.
     - THE SCORE BOUND AND THE FOLD ON THE FUNNEL, pinned on every Mac: 28% and 34% here. Under the ship policy an M3 Ultra scans
       240,000 rows exactly, and both read 0.
+    - THE FOLD'S TWO ARMS TAKE TURNS, three rounds, each on rows newly appended. One after the other, as the last pair in the
+      suite still ran, a run in which another app had 53% of the GPU during one arm read a gain of 1% for 25 to 34. That run also printed a
+      clock "122% below fastest": a time over a time, and the median of 15 calls beside that app. Now the fastest of 30, as a share of the clock.
     - THE MEMORY SETTING MOVED THROUGH ITS RANGE (0 to 3 GB), one unmeasured pass first (the towers and the tags'
       vocabulary were counted against whichever value came first). What is allowed is the sum of the limits the
       setting gives (`OmniMemoryBudget.allowedAboveRest`): the arrays', the decoded media's, the page cache's. By the arrays' alone, 0 GB
-      read 290 MB over. AT REST IS PAST THE FIVE IDLE SECONDS after which the app drops its buffer cache: 896 MB before
-      that was waited for, 560 after, on the same store. Peak above rest here: 1.30, 1.27, 1.68, 2.19 GB; indexing 44 to 46 files/s at all four.
+      read 290 MB over. AT REST IS PAST THE FIVE IDLE SECONDS after which the app drops its buffer cache, and it is
+      the case right after the index is written: 717 MB at rest headless after six other cases, 515 to 540 with none before it. Nothing grows (`footprint -p` by category): each case leaves the small allocations in pieces, 50 to
+      150 MB, and `malloc_zone_pressure_relief` gives back only some. Peak above rest here: 1.30, 1.27, 1.68, 2.19 GB; indexing 44 to 46 files/s at all four.
     - A BULK DELETE WITHOUT ITS SLICES: a search waits 1.5 s at the longest, 0.11 with them; 2.8 s against 4.6 in all.
     - THE GPU AGAINST THE NEURAL ENGINE on every Mac (`accelerators`), on a second engine, compiling only what it uses
       (40 s of the 380). POWER IS THE WHOLE MAC'S (`PowerProbe`: the power controller's PSTR, once a second, no
@@ -731,6 +735,11 @@ What had to change in the suite to get there:
     - Off the list: p99 at rest, the first query of a filter, a leaning query, attention and recall per Mac.
   - EVERY SAMPLE IS IN THE TEXT REPORT. A value was cut at 240 characters, and every list of samples with it.
   - ON THE GPU WHATEVER THE APP IS SET TO: a Mac in Neural Engine mode ran every row on it under the same names.
+  - ON THE APP'S OWN ENGINE, NEVER A SECOND ONE (`benchmarkEngine`, `benchmarkHoldsEngine`). One that lacked a tower, was on the Neural
+    Engine or did not have its image labels yet got a second beside it, and the last is every run begun seconds after a launch, as
+    `omni upgrade` and then `omni benchmark` is: 830 MB at rest for 600. It is loaded again whole, in its place, by the settings' own
+    reload, and given back after. At rest 614 MB begun at once, 601 settled, 597 from Neural Engine mode (1.9 GB before the run,
+    back on it 2 s after), 609 with pictures and sound off.
   - THE REPORT COMES BY ITSELF. With Share results on, or `omni benchmark --share`, the whole report goes to the worker, waits in
     `Benchmark/outbox` while there is no network, and is fetched here with all the others by `Tools/bench/fetch-reports.sh <dir>`,
     each checked against its own checksum. `cd worker && wrangler dev --port 8797` and `-omni.benchmark.uploadURL http://localhost:8797/omni/profiling`

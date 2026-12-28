@@ -418,7 +418,7 @@ public enum PaperSuite {
             var slowdown: Double?
             if let base = state.clockBest, base > 0, status.producedNumbers, repetition == .only {
                 let probe = PaperCasesCompute.clockProbeMilliseconds()
-                slowdown = 100 * (probe - base) / base
+                slowdown = Swift.max(0, 100 * (1 - base / probe))   // of the fastest clock: twice the time is half of it
                 output.facts.append(PaperFact("clock_probe_ms", String(format: "%.3f", probe)))
                 output.facts.append(PaperFact("clock_probe_best_ms", String(format: "%.3f", base)))
                 state.clockBest = min(base, probe)

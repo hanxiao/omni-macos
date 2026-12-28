@@ -151,7 +151,9 @@ final class BenchRunTests: XCTestCase {
         let a = try run(e, first, file, cancelled: { flag.on })
         XCTAssertEqual(a.status, .cancelled)
         let kept = try XCTUnwrap(file.load())
-        XCTAssertEqual(kept.cases.last?.id, "store_build")
+        let order = PaperCaseCatalog.specs(memoryBytes: 16 << 30).map(\.id)
+        let before = try XCTUnwrap(order.firstIndex(of: .queries)) - 1
+        XCTAssertEqual(kept.cases.last?.id, order[before].rawValue)
         XCTAssertNil(kept.current, "a cancel is not held against the case")
 
         let second = Bodies { _, _ in }

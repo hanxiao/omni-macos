@@ -676,8 +676,7 @@ public enum BenchCases {
             let above = Double(OmniMemoryBudget.allowedAboveRest(headroom: mb * 1_000_000)) / 1_048_576, files = try IndexLoad.copies(sources, in: tree, named: "h\(mb)")
             ctx.setHeadroom(mb * 1_000_000)
             // AT REST AS THE APP RESTS: past the five idle seconds after which it drops its buffer cache and the labels'
-            // matrix (OmniEngine.indexingIdle). And without what the cases before this one freed and the allocator keeps, which is
-            // the benchmark's: after ten of them the process read 896 MB, and 494 with this case alone.
+            // matrix (OmniEngine.indexingIdle). And without what the load before this freed and the allocator keeps.
             engine.indexingIdle()
             Thread.sleep(forTimeInterval: OmniEngine.idleTrimSeconds + 1)
             omniClearGPUCache()

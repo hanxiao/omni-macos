@@ -28,6 +28,10 @@ Rules used to decide:
 | One setting bounds the memory | every kind indexed while searching at 0, 1, 2 and 3 GB of headroom | at rest, peak, allowed (the sum of the limits the setting gives), mapped, MB; files/s | plot: peak above rest against the setting, a line a Mac, under the line allowed; the timeline of the smallest Mac beside it |
 | The engine can leave the GPU | the same work on the GPU and on the Neural Engine: text, images, a search beside indexing, another app drawing 60 frames a second | tokens/s, images/s, W and kJ a million tokens (the whole Mac's draw less at rest), wait p50 / p95, frames missed %, Omni's own GPU time % | table, GPU / NE pairs |
 
+Memory runs first, once the index is written: every other case leaves the allocator in pieces, and a
+process at rest read 717 MB after six of them for what one that had run none held in 520. And the arms of every pair take turns, in rounds, so that another app's
+half-minute falls on both.
+
 ## Once, on the M3 Ultra
 
 The same on every Mac by construction, or measured on four or five Macs in earlier versions and found equal.
@@ -51,7 +55,7 @@ The same on every Mac by construction, or measured on four or five Macs in earli
 
 ## What it takes
 
-14.5 minutes on the M3 Ultra (2026-12-27), about half of it time any Mac takes: the pause before each search, the power
+About 15 minutes on the M3 Ultra (2026-12-27), about half of it time any Mac takes: the pause before each search, the power
 readings, the other app's frames. Loops have a time box on a slow Mac and a least number of samples. The report is 218 KB with every
 sample in it.
 
