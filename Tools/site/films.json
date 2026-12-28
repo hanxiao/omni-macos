@@ -723,28 +723,28 @@
    "line": "Under half the energy, and a free GPU.",
    "description": "Omni moves its embedding model to the Apple Neural Engine: indexing text takes 20 to 45% of the energy it takes on the GPU. Fixed shapes, 16 bits, and the results.",
    "text": [
-    "Reading your files takes work. One switch moves it from the GPU to the Neural Engine, and the GPU is free for everything else. While Omni 0.25.2 indexes text on an M3 Ultra, the whole Mac then draws 39 W above idle instead of 180: half the speed (41,936 tokens a second instead of 80,646) for 41% of the energy (0.93 kJ per million tokens instead of 2.26). An M4 is faster on its Neural Engine (23,406 tokens a second instead of 12,830) and uses a fifth of the energy (0.46 kJ instead of 2.32). The film's 134 W and 21 W are from an earlier run that counted only the chip.",
-    "The Neural Engine only runs programs of a fixed shape, so Omni builds one for every length of text, and they share one set of weights. It counts with sixteen bits, where a large number overflows, so each row is scaled down before it is squared. Search moves to the CPU: on an M4, a question asked while Omni is indexing is answered in 16 ms instead of 45. On an M3 Ultra it takes 12 ms instead of 11; the film's 5.8 and 65.9 are from the earlier run. On our labeled test the results are as good: an MRR of 0.905 against 0.896."
+    "Reading your files takes work. One switch moves it from the GPU to the Neural Engine, and the GPU is free for everything else. While Omni 0.25.2 indexes text on an M3 Ultra, the whole Mac then draws 39 W above idle instead of 180: half the speed (41,936 tokens a second instead of 80,646) for 41% of the energy (0.93 kJ per million tokens instead of 2.26). An M4 is faster on its Neural Engine (23,406 tokens a second instead of 12,830) and uses a fifth of the energy (0.46 kJ instead of 2.32).",
+    "The Neural Engine only runs programs of a fixed shape, so Omni builds one for every length of text, and they share one set of weights. It counts with sixteen bits, where a large number overflows, so each row is scaled down before it is squared. Search moves to the CPU: on an M4, a question asked while Omni is indexing is answered in 16 ms instead of 45. On an M3 Ultra it takes 12 ms instead of 11. On our labeled test the results are as good: an MRR of 0.917 against 0.914."
    ],
    "guide": null,
-   "length": 67.71,
-   "date": "2026-12-27",
+   "length": 77.72,
+   "date": "2026-12-28",
    "youtube": "N-yPOTJtKlY",
    "chapters": [
     [
      0.0,
-     "134 watts, and 21"
+     "180 watts, and 39"
     ],
     [
-     11.85,
+     12.44,
      "What the Neural Engine is"
     ],
     [
-     25.97,
+     33.62,
      "One program for every length"
     ],
     [
-     37.15,
+     44.8,
      "Sixteen bits, and search on the CPU"
     ]
    ],
@@ -752,47 +752,47 @@
     {
      "t": 0.5,
      "id": "hook",
-     "text": "Reading your files takes work. On an M3 Ultra, it draws a hundred and thirty-four watts."
+     "text": "Reading your files takes work. On an M3 Ultra, it draws a hundred and eighty watts."
     },
     {
-     "t": 6.86,
+     "t": 7.45,
      "id": "switch",
-     "text": "Flip one switch in Omni, and it draws twenty-one."
+     "text": "Flip one switch in Omni, and it draws thirty-nine."
     },
     {
-     "t": 12.15,
+     "t": 12.74,
      "id": "what",
      "text": "The work moves to the Neural Engine, a part of every Apple chip that is built for exactly this kind of arithmetic."
     },
     {
-     "t": 18.62,
+     "t": 19.21,
      "id": "half",
-     "text": "It reads at half the speed, for less than a third of the energy. And your GPU is free for everything else."
+     "text": "An M3 Ultra reads at half the speed, for under half the energy. An M4 reads nearly twice as fast, for a fifth of the energy. And your GPU is free for everything else."
     },
     {
-     "t": 26.27,
+     "t": 33.92,
      "id": "shape",
      "text": "Getting it there is the hard part. The Neural Engine only runs programs of a fixed shape. So Omni builds one for every length of text, and they all share one set of weights."
     },
     {
-     "t": 37.45,
+     "t": 45.09,
      "id": "sixteen",
      "text": "It also counts with sixteen bits, where a large number simply overflows. So each row is scaled down before it is squared."
     },
     {
-     "t": 45.68,
+     "t": 53.33,
      "id": "search",
-     "text": "Search moves too, to the CPU. A question asked while Omni is indexing is answered in about six milliseconds."
+     "text": "Search moves too, to the CPU. On an M4, a question asked while Omni is indexing is answered in sixteen milliseconds, instead of forty-five."
     },
     {
-     "t": 53.92,
+     "t": 64.3,
      "id": "same",
      "text": "And the results are as good: our paper scores both on the same test."
     },
     {
-     "t": 59.21,
+     "t": 69.42,
      "id": "end",
-     "text": "Search by meaning, for twenty-one watts."
+     "text": "Search by meaning, for under half the energy."
     }
    ]
   }

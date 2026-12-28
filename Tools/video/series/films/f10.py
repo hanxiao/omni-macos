@@ -6,7 +6,7 @@ FILM = Film("10-ane"); C = FILM.C; A = FILM.color; w = lambda l, s, n=0: C.word(
 @FILM.scene(0)
 def hook(c, t):
     shot(c, "10-cover", t, still=0.3, z=(1.0, 1.10), dur=6)
-    letters(c, "134 W", 385, 236, 176, "#2A130A", 820, 1, "center", 1.3); n = w("hook", "134"); g = 1 + 0.10 * math.exp(-((t - n - 0.1) * 5) ** 2); letters(c, "21 W", 1668, 430, 150, "#9BE4DC", 820, 1, "center", 1.3)
+    letters(c, "180 W", 385, 236, 176, "#2A130A", 820, 1, "center", 1.3); n = w("hook", "180"); g = 1 + 0.10 * math.exp(-((t - n - 0.1) * 5) ** 2); letters(c, "39 W", 1668, 430, 150, "#9BE4DC", 820, 1, "center", 1.3)
     strip(c, 1030, 66, 800, 92, CREAM, seed=5, shadow=1.2); draw_text(c, "Omni on the Neural Engine", 1430, 130, 56, 720, INK, 1, "center")
 
 T1 = C.cut("switch"); FLIP = w("switch", "switch") - 0.05
@@ -15,7 +15,7 @@ def TK(t): return keys(t, [(T1, 1.15), (FLIP, 1.86), (T1 + 6, 6.0)], lambda u: u
 def switch(c, t):
     living(c, "10-cover", t - T1, 14, 0.45, 1.05); im = take("ane").at(TK(t)); k = spring(t - T1 - 0.1, 1.2, 6); z = keys(t, [(T1, 1.0), (FLIP - 0.2, 1.0), (FLIP + 0.5, 1.12)], ease_io)
     c.save(); c.translate(90, 120 + (1 - k) * 900); c.scale(z, z); W2, H2 = 880, 880 * 780 / 1080; sp = skia.Paint(AntiAlias=True, Color=skia.Color(10, 5, 2, 150)); sp.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 26)); c.drawRRect(skia.RRect.MakeRectXY(skia.Rect.MakeXYWH(4, 20, W2 - 8, H2), 34, 34), sp); c.clipRRect(skia.RRect.MakeRectXY(skia.Rect.MakeWH(W2, H2), 34, 34), True); c.drawRect(skia.Rect.MakeWH(W2, H2), paint("#FFFFFF")); q = 1.0 if TK(t) < 1.86 else 1029 / 1080; c.drawImageRect(im, skia.Rect.MakeXYWH(0, 0, 1080 * q, 780 * q), skia.Rect.MakeWH(W2, H2), SAMPLE, skia.Paint(AntiAlias=True), skia.Canvas.kStrict_SrcRectConstraint); c.restore()
-    u = ease_io(prog(t, FLIP + 0.55, FLIP + 0.95)); v = lerp(134, 20.7, u); hh = 620 * v / 134; strip(c, 1130, 150, 120, 640, mix(SOIL, "#000000", 0.35), seed=4, shadow=1.0); strip(c, 1138, 780 - hh, 104, hh, mix(A, TEAL, u), seed=5, shadow=0.4); letters(c, f"{round(v)} W", 1840, 560, 200, mix(CREAM, "#9BE4DC", u), 820, 1, "right", 1.0); draw_text(c, "indexing text, M3 Ultra", 1840, 640, 42, 560, CREAM, 0.9, "right"); draw_text(c, "above idle", 1840, 700, 42, 560, CREAM, 0.9, "right")
+    u = ease_io(prog(t, FLIP + 0.55, FLIP + 0.95)); v = lerp(180, 38.5, u); hh = 620 * v / 180; strip(c, 1130, 150, 120, 640, mix(SOIL, "#000000", 0.35), seed=4, shadow=1.0); strip(c, 1138, 780 - hh, 104, hh, mix(A, TEAL, u), seed=5, shadow=0.4); letters(c, f"{int(v + 0.5)} W", 1840, 550, 176, mix(CREAM, "#9BE4DC", u), 820, 1, "right", 1.0); draw_text(c, "indexing text, M3 Ultra", 1840, 640, 48, 620, CREAM, 1, "right"); draw_text(c, "the whole Mac, above idle", 1840, 706, 48, 620, CREAM, 1, "right")
 
 # ---- the chip
 T2 = C.cut("what"); MV = w("what", "moves") - 0.1; NE = w("what", "neural") - 0.15; _r = np.random.default_rng(3)
@@ -36,13 +36,19 @@ def what(c, t):
 T3 = C.cut("half")
 @FILM.scene(T3, "left", GLOW)
 def half(c, t):
-    strata(c, A, seed=23, t=t); s1, e1, fr = w("half", "half") - 0.4, w("half", "third") - 0.5, w("half", "gpu") - 0.15; out = prog(t, fr - 0.15, fr + 0.1)
+    strata(c, A, seed=23, t=t); fr = w("half", "gpu") - 0.15; out = prog(t, fr - 0.15, fr + 0.1); m4 = w("half", "m4") - 0.35
     if out < 1:
         with layer(c, 1 - out) if out > 0 else plain():
-            for j, (title, t0, a_, b_, u_) in enumerate([("tokens a second", s1, 78279, 39623, "{:,.0f}"), ("energy for a million tokens", e1, 1.71, 0.52, "{:.2f} kJ")]):
-                y = 110 + j * 400; draw_text(c, title, 170, y + 50, 50, 700, INK, smooth(prog(t, T3 + 0.15 + j * 0.15, T3 + 0.45 + j * 0.15)))
-                for i, (nm, v, col) in enumerate([("GPU", a_, A), ("Neural Engine", b_, TEAL)]):
-                    g = ease_out(prog(t, (T3 + 0.3 + j * 0.2) if i == 0 else t0, ((T3 + 0.3 + j * 0.2) if i == 0 else t0) + 0.55)); L = 1000 * v / a_ * g; yy = y + 84 + i * 112; draw_text(c, nm, 170, yy + 56, 42, 600, SOIL, smooth(g * 2)); strip(c, 490, yy, max(6, L), 84, col, seed=i + j * 2 + 3) if g > 0 else None; draw_text(c, u_.format(v), 520 + L, yy + 58, 48, 720, INK, clamp(g * 2 - 1))
+            a0 = smooth(prog(t, T3 + 0.1, T3 + 0.4)); draw_text(c, "tokens a second", 480, 160, 54, 720, INK, a0); draw_text(c, "energy per million tokens", 1160, 160, 54, 720, INK, a0)
+            # bench-v12, Nano: speed, then energy, GPU against Neural Engine, each bar when it is said
+            for j, (mac, at, speed, energy, said) in enumerate([("M3 Ultra", T3 + 0.15, (80646, 41936), (2.26, 0.93), (w("half", "half") - 0.4, w("half", "energy") - 0.6)),
+                                                               ("M4", m4, (12830, 23406), (2.32, 0.46), (w("half", "twice") - 0.3, w("half", "fifth") - 0.3))]):
+                y = 190 + j * 390; draw_text(c, mac, 130, y + 50, 68, 780, EMBER, smooth(prog(t, at, at + 0.3)))
+                for i, nm in enumerate(["GPU", "Neural Engine"]):
+                    yy = y + 84 + i * 112; draw_text(c, nm, 130, yy + 60, 46, 620, SOIL, smooth(prog(t, at + 0.1, at + 0.4)))
+                    for k, (x, room, vs, form) in enumerate([(480, 430, speed, "{:,}"), (1160, 410, energy, "{:.2f} kJ")]):
+                        t0 = at + 0.15 + k * 0.15 if i == 0 else said[k]; g = ease_out(prog(t, t0, t0 + 0.55)); L = room * vs[i] / max(vs) * g
+                        if g > 0: strip(c, x, yy, max(6, L), 90, [A, TEAL][i], seed=i + j * 2 + k * 4 + 3); draw_text(c, form.format(vs[i]), x + 22 + L, yy + 63, 50, 740, INK, clamp(g * 2 - 1))
     if out > 0:
         with layer(c, out) if out < 1 else plain():
             k = spring(t - fr, 1.25, 6); strip(c, 360, 190, 700 * k, 620 * k, mix("#6A5647", A, 0.25), seed=6, shadow=1.3); draw_text(c, "GPU", 710, 330, 90, 760, CREAM, clamp(k), "center"); set_type(c, ["Your GPU", "is free."], 1160, 460, 124, t, fr + 0.05, INK, EMBER, ("free",), shadow=0.35)
@@ -58,7 +64,7 @@ def lengths(c, t):
     for i, n in enumerate(LEN):
         k = spring(t - T4B - 0.15 - i * 0.09, 1.3, 6); y = 120 + i * 88; L = 150 + 1000 * (n / 1344) ** 0.62; c.save(); c.translate((1 - k) * -1500, 0); hot = smooth(prog(t, ft + 0.5, ft + 0.7)) * (n == 128); strip(c, xs + 130, y, L, 66, mix("#6A5647", TEAL, 0.25 + 0.75 * hot), seed=i + 2); strip(c, xs + 140, y + 11, L - 20, 44, mix("#3A2E28", "#CFF3EF", hot * 0.9), seed=i + 9, shadow=0.0); draw_text(c, f"{n:,}", xs + 100, y + 49, 46, 700, INK, 1, "right"); c.restore()
     u = ease_io(prog(t, ft, ft + 0.6))
-    if t > ft - 0.3: L = (150 + 1000 * (txt / 1344) ** 0.62) - 36; k = spring(t - ft + 0.3, 1.3, 6); x, y = lerp(980, xs + 146, u), lerp(311, 120 + 2 * 88 + 15, u); strip(c, x, y, L * k, 36, CREAM, seed=3, shadow=1 - 0.7 * u); draw_text(c, "a text of 90 tokens", 980 + 262, 344, 50, 620, SOIL, (1 - u) * clamp(k))
+    if t > ft - 0.3: L = (150 + 1000 * (txt / 1344) ** 0.62) - 36; k = spring(t - ft + 0.3, 1.3, 6); x, y = lerp(980, xs + 146, u), lerp(311, 120 + 2 * 88 + 15, u); strip(c, x, y, L * k, 36, CREAM, seed=3, shadow=1 - 0.7 * u); draw_text(c, "a text of 90 tokens", 980 + 326, 344, 50, 620, SOIL, (1 - u) * clamp(k))
     if t > wt:
         k = spring(t - wt, 1.2, 6); c.save(); c.translate((1 - k) * 700, 0); strip(c, 1480, 210, 300, 420, A, seed=4, shadow=1.4); draw_text(c, "one set", 1630, 410, 54, 740, INK, 1, "center"); draw_text(c, "of weights", 1630, 474, 54, 740, INK, 1, "center"); c.restore()
         for i, n in enumerate(LEN): L = 150 + 1000 * (n / 1344) ** 0.62; string(c, [(1480, 420), (lerp(1480, xs + 130 + L, 0.5), 153 + i * 88 + 10), (xs + 135 + L, 153 + i * 88)], EMBER, 5, ease_out(prog(t, wt + 0.25 + i * 0.05, wt + 0.7 + i * 0.05)), 0.4)
@@ -78,18 +84,18 @@ def sixteen(c, t):
 T6 = C.cut("search")
 @FILM.scene(T6, "left", GLOW)
 def search(c, t):
-    strata(c, A, seed=23, t=t); cp = w("search", "cpu") - 0.15; n = w("search", "6") - 0.15 if any(q[0].strip(".,") == "6" for q in C.words["search"]) else w("search", "about"); b0 = T6 + 0.75
+    strata(c, A, seed=23, t=t); cp = w("search", "cpu") - 0.15; n = w("search", "16") - 0.15; b0 = T6 + 1.2; g0 = w("search", "question") - 0.1
     set_type(c, ["Search moves to the CPU."], W / 2, 200, 104, t, T6 + 0.2, INK, EMBER, ("cpu",), align="center", shadow=0.35)
-    draw_text(c, "a search while Omni is indexing", W / 2, 360, 48, 620, SOIL, smooth(prog(t, b0, b0 + 0.3)), "center")
-    for i, (nm, v, col, t0) in enumerate([("GPU", 65.9, A, b0 + 0.2), ("Neural Engine", 5.8, TEAL, n - 0.1)]): g = ease_out(prog(t, t0, t0 + 0.6)); L = 920 * v / 65.9 * g; y = 440 + i * 180; draw_text(c, nm, 170, y + 82, 50, 660, INK, smooth(prog(t, b0 + 0.1, b0 + 0.4))); strip(c, 530, y, max(6, L), 126, col, seed=i + 3) if g > 0 else None; letters(c, f"{v} ms", 560 + L, y + 92, 88 if i == 0 else 110, INK, 780, clamp(g * 2 - 1), "left", 0.3)
+    draw_text(c, "on an M4, a search while Omni is indexing", W / 2, 350, 54, 620, SOIL, smooth(prog(t, b0, b0 + 0.3)), "center")
+    for i, (nm, v, col, t0) in enumerate([("GPU", 44.6, A, g0), ("Neural Engine", 15.8, TEAL, n - 0.1)]): g = ease_out(prog(t, t0, t0 + 0.6)); L = 920 * v / 44.6 * g; y = 440 + i * 180; a1 = smooth(prog(t, T6 + 0.8 + i * 0.2, T6 + 1.1 + i * 0.2)); draw_text(c, "indexing on the", 170, y + 48, 40, 600, SOIL, a1); draw_text(c, nm, 170, y + 104, 50, 700, INK, a1); strip(c, 530, y, max(6, L), 126, col, seed=i + 3) if g > 0 else None; letters(c, f"{round(v)} ms", 560 + L, y + 92, 88 if i == 0 else 110, INK, 780, clamp(g * 2 - 1), "left", 0.3)
 
 T7 = C.cut("same")
 @FILM.scene(T7, "up", GLOW)
 def same(c, t):
     strata(c, A, seed=23, t=t); s = w("same", "scores") - 0.15; set_type(c, ["The results", "are as good."], 170, 220, 116, t, T7 + 0.2, INK, EMBER, ("good",), shadow=0.35)
-    for i, (nm, v, col) in enumerate([("GPU", 0.896, A), ("Neural Engine", 0.905, TEAL)]): g = ease_out(prog(t, s + i * 0.15, s + 0.65 + i * 0.15)); y = 480 + i * 130; draw_text(c, nm, 170, y + 62, 44, 640, INK, smooth(g * 2)); strip(c, 490, y, max(6, 520 * v * g), 90, col, seed=i + 3) if g > 0 else None; draw_text(c, f"{v:.3f}", 510 + 520 * v * g, y + 63, 50, 720, INK, clamp(g * 2 - 1))
-    draw_text(c, "mean reciprocal rank, NeurIPS workshop paper, arXiv 2608.05543", 170, 810, 32, 560, SOIL, smooth(prog(t, s + 0.5, s + 0.9))); paper_page(c, 1250, 150, 560, t, w("same", "paper") - 0.5, rot=5)
+    for i, (nm, v, col) in enumerate([("GPU", 0.914, A), ("Neural Engine", 0.917, TEAL)]): g = ease_out(prog(t, s + i * 0.15, s + 0.65 + i * 0.15)); y = 480 + i * 130; draw_text(c, nm, 170, y + 62, 44, 640, INK, smooth(g * 2)); strip(c, 490, y, max(6, 520 * v * g), 90, col, seed=i + 3) if g > 0 else None; draw_text(c, f"{v:.3f}", 510 + 520 * v * g, y + 63, 50, 720, INK, clamp(g * 2 - 1))
+    a1 = smooth(prog(t, s + 0.5, s + 0.9)); draw_text(c, "mean reciprocal rank, 155 questions", 170, 800, 42, 620, SOIL, a1); draw_text(c, "NeurIPS workshop paper, arXiv 2608.05543", 170, 856, 42, 620, SOIL, a1); paper_page(c, 1250, 150, 560, t, w("same", "paper") - 0.5, rot=5)
 T8 = C.cut("end")
 @FILM.scene(T8, "left", GLOW)
-def end(c, t): end_card(c, t, T8, "10", ["Search by meaning,", "for 21 watts."], "10-cover")
+def end(c, t): end_card(c, t, T8, "10", ["Search by meaning,", "for under half", "the energy."], "10-cover")
 FILM.sound(FLIP, "switch", 1.0); FILM.sound(w("sixteen", "overflows") - 0.1, "thunk", 0.9)

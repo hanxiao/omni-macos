@@ -100,15 +100,15 @@ FILMS = {
   ("end", "One search. All of your Macs."),
  ],
  "10-ane": [
-  ("hook", "Reading your files takes work. On an M3 Ultra, it draws a hundred and thirty-four watts."),
-  ("switch", "Flip one switch in Omni, and it draws twenty-one."),
+  ("hook", "Reading your files takes work. On an M3 Ultra, it draws a hundred and eighty watts."),
+  ("switch", "Flip one switch in Omni, and it draws thirty-nine."),
   ("what", "The work moves to the Neural Engine, a part of every Apple chip that is built for exactly this kind of arithmetic."),
-  ("half", "It reads at half the speed, for less than a third of the energy. And your GPU is free for everything else."),
+  ("half", "An M3 Ultra reads at half the speed, for under half the energy. An M4 reads nearly twice as fast, for a fifth of the energy. And your GPU is free for everything else."),
   ("shape", "Getting it there is the hard part. The Neural Engine only runs programs of a fixed shape. So Omni builds one for every length of text, and they all share one set of weights."),
   ("sixteen", "It also counts with sixteen bits, where a large number simply overflows. So each row is scaled down before it is squared."),
-  ("search", "Search moves too, to the CPU. A question asked while Omni is indexing is answered in about six milliseconds."),
+  ("search", "Search moves too, to the CPU. On an M4, a question asked while Omni is indexing is answered in sixteen milliseconds, instead of forty-five."),
   ("same", "And the results are as good: our paper scores both on the same test."),
-  ("end", "Search by meaning, for twenty-one watts."),
+  ("end", "Search by meaning, for under half the energy."),
  ],
 }
 # How a word is said where the spelling misleads the voice.

@@ -28,8 +28,8 @@ web.sh master.mp4 site.mp4                    # the site's copy
 posters.py                                    # the first frames, for the site and the README
 ```
 
-`10-ane` waits for a new cut: it says and shows 134 W, 21 W, 1.71 and 0.52 kJ, 5.8 and 65.9 ms, and "half the speed", counted at the chip alone. Its page
-and meta.py have the whole Mac's (bench-v12): f10.py, scripts.py, the poster and YouTube's title follow with the cut.
+`10-ane` was cut again on 2026-12-28: the whole Mac's power and energy (bench-v12) on an M3 Ultra and an M4, where the first cut had the
+chip's alone, and the paper's present scores. YouTube cannot take a new file for an old video, so a new cut is a new upload with a new id.
 
 After any change of timing: mix, render and `publish.py` again, then `python3 Tools/site/build.py`. `web.sh` makes the site's
 copies, 1080p30 at 1 to 1.5 Mbit/s. YouTube ids go into `Tools/site/films.json` (`youtube` per film, `playlist`).

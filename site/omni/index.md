@@ -48,7 +48,7 @@ Each shows one thing Omni does, in the app, and explains the design behind it.
 - [Rewind your screen](https://hanxiao.io/omni/films/rewind-your-screen/) (1:01): Describe what you saw on Tuesday and go back to it. A private screen history for the Mac: Omni keeps your screen as video, on the Mac only, and finds a moment by what was on it. Off until you turn it on.
 - [Search for your agents](https://hanxiao.io/omni/films/search-for-your-agents/) (1:00): Claude Code, Codex and Cursor get the page and the passage. Give Claude Code, Codex or Cursor local semantic search over your Mac: files, pages, photos and recordings through MCP, a command line or HTTP.
 - [One search, every Mac](https://hanxiao.io/omni/films/linked-macs/) (0:54): Six digits link two Macs. Each keeps its own index. Search all your Macs at once: link them with six digits, and each searches its own index. TLS 1.3, no server in between, and what the six digits prove.
-- [On the Neural Engine](https://hanxiao.io/omni/films/search-on-the-neural-engine/) (1:08): Under half the energy, and a free GPU. Omni moves its embedding model to the Apple Neural Engine: indexing text takes 20 to 45% of the energy it takes on the GPU. Fixed shapes, 16 bits, and the results.
+- [On the Neural Engine](https://hanxiao.io/omni/films/search-on-the-neural-engine/) (1:18): Under half the energy, and a free GPU. Omni moves its embedding model to the Apple Neural Engine: indexing text takes 20 to 45% of the energy it takes on the GPU. Fixed shapes, 16 bits, and the results.
 
 ## Your agents get the same search
 

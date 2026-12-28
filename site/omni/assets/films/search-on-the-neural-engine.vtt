@@ -1,62 +1,72 @@
 WEBVTT
 
-00:00:00.500 --> 00:00:01.560
+00:00:00.500 --> 00:00:01.960
 Reading your files takes work.
 
-00:00:01.560 --> 00:00:06.140
+00:00:01.960 --> 00:00:06.900
 On an M3 Ultra, it draws a
-hundred and thirty-four watts.
+hundred and eighty watts.
 
-00:00:06.856 --> 00:00:10.036
+00:00:07.445 --> 00:00:11.105
 Flip one switch in Omni,
-and it draws twenty-one.
+and it draws thirty-nine.
 
-00:00:12.151 --> 00:00:14.031
+00:00:12.739 --> 00:00:14.619
 The work moves to the Neural Engine,
 
-00:00:14.031 --> 00:00:18.111
+00:00:14.619 --> 00:00:18.699
 a part of every Apple chip that is built
 for exactly this kind of arithmetic.
 
-00:00:18.622 --> 00:00:22.362
-It reads at half the speed, for
-less than a third of the energy.
+00:00:19.210 --> 00:00:22.170
+An M3 Ultra reads at half the speed,
 
-00:00:22.362 --> 00:00:25.602
+00:00:22.170 --> 00:00:24.190
+for under half the energy.
+
+00:00:24.190 --> 00:00:29.350
+An M4 reads nearly twice as
+fast, for a fifth of the energy.
+
+00:00:29.350 --> 00:00:33.010
 And your GPU is free for everything else.
 
-00:00:26.270 --> 00:00:28.010
+00:00:33.918 --> 00:00:35.658
 Getting it there is the hard part.
 
-00:00:28.010 --> 00:00:31.270
+00:00:35.658 --> 00:00:38.918
 The Neural Engine only runs
 programs of a fixed shape.
 
-00:00:31.270 --> 00:00:34.350
+00:00:38.918 --> 00:00:41.998
 So Omni builds one for
 every length of text,
 
-00:00:34.350 --> 00:00:36.750
+00:00:41.998 --> 00:00:44.398
 and they all share one set of weights.
 
-00:00:37.447 --> 00:00:41.667
+00:00:45.095 --> 00:00:49.315
 It also counts with sixteen bits,
 where a large number simply overflows.
 
-00:00:41.667 --> 00:00:45.007
+00:00:49.315 --> 00:00:52.655
 So each row is scaled down
 before it is squared.
 
-00:00:45.684 --> 00:00:47.924
+00:00:53.331 --> 00:00:55.531
 Search moves too, to the CPU.
 
-00:00:47.924 --> 00:00:53.044
-A question asked while Omni is indexing
-is answered in about six milliseconds.
+00:00:55.531 --> 00:01:00.951
+On an M4, a question asked while Omni
+is indexing is answered in sixteen
 
-00:00:53.920 --> 00:00:58.560
+00:01:00.951 --> 00:01:03.351
+milliseconds, instead of forty-five.
+
+00:01:04.299 --> 00:01:08.939
 And the results are as good: our
 paper scores both on the same test.
 
-00:00:59.214 --> 00:01:02.914
-Search by meaning, for twenty-one watts.
+00:01:09.419 --> 00:01:12.939
+Search by meaning, for
+under half the energy.
