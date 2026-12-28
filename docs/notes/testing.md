@@ -749,7 +749,7 @@ What had to change in the suite to get there:
     back on it 2 s after), 609 with pictures and sound off.
   - THE REPORT COMES BY ITSELF. With Share results on, or `omni benchmark --share`, the whole report goes to the worker, waits in
     `Benchmark/outbox` while there is no network, and is fetched here with all the others by `Tools/bench/fetch-reports.sh <dir>`,
-    each checked against its own checksum. `cd worker && wrangler dev --port 8797` and `-omni.benchmark.uploadURL http://localhost:8797/omni/profiling`
+    each checked against its own checksum. `cd worker && wrangler dev --port 8797 --var RATE_SALT:x` and `-omni.benchmark.uploadURL http://localhost:8797/omni/profiling`
     is the same without the network; `LOCAL=1` fetches from there. An isolated run without that argument sends nowhere.
   - FROM A TERMINAL: `omni benchmark`, `omni upgrade` (docs/CLI.md, "The app itself").
   - WHAT IT FOUND IN THE APP: the identifiers' queue behind the connection's lock (index.md, "The

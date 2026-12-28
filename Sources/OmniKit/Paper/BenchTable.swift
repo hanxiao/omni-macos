@@ -205,7 +205,7 @@ public enum BenchTable {
 
 /// What a run uploads, when the user has agreed to share: the hardware, the table, the indexing
 /// figures under the field names the community page already aggregates by chip, and the whole report, the
-/// text the result sheet shows (about 150 KB: no file, no path, no name; PaperReport's header). The
+/// text the result sheet shows (about 250 KB: no file, no path, no name; PaperReport's header). The
 /// table is public. The report is kept 30 days for whoever runs the collector (Tools/bench/fetch-reports.sh),
 /// so a table made of several Macs takes one command and not a copy from each.
 public struct BenchUpload: Sendable, Codable {

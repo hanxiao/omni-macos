@@ -1,11 +1,11 @@
--- Omni profiling D1 schema.
--- One flattened row per anonymous profiling run. No raw IP / hostname / PII stored.
+-- One row per complete run of the benchmark. No address, hostname or name is stored.
+-- Rows of profiling-v1, profiling-v2 and bench-v4 to v10 are from before bench-v12 and are not read.
 
 CREATE TABLE IF NOT EXISTS profiling_runs (
   id              TEXT PRIMARY KEY,      -- runId (uuid v4), used for dedup via INSERT OR IGNORE
   created_at      INTEGER NOT NULL,      -- server-set epoch ms (worker runtime clock; client time ignored)
   app_version     TEXT,
-  dataset_ver     TEXT NOT NULL,         -- the dataset the run used (profiling-v1, profiling-v2, bench-v4..v6)
+  dataset_ver     TEXT NOT NULL,         -- the dataset the run used (bench-v12)
   -- hardware
   chip            TEXT,
   hw_model        TEXT,
@@ -35,10 +35,10 @@ CREATE INDEX IF NOT EXISTS idx_profiling_chip       ON profiling_runs (chip);
 CREATE INDEX IF NOT EXISTS idx_profiling_created_at ON profiling_runs (created_at);
 CREATE INDEX IF NOT EXISTS idx_profiling_dataset    ON profiling_runs (dataset_ver, created_at);
 
--- Per-IP rate limiting. We store only a salted hash of the IP, keyed by hour window.
-CREATE TABLE IF NOT EXISTS rate (
-  ip_hash     TEXT NOT NULL,             -- SHA-256 hex of (CF-Connecting-IP + salt). Raw IP never stored.
-  hour_window INTEGER NOT NULL,          -- floor(epoch_ms / 3600000)
-  count       INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (ip_hash, hour_window)
+-- Uploads counted by source and by day, forgotten the next (the worker's cron). No address is stored.
+CREATE TABLE IF NOT EXISTS rate_day (
+  source TEXT NOT NULL,              -- SHA-256 of the sending network and RATE_SALT; `all` for everybody's
+  day    INTEGER NOT NULL,           -- floor(epoch_ms / 86400000)
+  count  INTEGER NOT NULL,
+  PRIMARY KEY (source, day)
 );

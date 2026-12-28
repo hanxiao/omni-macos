@@ -1,2 +1,3 @@
 .wrangler/
+.wrangler-test.toml
 node_modules/

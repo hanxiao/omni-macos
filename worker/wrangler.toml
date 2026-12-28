@@ -1,6 +1,9 @@
 name = "omni-profiling"
 main = "src/index.ts"
 compatibility_date = "2025-05-01"
+# The route below is the only address: no copy of the worker answers beside it.
+workers_dev = false
+preview_urls = false
 
 # D1 binding. Create the DB with `wrangler d1 create omni-profiling`,
 # then paste the returned database_id below (replace the placeholder).
@@ -21,3 +24,13 @@ id = "15b1dfb64eec4191842fcd8febff7394"
 [[routes]]
 pattern = "hanxiao.io/omni/profiling"
 zone_id = "095d0733042e0d76d9cd92ebd3425544"
+
+# Requests a minute from one source, asked before the database is (src/index.ts, BURST).
+[[ratelimits]]
+name = "BURST"
+namespace_id = "5129901"
+simple = { limit = 10, period = 60 }
+
+# Midnight UTC: yesterday's counts are deleted.
+[triggers]
+crons = ["0 0 * * *"]

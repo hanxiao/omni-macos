@@ -1,23 +1,34 @@
 # omni-profiling worker
 
-Cloudflare Worker (TypeScript, no framework) backed by D1. Powers `hanxiao.io/omni/profiling`:
-the Omni macOS app POSTs anonymous profiling reports, the landing page GETs aggregated stats.
+Cloudflare Worker (TypeScript, no framework) on D1 and KV: the collector of Omni's benchmark at
+`hanxiao.io/omni/profiling`. The app sends a run when its owner shares it; `Tools/site/build.py --refresh`
+reads the table.
 
 ## Endpoints
 
-- `POST /omni/profiling` - ingest one report. Body must be JSON, `<= 8KB`, `datasetVersion` one of
-  `profiling-v1`, `profiling-v2` (indexing only) or `bench-v4` to `bench-v12` (app 0.15.9+, the table benchmark; every version is stored, the table
-  is built from the current one only:
-  adds `model` and `table`, up to 96 rows of `{g, t, u, c}` with cells `p50 p95 p99 max value op`).
-  From `bench-v12` also `status` (`complete` or `partial`; only a complete run joins the table) and `report`,
-  the run's whole text report (body `<= 768KB`), kept in KV for 30 days under `<dataset>/<runId>`.
-  Returns `204` on success, `400` on bad input, `429` when over the per-IP rate limit (~20/hour).
-  Dedups on `runId` (`INSERT OR IGNORE`). Server sets `created_at` from its own clock; client time is ignored.
-- `GET /omni/profiling` - aggregated JSON: `totalRuns`, per-chip medians (`byChip`), last 25 rows
-  (`recent`), all over profiling-v1/v2 only (the bench datasets index text only, so its rates are not
-  comparable); and `bench`: the table, one column per chip and model, each cell the median of its runs.
-  CORS allows `https://hanxiao.io`, `Cache-Control: max-age=120`.
-- `OPTIONS` - CORS preflight.
+- `POST /omni/profiling`: one run of the current suite (`SUITE` in `src/index.ts`; older ones are refused) as JSON, at most
+  512 KB: `runId`, `appVersion`, `datasetVersion`, `model`, `status` (`complete` or `partial`), `hardware`, `metrics`, `table`
+  (rows of `{g, t, u, c}`) and `report`, the run's whole text. `204` when it is stored, `400` for what will never be taken;
+  after `415`, `429`, `503` or no answer the app keeps the report and tries again. A run is stored once by its `runId`. The
+  report goes to KV for 30 days. The table joins the public one when the run is complete and its model is `nano` or `small`.
+- `GET /omni/profiling`: `updatedAt` and `bench`, one column per chip and model, each cell the median of its runs. Cached for
+  two minutes at Cloudflare's edge.
+
+## What it is held against
+
+Anyone can send a run: the app is open source, so nothing in it could prove where one came from. So:
+
+- Every field has a form or a range, and what is stored is built from those fields alone. A table row that the app does not have
+  (`ROWS`) is left out: its words would be printed on the site. A new row in `BenchTable.swift` is a new row there.
+- One source (an IPv4 address or an IPv6 /64) may send 10 requests a minute and 20 a day, and everybody together 60 a day, so the
+  reports kept can never fill the namespace.
+- No browser posts for somebody else: only `application/json` is taken, and no preflight is answered.
+- `workers.dev` and preview addresses are off. The route is the only way in.
+- NOTHING IS PUBLISHED UNREAD. A deploy takes the table that is committed (`Tools/site/bench.json`). `--refresh` names the Macs
+  with new runs; look at the diff, and at the report of a run that is not one of ours. A run that is wrong goes with
+  `wrangler d1 execute omni-profiling --remote --command "DELETE FROM profiling_runs WHERE id = '<runId>'"`.
+
+`python3 -I worker/test.py` tries all of this on a local copy, and compares the rows with the app's. About 15 seconds.
 
 ## Full reports
 
@@ -26,12 +37,12 @@ No endpoint reads a report back. `Tools/bench/fetch-reports.sh [dir]` lists and 
 
 ## Privacy
 
-No raw IP, hostname, or PII is ever stored. A report holds the hardware, the running conditions and the
-measurements, with any path in it taken out by the app before it is sent. Rate limiting stores only a salted SHA-256 hash of
-`CF-Connecting-IP`, keyed by hour window. Optionally set a salt secret:
+No address, hostname or name is stored. A report holds the hardware, the running conditions and the measurements, with any path
+in it taken out by the app before it is sent. To count, the worker stores a SHA-256 of the sending network and a secret salt, by
+day, and deletes it at the next midnight UTC. The salt must be set, or nothing is taken; nobody needs to know it:
 
 ```
-wrangler secret put RATE_SALT
+openssl rand -hex 32 | wrangler secret put RATE_SALT
 ```
 
 ## Prerequisites
@@ -64,10 +75,7 @@ and authenticated (`wrangler login`).
    wrangler deploy
    ```
 
-5. Add the route mapping `hanxiao.io/omni/profiling*` to this worker. Either:
-   - Cloudflare dashboard: Workers and Pages -> omni-profiling -> Settings -> Domains and Routes ->
-     add route `hanxiao.io/omni/profiling*`; or
-   - Uncomment the `[[routes]]` block in `wrangler.toml`, fill in your `zone_id`, and re-run `wrangler deploy`.
+5. The route is in `wrangler.toml`, for the exact address and without a `*`; set your own `zone_id`.
 
 ## Migrations
 
@@ -76,12 +84,13 @@ a new one):
 
 ```
 wrangler d1 execute omni-profiling --remote --file migrations/0001_bench_v4.sql
+wrangler d1 execute omni-profiling --remote --file migrations/0002_rate_day.sql
 ```
 
 ## Local development
 
 ```
-wrangler dev
+wrangler dev --var RATE_SALT:anything
 # apply schema to the local D1 instance:
 wrangler d1 execute omni-profiling --local --file schema.sql
 ```
