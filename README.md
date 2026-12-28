@@ -39,7 +39,8 @@ releases of this repository. Indexing and search then work with the network off.
 
 ## Films
 
-Ten films of about a minute. Each shows one feature in the app and explains the design behind it.
+Ten films of about a minute. Each shows one feature in the app and explains the design behind it. Also on
+[YouTube](https://www.youtube.com/playlist?list=PLGm54pCky7lc).
 
 <p align="center">
   <a href="https://hanxiao.io/omni/films/search-your-mac-by-meaning/"><img src="docs/assets/readme/films/search-your-mac-by-meaning.webp" width="800" alt="Film: Search your Mac by meaning"></a>
