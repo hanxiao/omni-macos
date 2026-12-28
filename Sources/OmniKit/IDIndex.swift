@@ -45,13 +45,14 @@ public final class IDIndex: @unchecked Sendable {
     var live: @Sendable ([String]) -> Set<String>? = { _ in nil }
 
     private let url: URL, oldURL: URL
-    private let lock = NSLock()          // the writing connection and what is queued
+    private let lock = NSLock()          // the writing connection
     private var db: OpaquePointer?
     private let readLock = NSLock()      // the reading one
     private var reader: OpaquePointer?
     private var old: OpaquePointer?      // the FTS5 file, until it has been taken over
     private let writes = DispatchQueue(label: "omni.idindex", qos: .utility)
     private let tending = DispatchQueue(label: "omni.idindex.merge", qos: .utility)
+    private let queueLock = NSLock()     // what is queued: `pending`, `flushScheduled`
     private var pending: [(ck: String, chunks: [[UInt64]], first: Int, replace: Bool)] = []
     private var flushScheduled = false, tendScheduled = false, closing = false
     private var recent: [Int64: Date] = [:]
@@ -295,7 +296,10 @@ public final class IDIndex: @unchecked Sendable {
     /// `firstChunk + i`), as hashes. `replace` starts the content over; a long file read a window at a time
     /// adds its later windows with `replace: false`. Queued: returns at once.
     public func record(contentKey ck: String, hashes: [[UInt64]], firstChunk: Int = 0, replace: Bool = true) {
-        lock.withLock {
+        // A LOCK OF ITS OWN, not the connection's: `drain` holds that one while it writes, and a caller that
+        // waited for it queued one content at a time, each a run of its own. The benchmark's store, 100,000
+        // of them one after another, made runs faster than merges took them away and did not finish.
+        queueLock.withLock {
             pending.append((ck, hashes, firstChunk, replace))
             guard !flushScheduled else { return }
             flushScheduled = true
@@ -311,11 +315,13 @@ public final class IDIndex: @unchecked Sendable {
     public func flush() { writes.sync { drain() } }
 
     private func drain() {
-        lock.withLock {
+        let batch = queueLock.withLock { () -> [(ck: String, chunks: [[UInt64]], first: Int, replace: Bool)] in
             flushScheduled = false
-            guard !pending.isEmpty else { return }
-            let batch = pending
-            pending = []
+            defer { pending = [] }
+            return pending
+        }
+        guard !batch.isEmpty else { return }
+        lock.withLock {
             guard openLocked(), Self.exec(db, "BEGIN IMMEDIATE;") else { return }
             if !storeLocked(batch) { Self.exec(db, "ROLLBACK;"); return }
             Self.exec(db, "COMMIT;")

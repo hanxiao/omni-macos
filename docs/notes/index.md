@@ -5450,3 +5450,10 @@ Nano, 41% of Small), the text backbone 250 / 923, the pictures' 176 / 612, the t
   `embed-weights-v5.1-packed`; the older tag stays for the versions that ask for it.
 - THROUGH THE APP from a local server (`OMNI_WEIGHTS_URL`), on the eval's bed: started on the 0.62 GB file, the part for sound there 5.7 s later, recordings
   and videos found after the pass that follows; the same in Neural Engine mode, whose audio programs take the weights from it.
+
+## The identifiers' runs, a content each (2026-12-27)
+
+`IDIndex` queues what the writers hand it and writes the queue as one sorted run. The queue had the writing connection's lock, which
+`drain` holds while it writes: a caller waited for that, queued one content, and the next drain wrote a run of that one content.
+100,000 contents one after another, as the benchmark's store is written, made runs faster than merges took them away, and the store was not
+finished. The queue has a lock of its own now (`testManyRecordsInARowAreWrittenTogether`).

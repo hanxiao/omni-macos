@@ -239,6 +239,24 @@ final class IDIndexTests: XCTestCase {
     }
 
     /// Both words, the first one's chunk, any letter case, and nothing for a near miss.
+    /// Contents recorded faster than they are written are written together: `record` waits for no write. It took the
+    /// writing connection's lock, so each came to be a run of its own and 100,000 in a row did not finish.
+    func testManyRecordsInARowAreWrittenTogether() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ids-queue-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let ids = IDIndex(indexURL: dir.appendingPathComponent("index.sqlite"))
+        let n = 20_000
+        let t0 = Date()
+        for i in 0 ..< n { ids.record(contentKey: StoreSchema.contentDigestHex("q-\(i)"), chunks: [["inv-\(100_000 + i)"]]) }
+        ids.flush()
+        XCTAssertLessThan(-t0.timeIntervalSinceNow, 20)   // 0.2 s here; a run apiece was minutes
+        for i in [0, 1, n / 2, n - 1] {
+            XCTAssertEqual(ids.lookup(["inv-\(100_000 + i)"]).first?.contentKey, StoreSchema.contentDigestHex("q-\(i)"), "\(i)")
+        }
+        ids.close()
+    }
+
     func testEveryTokenHasToBeThere() {
         let index = open()
         held.set { $0 = [ck(1), ck(2)] }
