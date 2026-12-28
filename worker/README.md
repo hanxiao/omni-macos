@@ -85,6 +85,7 @@ a new one):
 ```
 wrangler d1 execute omni-profiling --remote --file migrations/0001_bench_v4.sql
 wrangler d1 execute omni-profiling --remote --file migrations/0002_rate_day.sql
+wrangler d1 execute omni-profiling --remote --file migrations/0003_drop_rate.sql
 ```
 
 ## Local development
