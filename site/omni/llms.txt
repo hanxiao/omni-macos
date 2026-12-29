@@ -57,3 +57,4 @@ v0.25.0, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/o
 - [Command line](https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md)
 - [Source, Apache 2.0](https://github.com/hanxiao/omni-macos); model weights CC BY-NC 4.0
 - [Paper](https://arxiv.org/abs/2608.05543): omni-macos: On-Device Omni-Modal Search on Apple Silicon, NeurIPS 2026 Workshop on On-Device Intelligence
+- [Blog post](https://jina.ai/news/omni-for-mac-on-device-search-across-text-images-audio-and-video/): how Omni ranks pictures against text, searches without a vector database and shares the GPU

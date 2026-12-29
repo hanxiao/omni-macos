@@ -12,7 +12,7 @@ Documents, photos, audio and video. **All on your Mac's GPU or Neural Engine (AN
 brew install omni
 ```
 
-**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Films](https://hanxiao.io/omni/films/)** &nbsp;·&nbsp; **[Guides](https://hanxiao.io/omni/guides/)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Sponsor](https://github.com/sponsors/hanxiao)**
+**[Download](https://hanxiao.io/omni)** &nbsp;·&nbsp; **[Films](https://hanxiao.io/omni/films/)** &nbsp;·&nbsp; **[Guides](https://hanxiao.io/omni/guides/)** &nbsp;·&nbsp; **[Help](https://hanxiao.io/omni/help/)** &nbsp;·&nbsp; **[For agents](https://hanxiao.io/omni/llms.txt)** &nbsp;·&nbsp; **[NeurIPS workshop paper](https://arxiv.org/abs/2608.05543)** &nbsp;·&nbsp; **[Blog post](https://jina.ai/news/omni-for-mac-on-device-search-across-text-images-audio-and-video/)** &nbsp;·&nbsp; **[Sponsor](https://github.com/sponsors/hanxiao)**
 
 <br>
 
