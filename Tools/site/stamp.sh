@@ -23,12 +23,36 @@ done
 if [ -e "$DIR/../.nojekyll" ] && [ -e "$DIR/SKILL.md" ]; then
   mkdir -p "$DIR/../.well-known/agent-skills"
   python3 - "$DIR/SKILL.md" "$DIR/../.well-known/agent-skills/index.json" <<'PY'
-import hashlib, json, re, sys
+import hashlib, json, os, re, sys
 text = open(sys.argv[1], "rb").read()
 says = lambda k: re.search(rf"^{k}: (.*)$", text.decode(), flags=re.M)[1]
-json.dump({"$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json", "skills": [{
-    "name": says("name"), "type": "skill-md", "description": says("description"), "url": "https://hanxiao.io/omni/SKILL.md",
-    "digest": "sha256:" + hashlib.sha256(text).hexdigest()}]}, open(sys.argv[2], "w"), indent=2, ensure_ascii=False)
+url = "https://hanxiao.io/omni/SKILL.md"
+omni = {"name": says("name"), "type": "skill-md", "description": says("description"), "url": url,
+        "digest": "sha256:" + hashlib.sha256(text).hexdigest()}
+path = sys.argv[2]
+doc = {}
+if os.path.exists(path):
+    try:
+        loaded = json.load(open(path, encoding="utf-8"))
+        if isinstance(loaded, dict):
+            doc = loaded
+    except ValueError:
+        pass
+skills = doc.get("skills") if isinstance(doc.get("skills"), list) else []
+out, placed = [], False
+for s in skills:
+    if isinstance(s, dict) and (s.get("url") == url or s.get("name") == omni["name"]):
+        if not placed:
+            out.append(omni)
+            placed = True
+        continue
+    out.append(s)
+if not placed:
+    out.insert(0, omni)
+doc["$schema"] = "https://schemas.agentskills.io/discovery/0.2.0/schema.json"
+doc["skills"] = out
+with open(path, "w", encoding="utf-8") as f:
+    f.write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 PY
 fi
 echo "stamped v$V (md5 $MD5, $DAY)"
