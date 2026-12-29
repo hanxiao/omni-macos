@@ -19,8 +19,9 @@ The MCP tools in `App/Serving/MCPAdapter.swift` are the interface. Everything el
 - `Scripts/agent-files.sh` writes that text into the files agents find Omni by: `skills/` (for `npx skills add`),
   `plugins/omni/` (Claude and Codex) and `server.json` (the MCP Registry). Its front matter is YAML with unquoted
   values: a colon and a space inside one, and no agent can read the skill (0.25.2; the script refuses it now).
-  `hanxiao/omni-macos-plugin` is the plugin alone, for Claude's directory: its own workflow copies it from the
-  latest release (`Scripts/plugin-repo.yml`).
+  `hanxiao/omni-macos-plugin` is what Claude's directory takes: the skill without the MCP server (a local one is
+  for Verified organizations only), as "Omni for Mac" ("Omni" is another connector there). Its own workflow makes
+  it from the latest release (`Scripts/plugin-repo.yml`).
 - REST `/v1/search` reads its filters with the same code as the MCP tool
   (`App/Serving/SearchArgs.swift`), flat as the tool takes them or in a `filters` object, and
   refuses a field it does not take. Its own fields are checked by the tool's schema and the tool's

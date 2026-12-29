@@ -1,6 +1,6 @@
 name: Sync
 
-# This repository is a copy: the plugin of hanxiao/omni-macos at its latest release, without the app around it.
+# This repository is made from the plugin of hanxiao/omni-macos, at each release: the skill, without the app or its MCP server.
 # The file is kept there as Scripts/plugin-repo.yml, and what it copies is written by Scripts/agent-files.sh --export.
 on:
   schedule:
@@ -24,6 +24,8 @@ jobs:
         run: |
           set -euo pipefail
           TAG=$(gh release view -R hanxiao/omni-macos --json tagName --jq .tagName)
+          HERE=$(jq -r .version plugin/plugins/omni/.claude-plugin/plugin.json)
+          [ "v$HERE" = "$TAG" ] && { echo "already $TAG"; exit; }
           git clone -q --depth 1 --branch "$TAG" --filter=blob:none --sparse https://github.com/hanxiao/omni-macos app
           git -C app sparse-checkout set .claude-plugin .agents plugins skills Scripts
           command -v zsh >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq zsh; }

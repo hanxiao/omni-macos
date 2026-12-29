@@ -6,9 +6,11 @@
 #
 #   Scripts/agent-files.sh [--check] [SKILL.md printed by `omni skill`]
 #   Scripts/agent-files.sh --version <x.y.z>      in every manifest (the release workflow does this)
-#   Scripts/agent-files.sh --export <new dir>     the plugin as a repository of its own, hanxiao/omni-macos-plugin: Claude's
-#                                                 directory reads only repositories under 50 MiB. Its workflow runs this at
-#                                                 each release (Scripts/plugin-repo.yml, there as .github/workflows/sync.yml)
+#   Scripts/agent-files.sh --export <new dir>     the plugin as a repository of its own, hanxiao/omni-macos-plugin, in the form
+#                                                 Claude's directory takes: under 50 MiB, the skill without the MCP server
+#                                                 (a local one is for Verified organizations), and not called "Omni", which
+#                                                 is another connector there. Its workflow runs this at each release
+#                                                 (Scripts/plugin-repo.yml, there as .github/workflows/sync.yml)
 #
 # The skill is the text of `omni skill` and one section for a Mac that has no Omni yet. Without a file it asks the
 # installed app, and only while that is running: `omni` would start it. --check changes nothing and fails on a
@@ -34,9 +36,18 @@ elif [ "${1:-}" = --export ]; then
   OUT=${2:?a new folder}; [ ! -e "$OUT" ] || { echo "agent-files.sh: $OUT exists" >&2; exit 2; }
   mkdir -p "$OUT"
   ( cd "$ROOT" && cp -R .claude-plugin .agents plugins skills LICENSE "$OUT/" )
+  rm "$OUT/plugins/omni/.mcp.json" "$OUT/plugins/omni/mcp.json"
+  cp "$ROOT/plugins/omni/assets/icon.png" "$OUT/plugins/omni/.claude-plugin/icon.png"
   python3 - "$ROOT/plugins/omni/README.md" "$OUT" <<'PY'
-import sys
+import json, sys
 source, out = sys.argv[1:]
+def edit(name, change):
+    with open(f"{out}/{name}", encoding="utf-8") as f: d = json.load(f)
+    change(d)
+    with open(f"{out}/{name}", "w", encoding="utf-8") as f: f.write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+own = {"displayName": "Omni for Mac"}
+edit("plugins/omni/.claude-plugin/plugin.json", lambda d: d.update(own, icon="./.claude-plugin/icon.png", repository="https://github.com/hanxiao/omni-macos-plugin"))
+edit(".claude-plugin/marketplace.json", lambda d: d["plugins"][0].update(own))
 text = open(source, encoding="utf-8").read()
 def swap(old, new):
     global text
@@ -45,10 +56,14 @@ def swap(old, new):
 swap("hanxiao/omni-macos --sparse .claude-plugin plugins\n", "hanxiao/omni-macos-plugin\n")
 swap("hanxiao/omni-macos --sparse .agents --sparse plugins\n", "hanxiao/omni-macos-plugin\n")
 swap("`--sparse` fetches the plugin alone, about 1 MB. Without it, a copy of the whole repository stays on your disk.\n\n", "")
+swap("# Omni\n", "# Omni for Mac\n")
+swap("from Claude Code, Cowork or Codex", "from Claude Code or Codex")   # Cowork cannot run a command on the Mac
+swap("The plugin holds a skill that uses the `omni` command, and the same tools as a local MCP server for apps that cannot run a command.",
+     "The plugin is one skill, which uses the `omni` command. For apps that cannot run a command, [the full plugin](https://github.com/hanxiao/omni-macos#agents) adds the same tools as a local MCP server.")
 swap("npx skills add hanxiao/omni-macos`", "npx skills add hanxiao/omni-macos-plugin`")
 for name in ("README.md", "plugins/omni/README.md"): open(f"{out}/{name}", "w", encoding="utf-8").write(text)
 with open(f"{out}/README.md", "a", encoding="utf-8") as f:
-    f.write("\nThis repository is the plugin alone, copied from [hanxiao/omni-macos](https://github.com/hanxiao/omni-macos) at each release. Changes go there.\n")
+    f.write("\nThis repository is made from [hanxiao/omni-macos](https://github.com/hanxiao/omni-macos) at each release. Changes go there.\n")
 PY
   find "$OUT" -name .DS_Store -delete
   echo "$OUT: $(find "$OUT" -type f | wc -l | tr -d ' ') files, $(du -sh "$OUT" | cut -f1)"
