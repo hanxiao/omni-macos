@@ -48,7 +48,7 @@ def edit(name, change):
 own = {"displayName": "Omni for Mac"}
 edit("plugins/omni/.claude-plugin/plugin.json", lambda d: d.update(own, icon="./.claude-plugin/icon.png", repository="https://github.com/hanxiao/omni-macos-plugin",
     privacyPolicyUrl="https://hanxiao.io/omni/#privacy", supportUrl="https://github.com/hanxiao/omni-macos/issues",
-    documentationUrl="https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/"))
+    documentationUrl="https://hanxiao.io/omni/help/"))
 edit(".claude-plugin/marketplace.json", lambda d: d["plugins"][0].update(own))
 text = open(source, encoding="utf-8").read()
 def swap(old, new):
@@ -59,11 +59,19 @@ swap("hanxiao/omni-macos --sparse .claude-plugin plugins\n", "hanxiao/omni-macos
 swap("hanxiao/omni-macos --sparse .agents --sparse plugins\n", "hanxiao/omni-macos-plugin\n")
 swap("`--sparse` fetches the plugin alone, about 1 MB. Without it, a copy of the whole repository stays on your disk.\n\n", "")
 swap("# Omni\n", "# Omni for Mac\n")
+swap("[How to connect other agents](https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/)", "[Help](https://hanxiao.io/omni/help/)")
 swap("from Claude Code, Cowork or Codex", "from Claude Code or Codex")   # Cowork cannot run a command on the Mac
 swap("The plugin holds a skill that uses the `omni` command, and the same tools as a local MCP server for apps that cannot run a command.",
-     "The plugin is one skill, which uses the `omni` command. For apps that cannot run a command, [the full plugin](https://github.com/hanxiao/omni-macos#agents) adds the same tools as a local MCP server.")
+     "The plugin is one skill, which uses the `omni` command.")
 swap("npx skills add hanxiao/omni-macos`", "npx skills add hanxiao/omni-macos-plugin`")
 for name in ("README.md", "plugins/omni/README.md"): open(f"{out}/{name}", "w", encoding="utf-8").write(text)
+# The directory refuses a plugin whose words lead to a server it does not declare.
+for name in ("skills", "plugins/omni/skills"):
+    name = f"{out}/{name}/search-mac-files/SKILL.md"
+    text = open(name, encoding="utf-8").read()
+    swap("Where the command below cannot be run, as in a sandbox, the same tools are the MCP server `/Applications/Omni.app/Contents/Helpers/omni mcp`. `decide` is", "`decide` is")
+    assert "MCP" not in text, name
+    open(name, "w", encoding="utf-8").write(text)
 with open(f"{out}/README.md", "a", encoding="utf-8") as f:
     f.write("\nThis repository is made from [hanxiao/omni-macos](https://github.com/hanxiao/omni-macos) at each release. Changes go there.\n")
 PY
