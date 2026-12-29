@@ -46,7 +46,9 @@ def edit(name, change):
     change(d)
     with open(f"{out}/{name}", "w", encoding="utf-8") as f: f.write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
 own = {"displayName": "Omni for Mac"}
-edit("plugins/omni/.claude-plugin/plugin.json", lambda d: d.update(own, icon="./.claude-plugin/icon.png", repository="https://github.com/hanxiao/omni-macos-plugin"))
+edit("plugins/omni/.claude-plugin/plugin.json", lambda d: d.update(own, icon="./.claude-plugin/icon.png", repository="https://github.com/hanxiao/omni-macos-plugin",
+    privacyPolicyUrl="https://hanxiao.io/omni/#privacy", supportUrl="https://github.com/hanxiao/omni-macos/issues",
+    documentationUrl="https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/"))
 edit(".claude-plugin/marketplace.json", lambda d: d["plugins"][0].update(own))
 text = open(source, encoding="utf-8").read()
 def swap(old, new):
