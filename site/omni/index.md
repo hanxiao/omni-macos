@@ -82,7 +82,7 @@ Indexing, search, tagging and OCR run on the Mac. There is no account and no ana
 | First launch | Downloads the search model: 0.4 GB, or 1.3 GB for the larger one. Its part for sound, 0.8 GB, follows once a folder holds a recording or a video. The OCR and decision models are optional downloads. |
 | Once a day | Asks this site whether there is a newer version, and downloads it if you say so. |
 | If you link a Mac | Your Macs talk to each other, encrypted, with keys pinned when you link them. |
-| If you connect an agent | Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it. |
+| If you connect an agent | Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it. Its searches stay in Omni's history on the Mac, for a month unless you change that in Settings > History. |
 | If you share a benchmark | Sends the timings and running conditions with your chip, memory and macOS version. Off by default. |
 
 ## Speed

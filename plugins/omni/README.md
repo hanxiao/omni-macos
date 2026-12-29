@@ -28,9 +28,15 @@ codex plugin marketplace add hanxiao/omni-macos --sparse .agents --sparse plugin
 
 For any other agent that reads skills: `npx skills add hanxiao/omni-macos`.
 
+## Try it
+
+- "Find the contract with the termination clause and tell me which page it is on."
+- "Which of my photos show a whiteboard?"
+- "Where in my recordings do we talk about the launch date?"
+
 ## What it does with your files
 
-Indexing and search run on the Mac. What the agent then reads goes to its model, like anything else you show it, so add only folders it may read. The plugin starts no program but Omni's own command in `/Applications/Omni.app`, sends nothing anywhere itself and holds no keys. Clipboard history is never shown to agents.
+Indexing and search run on the Mac. What the agent then reads goes to its model, like anything else you show it, so add only folders it may read. The plugin starts no program but Omni's own command in `/Applications/Omni.app`, sends nothing anywhere itself and holds no keys. The agent's searches are kept in Omni's history on the Mac, for a month unless you change that or turn it off in Settings > History. Clipboard history is never shown to agents.
 
 `add_source`, `pause_source` and `remove_source` change which folders are indexed. The skill tells the agent to use them only when asked.
 

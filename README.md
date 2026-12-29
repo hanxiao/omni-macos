@@ -273,7 +273,8 @@ Services menu provide Search Files by Meaning, Search in Omni and Find Similar i
 ## Privacy
 
 Embedding, OCR, indexing and search run on the Mac, and the index is stored in
-`~/Library/Application Support/Omni`. Network access is used for the model download, the update
+`~/Library/Application Support/Omni`, as is the search history, agents' searches included, for a
+month unless you change that. Network access is used for the model download, the update
 check, Linked Macs and, when sharing is turned on, benchmark results. There is no account and no
 analytics.
 
