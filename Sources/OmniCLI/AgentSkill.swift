@@ -10,6 +10,9 @@ import Foundation
 enum AgentSkill {
     static let name = "omni-local-search"
 
+    /// The front matter is YAML and its values are not quoted: a colon and a space inside one ends the key, and
+    /// `npx skills add` then finds no skill at all (until 2026-12-28). Scripts/agent-files.sh refuses one.
+    ///
     /// `command` is how the agent runs the CLI: an absolute path, so the skill works without the
     /// command being on PATH.
     static func render(instructions: String, tools: [[String: Any]], command: String) -> String {
@@ -22,7 +25,7 @@ enum AgentSkill {
         return """
         ---
         name: \(name)
-        description: Semantic search over the user's own files - text, code, PDFs, images, audio and video - through the Omni app on this Mac. Use it when the user asks to find, locate or recall their own files by content: find my notes about X, that invoice from February, photos of the beach.
+        description: Semantic search over the user's own files on this Mac - text, code, PDFs, images, audio and video - through the Omni app. Use it when the user asks to find, locate or recall their own files by content, such as my notes about X, that invoice from February or photos of the beach.
         ---
 
         # Omni - local semantic file search

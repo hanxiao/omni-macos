@@ -5,7 +5,7 @@ import OmniKit
 /// What `omni upgrade` and `omni benchmark` ask of the app (docs/CLI.md, "The app itself").
 ///
 /// NOT MCP TOOLS. A tool is there for every agent that lists the tools, and none of them has a reason to restart
-/// Omni or to take the Mac for ten minutes. These are methods of the command line's own socket, which only
+/// Omni or to take the Mac for half an hour. These are methods of the command line's own socket, which only
 /// this user on this Mac can open, answered before anything else there: a benchmark holds every other request
 /// off, and has to say how far it is.
 enum AppControl {

@@ -1,7 +1,7 @@
 {
  "": {
   "day": "2026-12-28",
-  "hash": "04aa36d176db"
+  "hash": "caa4a3f1cf6b"
  },
  "films/": {
   "day": "2026-12-28",
@@ -48,12 +48,24 @@
   "hash": "07c7f1de89f2"
  },
  "guides/": {
-  "day": "2026-12-26",
-  "hash": "564c19195be4"
+  "day": "2026-12-28",
+  "hash": "8b18dc9c1221"
  },
  "guides/find-photos-by-description-mac/": {
   "day": "2026-12-26",
   "hash": "d3d1a2f6e9f1"
+ },
+ "guides/local-ai-file-search-mac/": {
+  "day": "2026-12-28",
+  "hash": "a5c9e089a2ae"
+ },
+ "guides/mcp-server-local-files-mac/": {
+  "day": "2026-12-28",
+  "hash": "2c9ca3fbb967"
+ },
+ "guides/rewind-alternative-mac/": {
+  "day": "2026-12-28",
+  "hash": "2570998ce08a"
  },
  "guides/search-files-on-another-mac/": {
   "day": "2026-12-26",
@@ -65,22 +77,26 @@
  },
  "guides/search-mac-files-from-claude-codex-cursor/": {
   "day": "2026-12-28",
-  "hash": "43aeeb4e08b7"
+  "hash": "e72e1d0cc181"
  },
  "guides/search-scanned-pdfs-mac/": {
   "day": "2026-12-26",
   "hash": "0bd2b2e18261"
  },
  "guides/search-screenshots-mac/": {
-  "day": "2026-12-26",
-  "hash": "b7c47cad3386"
+  "day": "2026-12-28",
+  "hash": "19334b419288"
+ },
+ "guides/spotlight-alternatives-mac/": {
+  "day": "2026-12-28",
+  "hash": "9a2f742f17ea"
  },
  "guides/spotlight-cannot-find-file/": {
-  "day": "2026-12-26",
-  "hash": "7b8b34783336"
+  "day": "2026-12-28",
+  "hash": "4ab487d4c5ba"
  },
  "help/": {
   "day": "2026-12-28",
-  "hash": "1cc395cedf64"
+  "hash": "2778e5bcabda"
  }
 }

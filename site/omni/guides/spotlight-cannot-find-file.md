@@ -39,4 +39,6 @@ Use Spotlight to open apps, and for anything you know the name of. It is always 
 
 A list ordered by meaning always has a next best match, so the last results are often about something else. Omni folds what scores low under “Show Weaker Matches”.
 
-Last changed 2026-12-26. https://hanxiao.io/omni/guides/spotlight-cannot-find-file/
+Other apps, free and paid, are in [Spotlight alternatives for Mac](https://hanxiao.io/omni/guides/spotlight-alternatives-mac/).
+
+Last changed 2026-12-28. https://hanxiao.io/omni/guides/spotlight-cannot-find-file/

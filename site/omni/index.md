@@ -114,6 +114,8 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **What does Omni cost?** Nothing. The code is open source under Apache 2.0. The model weights are under CC BY-NC 4.0, which covers non-commercial use.
 
+**Can I use Omni at work?** The app itself, yes: Apache 2.0 allows any use. The models it downloads are under CC BY-NC 4.0, which covers non-commercial use only. For commercial use of the models, ask Jina AI for a licence: https://jina.ai/contact-sales/
+
 **What does Omni download on first launch?** The embedding model from this project's GitHub releases, with Hugging Face as the fallback: Nano (0.4 GB) or Small (1.3 GB). The part that hears (0.8 GB) follows once a folder holds a recording or a video. The OCR model (4.5 GB) and the decision model (16.1 GB, for Macs with 32 GB of memory or more) are optional. A download that is interrupted continues where it stopped. All are stored in ~/Library/Application Support/Omni.
 
 **How do I choose what gets indexed?** Click Add... in the sidebar's Index section and pick one or more folders, or your Photos library. New sources start indexing right away.

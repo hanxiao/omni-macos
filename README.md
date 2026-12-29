@@ -27,6 +27,11 @@ brew install omni
 
 <br>
 
+Omni for Mac (`omni-macos`) is a free, open source app for semantic search over your own files. It works
+beside Spotlight: Spotlight finds names and words, Omni finds documents, code, scans, photos, recordings and
+videos by what is in them. It is also a local MCP server and a command line, so Claude Code, Codex and Cursor
+can search the same index. [How it compares with similar apps](https://hanxiao.io/omni/guides/local-ai-file-search-mac/).
+
 ## Installation
 
 `brew install omni`, or download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
@@ -214,7 +219,7 @@ draws 39 W above idle instead of 180 W. Images are slower than on the GPU of a P
 ## Agents
 
 Omni serves the index to agents through one set of tools with three transports: the `omni` command
-line, MCP and HTTP.
+line, MCP and HTTP. How that differs from [other MCP servers for local files](https://hanxiao.io/omni/guides/mcp-server-local-files-mac/).
 
 ```sh
 omni search "invoice from february" --top-k 5                       # command line
@@ -291,5 +296,6 @@ with Python reference fixtures.
 
 ## License
 
-[Apache 2.0](LICENSE). Model weights are under the upstream Jina license (CC-BY-NC-4.0).
+[Apache 2.0](LICENSE). Model weights are under the upstream Jina license (CC-BY-NC-4.0);
+for commercial use of the models, [ask Jina AI](https://jina.ai/contact-sales/).
 The photos in the folder map are from COCO, [CC BY 2.0](Tools/readme/map-photos.tsv).

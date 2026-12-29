@@ -50,6 +50,10 @@ root, check = os.environ["ROOT"], bool(os.environ["CHECK"])
 said = open(os.environ["SAID"], encoding="utf-8").read().rstrip("\n") + "\n"
 assert said.startswith("---\nname: omni-local-search\n") and said.count("\n## Using it\n") == 1, "not what `omni skill` prints"
 end = said.index("\n---\n")
+# An unquoted YAML value may not hold ": " or " #": the skill's front matter then reads as nothing, and no agent finds it.
+for line in said[4:end].split("\n"):
+    key, _, value = line.partition(": ")
+    assert value and ": " not in value and " #" not in value, f"not a plain YAML value: {line[:80]}"
 skill = (said[:end] + "\nlicense: Apache-2.0\ncompatibility: macOS 14 or later on Apple silicon, with the free Omni app (https://hanxiao.io/omni)" + said[end:]).replace("\n## Using it\n", """
 ## If Omni is not there yet
 

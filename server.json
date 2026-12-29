@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.hanxiao/omni",
-  "title": "Omni",
-  "description": "Search the files on your Mac by meaning: documents, scans, photos, recordings and videos.",
+  "title": "Omni for Mac",
+  "description": "Local semantic search of the files on your Mac: documents, code, scans, photos, audio and video.",
   "version": "0.25.2",
   "websiteUrl": "https://hanxiao.io/omni/",
   "repository": {
@@ -23,7 +23,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/hanxiao/omni-macos/releases/download/v0.25.2/omni-mcp-0.25.2.mcpb",
       "version": "0.25.2",
-      "fileSha256": "0a390a5b400a2e7cc6b7490c3d875837b1e85f80f35255065e6a706df31e178e",
+      "fileSha256": "17c6ed740594336ef1eb5619620258424e93bfc02855b7af8f56400908843cde",
       "transport": {
         "type": "stdio"
       }

@@ -118,6 +118,10 @@ final class OmniCLITests: XCTestCase {
         XCTAssertTrue(md.contains("/X/omni search 'red car' --kinds image --top-k 5"))
         XCTAssertTrue(md.contains("--help-all") && md.contains("--json") && md.contains("Exit codes"))
         XCTAssertFalse(md.contains("--min-score"), "options are for --help, not the skill")
+        // Unquoted YAML: a colon and a space in a value, and no agent can read the skill.
+        let front = md.components(separatedBy: "\n---\n")[0].components(separatedBy: "\n").dropFirst()
+        XCTAssertEqual(front.count, 2)
+        for line in front { XCTAssertEqual(line.components(separatedBy: ": ").count, 2, line) }
     }
 
     /// `decide` offers the options of a choice in the order they were typed, and JSONSerialization

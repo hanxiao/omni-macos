@@ -4,7 +4,7 @@ description: How to give Claude Code, Claude Desktop, Codex or Cursor a search o
 short: One local search for Claude, Codex, Cursor and scripts.
 date: 2026-12-26
 
-An agent on your Mac can list folders and look for exact words. It cannot look for “the contract with the termination clause” in ten thousand files, and it has no way to search photos or recordings. Omni keeps an index of the folders you choose and gives agents one search over all of it, on the Mac.
+An agent on your Mac can list folders and look for exact words. It cannot look for “the contract with the termination clause” in ten thousand files, and it has no way to search photos or recordings. Omni keeps an index of the folders you choose and gives agents one semantic search over all of it, on the Mac, as an MCP server or a command line. How it differs from other [MCP servers for local files](https://hanxiao.io/omni/guides/mcp-server-local-files-mac/).
 
 ## Connect it
 

@@ -34,7 +34,7 @@ struct AppCommand {
 
     static let benchmark = AppCommand(
         name: "benchmark",
-        summary: "Benchmark this Mac with the model Omni has loaded, about ten minutes, and print the table. Search and\nindexing wait until it is done. A run that was interrupted goes on where it stopped.",
+        summary: "Benchmark this Mac with the model Omni has loaded, 15 to 30 minutes on most, and print the table. Search and\nindexing wait until it is done. A run that was interrupted goes on where it stopped.",
         options: [("--share", "send this report to hanxiao.io/omni: chip, memory, macOS version, running conditions, timings"),
                   ("--fresh", "from the beginning, not from where an earlier run stopped"),
                   ("--detach", "start it and return"),

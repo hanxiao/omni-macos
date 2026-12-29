@@ -70,11 +70,11 @@ once in 34 ms.
 For a Mac that is worked on from another one (`Sources/OmniCLI/AppCommands.swift`):
 
     ssh studio /Applications/Omni.app/Contents/Helpers/omni upgrade
-    omni benchmark --share           # about ten minutes; the table on stdout, how it goes on stderr
+    omni benchmark --share           # 15 to 30 minutes on most Macs; the table on stdout, how it goes on stderr
     omni benchmark --status --json
 
 - They are not tools. `tools/list`, `omni skill` and `omni mcp` do not have them: an agent has no reason to
-  restart Omni or to take the Mac for ten minutes. They are the methods `omni/upgrade` and `omni/benchmark` of the
+  restart Omni or to take the Mac for half an hour. They are the methods `omni/upgrade` and `omni/benchmark` of the
   socket (`App/Serving/AppControl.swift`), answered to `omni` alone, on no TCP port, and before the rule that
   holds every other request off during a benchmark.
 - `omni upgrade` is the app's own updater without its window: the same feed, download, checksum and

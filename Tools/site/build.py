@@ -201,8 +201,9 @@ def guides(b):
         g["slug"], g["text"] = f[:-3], body.replace("{{photos}}", "\n".join(photo_rows(b))).strip()
         assert len(g["description"]) <= 200, f
         out.append(g)
-    order = ["spotlight-cannot-find-file", "find-photos-by-description-mac", "search-inside-videos-mac", "search-scanned-pdfs-mac",
-             "search-screenshots-mac", "search-mac-files-from-claude-codex-cursor", "search-files-on-another-mac"]
+    order = ["spotlight-cannot-find-file", "spotlight-alternatives-mac", "local-ai-file-search-mac", "find-photos-by-description-mac", "search-inside-videos-mac", "search-scanned-pdfs-mac",
+             "search-screenshots-mac", "rewind-alternative-mac", "search-mac-files-from-claude-codex-cursor", "mcp-server-local-files-mac",
+             "search-files-on-another-mac"]
     return sorted(out, key=lambda g: order.index(g["slug"]))
 
 def guide_body(g, up):

@@ -42,3 +42,5 @@ Siri AI came with macOS 27 and can find photos, messages and files when you ask.
 Use Spotlight to open apps, and for anything you know the name of. It is always there and needs nothing. Omni also matches file names, but it is a second index on your disk, it has to run to keep up with your files, and the first pass takes a while: an M4 reads about 13 text files a second.
 
 A list ordered by meaning always has a next best match, so the last results are often about something else. Omni folds what scores low under “Show Weaker Matches”.
+
+Other apps, free and paid, are in [Spotlight alternatives for Mac](https://hanxiao.io/omni/guides/spotlight-alternatives-mac/).
