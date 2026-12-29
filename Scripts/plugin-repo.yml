@@ -1,0 +1,38 @@
+name: Sync
+
+# This repository is a copy: the plugin of hanxiao/omni-macos at its latest release, without the app around it.
+# The file is kept there as Scripts/plugin-repo.yml, and what it copies is written by Scripts/agent-files.sh --export.
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: plugin
+      - name: Copy the latest release's plugin
+        run: |
+          set -euo pipefail
+          TAG=$(gh release view -R hanxiao/omni-macos --json tagName --jq .tagName)
+          git clone -q --depth 1 --branch "$TAG" --filter=blob:none --sparse https://github.com/hanxiao/omni-macos app
+          git -C app sparse-checkout set .claude-plugin .agents plugins skills Scripts
+          command -v zsh >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq zsh; }
+          app/Scripts/agent-files.sh --export "$PWD/new"
+          rsync -a --delete --exclude=.git --exclude=.github new/ plugin/
+          cd plugin
+          git add -A
+          git diff --cached --quiet && { echo "already $TAG"; exit; }
+          git config user.name "Han Xiao"
+          git config user.email "han.xiao@jina.ai"
+          git commit -qm "Omni ${TAG#v}"
+          git push -q

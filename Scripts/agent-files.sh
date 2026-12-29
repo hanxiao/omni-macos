@@ -6,8 +6,9 @@
 #
 #   Scripts/agent-files.sh [--check] [SKILL.md printed by `omni skill`]
 #   Scripts/agent-files.sh --version <x.y.z>      in every manifest (the release workflow does this)
-#   Scripts/agent-files.sh --export <new dir>     the plugin as a repository of its own: Claude's directory reads only
-#                                                 repositories under 50 MiB, and this one is 93
+#   Scripts/agent-files.sh --export <new dir>     the plugin as a repository of its own, hanxiao/omni-macos-plugin: Claude's
+#                                                 directory reads only repositories under 50 MiB. Its workflow runs this at
+#                                                 each release (Scripts/plugin-repo.yml, there as .github/workflows/sync.yml)
 #
 # The skill is the text of `omni skill` and one section for a Mac that has no Omni yet. Without a file it asks the
 # installed app, and only while that is running: `omni` would start it. --check changes nothing and fails on a
@@ -32,7 +33,23 @@ PY
 elif [ "${1:-}" = --export ]; then
   OUT=${2:?a new folder}; [ ! -e "$OUT" ] || { echo "agent-files.sh: $OUT exists" >&2; exit 2; }
   mkdir -p "$OUT"
-  ( cd "$ROOT" && cp -R .claude-plugin .agents plugins skills glama.json LICENSE "$OUT/" && cp plugins/omni/README.md "$OUT/README.md" )
+  ( cd "$ROOT" && cp -R .claude-plugin .agents plugins skills LICENSE "$OUT/" )
+  python3 - "$ROOT/plugins/omni/README.md" "$OUT" <<'PY'
+import sys
+source, out = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+def swap(old, new):
+    global text
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+swap("hanxiao/omni-macos --sparse .claude-plugin plugins\n", "hanxiao/omni-macos-plugin\n")
+swap("hanxiao/omni-macos --sparse .agents --sparse plugins\n", "hanxiao/omni-macos-plugin\n")
+swap("`--sparse` fetches the plugin alone, about 1 MB. Without it, a copy of the whole repository stays on your disk.\n\n", "")
+swap("npx skills add hanxiao/omni-macos`", "npx skills add hanxiao/omni-macos-plugin`")
+for name in ("README.md", "plugins/omni/README.md"): open(f"{out}/{name}", "w", encoding="utf-8").write(text)
+with open(f"{out}/README.md", "a", encoding="utf-8") as f:
+    f.write("\nThis repository is the plugin alone, copied from [hanxiao/omni-macos](https://github.com/hanxiao/omni-macos) at each release. Changes go there.\n")
+PY
   find "$OUT" -name .DS_Store -delete
   echo "$OUT: $(find "$OUT" -type f | wc -l | tr -d ' ') files, $(du -sh "$OUT" | cut -f1)"
   exit
