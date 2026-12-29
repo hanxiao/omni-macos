@@ -241,9 +241,18 @@ under Settings > Serving > MCP. It needs no HTTP server. Codex and Cursor start 
 As a plugin or a skill:
 
 ```sh
-claude plugin install omni-macos --marketplace hanxiao/omni-macos   # Claude Code
-npx skills add hanxiao/omni-macos                                   # agents that read SKILL.md
+# Claude Code
+claude plugin marketplace add hanxiao/omni-macos --sparse .claude-plugin plugins
+claude plugin install omni-macos@omni-macos
+
+# Codex
+codex plugin marketplace add hanxiao/omni-macos --sparse .agents --sparse plugins
+
+# agents that read SKILL.md
+npx skills add hanxiao/omni-macos
 ```
+
+`--sparse` fetches the plugin alone, about 1 MB. Without it, a copy of this whole repository stays on your disk.
 
 | Tool | Function |
 | --- | --- |

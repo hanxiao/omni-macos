@@ -13,8 +13,8 @@ First install Omni with `brew install omni`, open it once and add the folders th
 **Claude Code, as a skill.** No server and nothing to turn on. The skill tells Claude to use the `omni` command.
 
 ```
-mkdir -p ~/.claude/skills/omni-local-search
-/Applications/Omni.app/Contents/Helpers/omni skill > ~/.claude/skills/omni-local-search/SKILL.md
+mkdir -p ~/.claude/skills/search-mac-files
+curl -fsSL https://hanxiao.io/omni/SKILL.md -o ~/.claude/skills/search-mac-files/SKILL.md
 ```
 
 **Claude Code, over MCP.** Turn on Settings > Serving in Omni, then:

@@ -8,7 +8,8 @@ import Foundation
 /// behind `omni <tool> --help`, so the agent pays context only for the tool it is about to use.
 /// The first version listed every flag of every tool - 125 lines loaded on every task.
 enum AgentSkill {
-    static let name = "omni-local-search"
+    /// What the skill does, in its name: Codex lists skills to its model by name alone (0.180, `omit_skill_descriptions`).
+    static let name = "search-mac-files"
 
     /// The front matter is YAML and its values are not quoted: a colon and a space inside one ends the key, and
     /// `npx skills add` then finds no skill at all (until 2026-12-28). Scripts/agent-files.sh refuses one.

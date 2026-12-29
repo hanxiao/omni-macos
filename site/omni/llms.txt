@@ -26,6 +26,7 @@ v0.25.0, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/o
 
 - [When Spotlight can’t find a file](https://hanxiao.io/omni/guides/spotlight-cannot-find-file.md): How to repair Spotlight, and what to use when you forgot the words.
 - [Spotlight alternatives for Mac](https://hanxiao.io/omni/guides/spotlight-alternatives-mac.md): Which apps search Spotlight’s index, and which search by meaning.
+- [Raycast file search, by content](https://hanxiao.io/omni/guides/raycast-file-search-mac.md): Turn on Content Search, and what to use when you only remember the meaning.
 - [Local AI file search on a Mac](https://hanxiao.io/omni/guides/local-ai-file-search-mac.md): Five apps that search by meaning without uploading your files.
 - [Find a photo by describing it](https://hanxiao.io/omni/guides/find-photos-by-description-mac.md): Pictures in any folder, or in your Photos library, by what they show.
 - [Find a moment in a video](https://hanxiao.io/omni/guides/search-inside-videos-mac.md): Scenes in videos and things said in recordings, at their time.
@@ -34,6 +35,7 @@ v0.25.0, for Apple silicon and macOS 14 or later. Download: https://hanxiao.io/o
 - [After Rewind: search your screen history](https://hanxiao.io/omni/guides/rewind-alternative-mac.md): What replaces the Rewind app, and what each option records.
 - [Let your agent search your files](https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor.md): One local search for Claude, Codex, Cursor and scripts.
 - [An MCP server for the files on your Mac](https://hanxiao.io/omni/guides/mcp-server-local-files-mac.md): Filesystem, Desktop Commander, QMD and Omni compared.
+- [Local RAG on a Mac](https://hanxiao.io/omni/guides/local-rag-mac.md): Import documents into a chat, or let a local model search your folders.
 - [Search your other Mac](https://hanxiao.io/omni/guides/search-files-on-another-mac.md): One search over this Mac and the ones you link with it.
 
 ## Films, with transcripts

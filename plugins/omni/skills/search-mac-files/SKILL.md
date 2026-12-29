@@ -1,5 +1,5 @@
 ---
-name: omni-local-search
+name: search-mac-files
 description: Semantic search over the user's own files on this Mac - text, code, PDFs, images, audio and video - through the Omni app. Use it when the user asks to find, locate or recall their own files by content, such as my notes about X, that invoice from February or photos of the beach.
 license: Apache-2.0
 compatibility: macOS 14 or later on Apple silicon, with the free Omni app (https://hanxiao.io/omni)

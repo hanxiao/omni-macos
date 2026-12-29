@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Local RAG on a Mac: ask your own files, offline</title>
+  <meta name="description" content="Two ways to have a local model answer from the files on your Mac: import documents into a chat app, or let the model search your folders over MCP. With a setup in LM Studio." />
+  <link rel="canonical" href="https://hanxiao.io/omni/guides/local-rag-mac/" />
+  <link rel="alternate" type="text/markdown" href="https://hanxiao.io/omni/guides/local-rag-mac.md" title="This page as Markdown" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="Omni" />
+  <meta property="og:title" content="Local RAG on a Mac: ask your own files, offline" />
+  <meta property="og:description" content="Two ways to have a local model answer from the files on your Mac: import documents into a chat app, or let the model search your folders over MCP. With a setup in LM Studio." />
+  <meta property="og:url" content="https://hanxiao.io/omni/guides/local-rag-mac/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="../../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../../assets/site.css?v=895d0db0" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Omni", "item": "https://hanxiao.io/omni/"}, {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://hanxiao.io/omni/guides/"}, {"@type": "ListItem", "position": 3, "name": "Local RAG on a Mac", "item": "https://hanxiao.io/omni/guides/local-rag-mac/"}]}, {"@type": "TechArticle", "headline": "Local RAG on a Mac", "description": "Two ways to have a local model answer from the files on your Mac: import documents into a chat app, or let the model search your folders over MCP. With a setup in LM Studio.", "url": "https://hanxiao.io/omni/guides/local-rag-mac/", "mainEntityOfPage": "https://hanxiao.io/omni/guides/local-rag-mac/", "datePublished": "2026-12-28", "dateModified": "2026-12-28", "inLanguage": "en", "image": "https://hanxiao.io/omni/assets/og-image.jpg", "author": {"@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/"}, "about": {"@type": "SoftwareApplication", "@id": "https://hanxiao.io/omni/#app", "name": "Omni", "operatingSystem": "macOS 14 or later", "applicationCategory": "UtilitiesApplication", "url": "https://hanxiao.io/omni/"}}, {"@type": "HowTo", "name": "Local RAG on a Mac", "description": "Two ways to have a local model answer from the files on your Mac: import documents into a chat app, or let the model search your folders over MCP. With a setup in LM Studio.", "tool": {"@type": "HowToTool", "name": "Omni"}, "step": [{"@type": "HowToStep", "position": 1, "text": "Install Omni with brew install omni, open it once and add the folders the model may search."}, {"@type": "HowToStep", "position": 2, "text": "In LM Studio 0.3.17 or later, download a model that can call tools."}, {"@type": "HowToStep", "position": 3, "text": "In the right sidebar open Program, then Install > Edit mcp.json, and add the server below."}, {"@type": "HowToStep", "position": 4, "text": "Ask a question whose answer is in your files."}]}]}</script>
+</head>
+<body>
+  <header class="bar" id="bar"><div class="wrap">
+    <a class="brand" href="../../"><img src="../../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+    <nav aria-label="Pages"><a href="../../films/">Films</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a></nav>
+    <a class="btn go small" href="../../#download">Download</a>
+  </div></header>
+  <main class="wrap doc guide">
+<p class="crumbs"><a href="../../">Omni</a> <span aria-hidden="true">/</span> <a href="../">Guides</a></p>
+<h1>Local RAG on a Mac</h1>
+<p class="intro">RAG has two halves. One finds the passages that matter, the other writes an answer from them. On a Mac both can run without a server. The choice is where the finding happens: inside the chat app, over documents you import, or in an index of your folders that the model searches.</p>
+<div class="cols"><ul class="toc"><li><a href="#what-finds-the-passages">What finds the passages</a></li><li><a href="#omni-with-a-local-model-in-lm-studio">Omni with a local model in LM Studio</a></li><li><a href="#do-you-need-a-vector-database">Do you need a vector database?</a></li><li><a href="#your-own-pipeline">Your own pipeline</a></li><li><a href="#what-to-expect">What to expect</a></li></ul><div class="text">
+<h2 id="what-finds-the-passages">What finds the passages</h2>
+<table class="rows"><thead><tr><th scope="col"></th><th scope="col">You give it</th><th scope="col">It reads</th><th scope="col">It finds with</th></tr></thead><tbody><tr><th scope="row"><a href="https://lmstudio.ai/docs/app/basics/rag">LM Studio</a></th><td data-is="You give it">Files attached to a chat</td><td data-is="It reads">Word, PDF and plain text</td><td data-is="It finds with">The whole file if it fits, retrieval if it is long</td></tr><tr><th scope="row"><a href="https://docs.anythingllm.com/chatting-with-documents/introduction">AnythingLLM</a></th><td data-is="You give it">Documents uploaded to a workspace</td><td data-is="It reads">Documents</td><td data-is="It finds with">all-MiniLM-L6-v2, trained mostly on English, and LanceDB; you can change both</td></tr><tr><th scope="row"><a href="../../">Omni</a> with a chat app</th><td data-is="You give it">Folders, kept up to date</td><td data-is="It reads">Documents, code, scans, photos, audio, video</td><td data-is="It finds with">jina-embeddings-v5.1-omni, and no vector database</td></tr></tbody></table>
+<p>From each project’s documentation on December 28, 2026.</p>
+<p>For a few documents and a few questions, attach them and be done. An index pays off when you do not know which file has the answer, when the files keep changing, or when some of them are scans, photos or recordings.</p>
+<h2 id="omni-with-a-local-model-in-lm-studio">Omni with a local model in LM Studio</h2>
+<ol><li>Install Omni with <code>brew install omni</code>, open it once and add the folders the model may search.</li><li>In LM Studio 0.3.17 or later, download a model that can call tools.</li><li>In the right sidebar open Program, then Install &gt; Edit mcp.json, and add the server below.</li><li>Ask a question whose answer is in your files.</li></ol>
+<div class="cmd code"><code>{
+  "mcpServers": {
+    "omni": {
+      "command": "/Applications/Omni.app/Contents/Helpers/omni",
+      "args": ["mcp"]
+    }
+  }
+}</code><button data-copy>Copy</button></div>
+<p>The model runs in LM Studio, the search runs in Omni, and <code>omni mcp</code> connects them over a private socket. Once both have downloaded their models, no network is needed. Other chat apps work the same way if they can start an MCP server from a command.</p>
+<p>LM Studio warns that MCP servers can use many tokens, so give the model a long context.</p>
+<h2 id="do-you-need-a-vector-database">Do you need a vector database?</h2>
+<p>Not for the files of one Mac. Omni compares each question with every passage, using one bit for each number of a vector, and ranks the best ones again at full precision. Over 946,568 passages that takes 6 to 16 milliseconds, <a href="../../benchmarks/">depending on the Mac</a>. <a href="../../films/no-vector-database/">The film</a> shows how.</p>
+<h2 id="your-own-pipeline">Your own pipeline</h2>
+<p>Turn on Settings &gt; Serving, and Omni answers on <code>127.0.0.1:51234</code>: <code>/v1/search</code> returns passages with their file and page, and <code>/v1/embeddings</code> takes the OpenAI request format.</p>
+<div class="cmd code"><code>curl 127.0.0.1:51234/v1/search -d '{"query": "termination clause", "top_k": 5}'</code><button data-copy>Copy</button></div>
+<h2 id="what-to-expect">What to expect</h2>
+<ul><li>The answer is as good as the model that writes it. Try questions you know the answer to first.</li><li>Ask for the file and the page, then open it. Omni returns both with each passage.</li><li>With a cloud model the search is still local, but the passages it reads leave the Mac. <a href="../../guides/search-mac-files-from-claude-codex-cursor/">How that works with Claude, Codex and Cursor</a>.</li></ul>
+
+<p class="fine">Last changed December 28, 2026. Something wrong here? <a href="https://github.com/hanxiao/omni-macos/issues">Tell us</a>.</p>
+<nav class="others" aria-label="Other guides"><h2>Other guides</h2><ul><li><a href="../spotlight-cannot-find-file/">When Spotlight can’t find a file</a> How to repair Spotlight, and what to use when you forgot the words.</li><li><a href="../spotlight-alternatives-mac/">Spotlight alternatives for Mac</a> Which apps search Spotlight’s index, and which search by meaning.</li><li><a href="../raycast-file-search-mac/">Raycast file search, by content</a> Turn on Content Search, and what to use when you only remember the meaning.</li><li><a href="../local-ai-file-search-mac/">Local AI file search on a Mac</a> Five apps that search by meaning without uploading your files.</li><li><a href="../find-photos-by-description-mac/">Find a photo by describing it</a> Pictures in any folder, or in your Photos library, by what they show.</li><li><a href="../search-inside-videos-mac/">Find a moment in a video</a> Scenes in videos and things said in recordings, at their time.</li><li><a href="../search-scanned-pdfs-mac/">Search scanned PDFs</a> Find a page in a folder of scans, and turn it into text.</li><li><a href="../search-screenshots-mac/">Find an old screenshot</a> Screenshots by their words or picture, and your screen last week.</li><li><a href="../rewind-alternative-mac/">After Rewind: search your screen history</a> What replaces the Rewind app, and what each option records.</li><li><a href="../search-mac-files-from-claude-codex-cursor/">Let your agent search your files</a> One local search for Claude, Codex, Cursor and scripts.</li><li><a href="../mcp-server-local-files-mac/">An MCP server for the files on your Mac</a> Filesystem, Desktop Commander, QMD and Omni compared.</li><li><a href="../search-files-on-another-mac/">Search your other Mac</a> One search over this Mac and the ones you link with it.</li></ul></nav>
+</div></div>
+  </main>
+  <footer class="wrap foot"><a href="../../">Overview</a><a href="../../films/">Films</a><a href="../../guides/">Guides</a><a href="../../help/">Help</a><a href="../../benchmarks/">Benchmarks</a><a href="../../llms.txt">For agents</a><a href="https://github.com/hanxiao/omni-macos">Source on GitHub</a></footer>
+  <script src="../../assets/site.js?v=38d9b9e6" defer></script>
+</body>
+</html>

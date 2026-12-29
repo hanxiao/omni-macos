@@ -11,17 +11,20 @@ The plugin holds a skill that uses the `omni` command, and the same tools as a l
 
 ## Install the plugin
 
-In Claude Code:
+For Claude Code:
 
 ```
-/plugin install omni-macos --marketplace hanxiao/omni-macos
+claude plugin marketplace add hanxiao/omni-macos --sparse .claude-plugin plugins
+claude plugin install omni-macos@omni-macos
 ```
 
-In Codex:
+For Codex:
 
 ```
-codex plugin marketplace add hanxiao/omni-macos
+codex plugin marketplace add hanxiao/omni-macos --sparse .agents --sparse plugins
 ```
+
+`--sparse` fetches the plugin alone, about 1 MB. Without it, a copy of the whole repository stays on your disk.
 
 For any other agent that reads skills: `npx skills add hanxiao/omni-macos`.
 

@@ -25,7 +25,7 @@ BENCH = os.path.join(HERE, "bench.json")
 GUIDES = os.path.join(HERE, "guides")
 PAGES = os.path.join(HERE, "pages.json")
 FILMS = os.path.join(HERE, "films.json")
-SKILL = os.path.join(HERE, "..", "..", "skills", "omni-local-search", "SKILL.md")
+SKILL = os.path.join(HERE, "..", "..", "skills", "search-mac-files", "SKILL.md")
 URL = "https://hanxiao.io/omni/"
 HOME_QUESTIONS = ["Does anything leave my Mac?", "How is Omni different from Spotlight?", "Which Macs does Omni run on?",
                   "What does Omni download on first launch?", "How long does the first index take?",
@@ -201,9 +201,9 @@ def guides(b):
         g["slug"], g["text"] = f[:-3], body.replace("{{photos}}", "\n".join(photo_rows(b))).strip()
         assert len(g["description"]) <= 200, f
         out.append(g)
-    order = ["spotlight-cannot-find-file", "spotlight-alternatives-mac", "local-ai-file-search-mac", "find-photos-by-description-mac", "search-inside-videos-mac", "search-scanned-pdfs-mac",
+    order = ["spotlight-cannot-find-file", "spotlight-alternatives-mac", "raycast-file-search-mac", "local-ai-file-search-mac", "find-photos-by-description-mac", "search-inside-videos-mac", "search-scanned-pdfs-mac",
              "search-screenshots-mac", "rewind-alternative-mac", "search-mac-files-from-claude-codex-cursor", "mcp-server-local-files-mac",
-             "search-files-on-another-mac"]
+             "local-rag-mac", "search-files-on-another-mac"]
     return sorted(out, key=lambda g: order.index(g["slug"]))
 
 def guide_body(g, up):

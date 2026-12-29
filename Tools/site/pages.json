@@ -49,7 +49,7 @@
  },
  "guides/": {
   "day": "2026-12-28",
-  "hash": "8b18dc9c1221"
+  "hash": "0dca5223fd26"
  },
  "guides/find-photos-by-description-mac/": {
   "day": "2026-12-26",
@@ -59,9 +59,17 @@
   "day": "2026-12-28",
   "hash": "a5c9e089a2ae"
  },
+ "guides/local-rag-mac/": {
+  "day": "2026-12-28",
+  "hash": "301b308d630f"
+ },
  "guides/mcp-server-local-files-mac/": {
   "day": "2026-12-28",
   "hash": "2c9ca3fbb967"
+ },
+ "guides/raycast-file-search-mac/": {
+  "day": "2026-12-28",
+  "hash": "ad591435b62f"
  },
  "guides/rewind-alternative-mac/": {
   "day": "2026-12-28",
@@ -77,7 +85,7 @@
  },
  "guides/search-mac-files-from-claude-codex-cursor/": {
   "day": "2026-12-28",
-  "hash": "e72e1d0cc181"
+  "hash": "94bcf79d98c4"
  },
  "guides/search-scanned-pdfs-mac/": {
   "day": "2026-12-26",

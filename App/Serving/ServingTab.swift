@@ -62,7 +62,7 @@ struct ServingTab: View {
         }
         .sheet(isPresented: $showSkillSheet) {
             AgentConfigSheet(title: "SKILL.md",
-                             subtitle: "~/.claude/skills/omni-local-search/SKILL.md",
+                             subtitle: "~/.claude/skills/search-mac-files/SKILL.md",
                              text: skillMarkdown, saveAs: "SKILL.md")
         }
         .onReceive(NotificationCenter.default.publisher(for: AppDelegate.dismissSheetsForQuit)) { _ in

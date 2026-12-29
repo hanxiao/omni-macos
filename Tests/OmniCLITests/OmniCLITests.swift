@@ -112,7 +112,7 @@ final class OmniCLITests: XCTestCase {
     /// The skill names the commands and shows examples; options stay behind --help.
     func testTheSkillIsProgressive() {
         let md = AgentSkill.render(instructions: "Use it well.", tools: [search, status], command: "/X/omni")
-        XCTAssertTrue(md.hasPrefix("---\nname: omni-local-search\n"))
+        XCTAssertTrue(md.hasPrefix("---\nname: search-mac-files\n"))
         XCTAssertTrue(md.contains("Use it well."))
         XCTAssertTrue(md.contains("  search       Search") && md.contains("  file_status  Status"), md)
         XCTAssertTrue(md.contains("/X/omni search 'red car' --kinds image --top-k 5"))

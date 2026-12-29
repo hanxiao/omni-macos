@@ -1,6 +1,6 @@
 #!/bin/zsh
 # The files agents find Omni by, made from what the app says of itself, and checked against it:
-#   skills/omni-local-search/SKILL.md    what `npx skills add hanxiao/omni-macos` and `gh skill install` read
+#   skills/search-mac-files/SKILL.md    what `npx skills add hanxiao/omni-macos` and `gh skill install` read
 #   plugins/omni/                        the plugin for Claude and Codex, with the same skill in it
 #   server.json                          the entry for the MCP Registry
 #
@@ -48,7 +48,7 @@ ROOT=$ROOT CHECK=$CHECK SAID=$SAID VERSION=$VERSION python3 - <<'PY'
 import json, os, sys
 root, check = os.environ["ROOT"], bool(os.environ["CHECK"])
 said = open(os.environ["SAID"], encoding="utf-8").read().rstrip("\n") + "\n"
-assert said.startswith("---\nname: omni-local-search\n") and said.count("\n## Using it\n") == 1, "not what `omni skill` prints"
+assert said.startswith("---\nname: search-mac-files\n") and said.count("\n## Using it\n") == 1, "not what `omni skill` prints"
 end = said.index("\n---\n")
 # An unquoted YAML value may not hold ": " or " #": the skill's front matter then reads as nothing, and no agent finds it.
 for line in said[4:end].split("\n"):
@@ -63,7 +63,7 @@ Where the command below cannot be run, as in a sandbox, the same tools are the M
 
 ## Using it
 """)
-files = {"skills/omni-local-search/SKILL.md": skill, "plugins/omni/skills/omni-local-search/SKILL.md": skill,
+files = {"skills/search-mac-files/SKILL.md": skill, "plugins/omni/skills/search-mac-files/SKILL.md": skill,
          "plugins/omni/LICENSE": open(os.path.join(root, "LICENSE"), encoding="utf-8").read()}
 wrong = []
 for name, text in files.items():
