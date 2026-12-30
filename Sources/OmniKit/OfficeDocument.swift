@@ -269,7 +269,7 @@ enum OfficeDocument {
     /// A worksheet's cells as the sheet shows their values: shared and inline strings, booleans,
     /// errors, formula results, numbers without float noise and dates as dates. Stops once
     /// `budget` bytes have been read.
-    private final class SheetCells: NSObject, XMLParserDelegate {
+    final class SheetCells: NSObject, XMLParserDelegate {
         let strings: [String], dateStyles: [Bool], date1904: Bool
         var budget: Int
         var rows: [SheetRow] = []
@@ -297,13 +297,15 @@ enum OfficeDocument {
                     qualifiedName: String?, attributes: [String: String]) {
             switch name {
             case "row":
-                rowNumber = attributes["r"].flatMap(Int.init) ?? rowNumber + 1
+                // A row's number is the file's word for it: one past any sheet's is not taken, or the next row's
+                // `+ 1` is a trap.
+                rowNumber = attributes["r"].flatMap(Int.init).flatMap { (1 ... Self.farthest).contains($0) ? $0 : nil } ?? rowNumber + 1
                 cells = []; nextColumn = 1
             case "c":
                 cellColumn = attributes["r"].map(Self.column) ?? nextColumn
                 if cellColumn == 0 { cellColumn = nextColumn }
                 cellType = attributes["t"] ?? ""
-                cellStyle = attributes["s"].flatMap(Int.init) ?? 0
+                cellStyle = max(0, attributes["s"].flatMap(Int.init) ?? 0)   // s="-1" indexed the styles below zero
                 value = ""; inline = ""
             case "v": inV = true
             case "is": inIs = true
@@ -372,11 +374,16 @@ enum OfficeDocument {
             return ymd + String(format: " %02d:%02d", c.hour ?? 0, c.minute ?? 0) + ((c.second ?? 0) > 0 ? String(format: ":%02d", c.second ?? 0) : "")
         }
 
-        /// "BC12" -> 55. 0 when the reference has no letters.
+        /// The last row and column taken from a file: a sheet ends at XFD1048576, and a reference far past
+        /// that is a damaged file's, whose arithmetic overflows.
+        static let farthest = 1 << 31
+
+        /// "BC12" -> 55. 0 when the reference has no letters, or more than any sheet has columns.
         static func column(_ ref: String) -> Int {
             var n = 0
             for u in ref.unicodeScalars {
                 let v = u.value
+                guard n < farthest / 26 else { return 0 }
                 if v >= 65, v <= 90 { n = n * 26 + Int(v - 64) }
                 else if v >= 97, v <= 122 { n = n * 26 + Int(v - 96) }
                 else { break }

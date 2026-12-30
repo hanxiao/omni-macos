@@ -833,7 +833,7 @@ public final class ScreenHistory: @unchecked Sendable {
     /// The second a shot's name carries. A name is spelled from the time to the millisecond (0.20.2
     /// spelled it with a DateFormatter, which rounds there), so a shot taken in the last half
     /// millisecond of a second is named for the next.
-    private static func second(_ time: Double) -> Int { Int(((time * 1000).rounded() / 1000).rounded(.down)) }
+    private static func second(_ time: Double) -> Int { Int(saturating: ((time * 1000).rounded() / 1000).rounded(.down)) }
 
     /// A day and a time of day as a name spells them, for a count of seconds since 1970 on a clock
     /// with no time zone (days to a civil date: Howard Hinnant's algorithm).

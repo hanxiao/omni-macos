@@ -285,10 +285,12 @@ public enum OCRPreprocess {
         var targetW = size, targetH = size
         if imRatio != 1.0 {
             if imRatio > 1.0 {
-                let newH = Int((Double(image.height) / Double(image.width) * Double(size)).rounded())
+                // Never under a pixel: a strip over 2,048 times as long as it is wide (a rule, a 6000 x 3 pt page)
+                // rounded to none, and a resample to no height divides by it (PIL refuses such a size).
+                let newH = max(1, Int((Double(image.height) / Double(image.width) * Double(size)).rounded()))
                 if newH != size { targetH = newH }
             } else {
-                let newW = Int((Double(image.width) / Double(image.height) * Double(size)).rounded())
+                let newW = max(1, Int((Double(image.width) / Double(image.height) * Double(size)).rounded()))
                 if newW != size { targetW = newW }
             }
         }

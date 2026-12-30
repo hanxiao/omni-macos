@@ -121,7 +121,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports; EngineReleaseTests with `OMNI_MAPPED_MODEL_DIR=<installed v5.1 folder>`, on the internal disk) (1,374 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports; EngineReleaseTests with `OMNI_MAPPED_MODEL_DIR=<installed v5.1 folder>`, on the internal disk) (1,382 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -257,6 +257,14 @@ codebase were already measured there, and many were rejected.
   symlink-probe.sh <app> <new scratch> [port]` (`beta hits: 0` at every step; `SEED=1` has an older
   build leave rows first). The open path's scan for rows outside every folder: `mutbench --crud
   strays` with `MUT_ROOTS`, 0.16 ms median on the bench clone, 34 ms the first after a cold open.
+- What ends the app, through a real instance, each on a renamed copy and a new scratch folder, a copy that died started again and
+  counted (`died: 0`): `uv run Tools/agenteval/numbers-probe.py <app> <scratch>` (numbers no tool takes, to every argument a tool's
+  schema calls a number and to the REST routes: index.md, "A number from outside"), `Tools/agenteval/shotdrag-probe.sh <app> <scratch>`
+  (a part of a screenshot dragged at a hand's pace, issue #36), `Tools/agenteval/mapswitch-probe.sh <app> <scratch>` (a folder's kept
+  map shown after another's).
+- The Linked Macs map as it moves (ui.md, "A part with no middle, the map that stood aside"): `Tools/readme/linkmap.sh <new scratch>`
+  (three linked copies, the Settings window at 60 frames a second, light and dark), `uv run Tools/readme/linkmap.py check <take>`
+  (frames in which the drawing stands somewhere else: 0), `linkmap.py <scratch>` for the README's picture.
 - The proofs (index.md, "The link that led out of the folder, and the invariants proved"): `cd Proofs
   && lake build` (Lean 4.36 through elan, no Mathlib, 90 s).
 - The decision model (docs/DECISION.md): `decision-verify ref <build> <requests> <official answers>` (token
@@ -315,6 +323,15 @@ codebase were already measured there, and many were rejected.
   off the queue; caches over the row/slot mapping are kept incrementally, never rebuilt per write.
   A new write or maintenance path is measured with `mutbench --crud` before it ships.
 
+- A NUMBER FROM OUTSIDE NEVER GOES THROUGH `Int(_:)`. A request, a file's header, another Mac, a typed field: `Int(x)` is a trap for
+  what is not a number and for one past the range, `Int32(_:)` for a larger Int, a subscript for an index (`"top_k": 1e30` quit the
+  app in the message that refused it; issue #36 was a rectangle with no middle handed to AppKit, which raises on one that is not
+  finite). `Int(saturating:)`, `Int(exactly:)`, `Int32(clamping:)`, a checked index, a rectangle checked finite and not empty; JSON is
+  asked `isValidJSONObject` before it is written, since its writer raises (index.md, "A number from outside").
+- WHAT A VIEW HOLDS BY INDEX IS FITTED TO THE DATA IT IS DRAWN WITH. SwiftUI runs `onChange` after the body that saw the change, so
+  state cleared there is drawn once against the new data: a file chosen on one folder's map was asked of a smaller one's
+  (`FolderMap.Detail.fitting`). And a `Canvas` whose drawing's bounds move gets `.drawingGroup()`: its layer is as large as what is
+  drawn, and its new size and its new picture can land a frame apart (ui.md, "A part with no middle, the map that stood aside").
 - A PATH IS LOOKED AT WITH `lstat`, AND ONLY ENOENT AND ENOTDIR MEAN GONE. `stat` answers for a link's
   target: the watcher walked a whole folder nobody had added, and its rows outlived the link and the
   launch (issue #34). A permission or a volume that does not answer is not a deletion
@@ -527,7 +544,8 @@ codebase were already measured there, and many were rejected.
   between two layers (MLX's lock, `LayerPace`, the token table in its file), and every surface at once, and what
   agents do with a search (this Mac's transcripts: asked again, pictures first, logs), and the upgrade on a
   Mac that never rests (the time left, a pause's carried work, videos decoded one at a time), and a file read
-  to nothing (a pass takes its rows out as the watcher does; what the finished upgrades left).
+  to nothing (a pass takes its rows out as the watcher does; what the finished upgrades left), and a number from
+  outside (what quit the app from a request, a file or another Mac; `Int(saturating:)`; the probes).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,
@@ -555,7 +573,8 @@ codebase were already measured there, and many were rejected.
   review of 2026-12-22 (macOS 27's sidebar, one selection for every list, similar files that were called copies,
   dates as typed), and the transcription's edge under the toolbar on macOS 27, and one line for what is on one
   level (`PathRow`, bars in their rows), and the folder map as a map (land, places named by the model), and a part
-  of a screenshot as a picture with the file menu.
+  of a screenshot as a picture with the file menu, and a part with no middle (issue #36), the Linked Macs map that stood
+  aside for a frame, a map held from the folder before and the map's fine steps kept by cell.
 - `testing.md` - UI tests and their traps, chaos suites, perf tour, hangwatch and the main-thread
   stall investigations, the agent eval, and two traps in driving a copy as a new user (preferences
   outside `CFFIXED_USER_HOME`, a driver that waits on the main queue), bench-v11 and v12 (a query timed without its encoding), and the README's
@@ -563,7 +582,7 @@ codebase were already measured there, and many were rejected.
   window server draws it, light and dark), and the suite on a Mac that is not the bench Mac (two
   tests that failed for the Mac, not the tree), and an older macOS in a virtual machine
   (`Tools/oldmac/review.sh`; the guest's GPU and an indexing pass; a sheet is not in its window's
-  picture: `shotwin:sheet`).
+  picture: `shotwin:sheet`), and a copy that died (AppKit's alert at its next launch) and what a take shows.
 - `link.md` - Linked Macs: pairing, the TLS link, search across Macs, the measurements and the
   security checks against a real app, and a picture each Mac embeds with its own model (what goes to
   which Omni, older ones too, run pair by pair), and on more than one network (the addresses kept, what an

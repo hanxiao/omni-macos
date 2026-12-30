@@ -86,7 +86,7 @@ enum IWorkText {
                         while !mr.atEnd {
                             guard let (f, w) = mr.tag() else { break }
                             if f == 1, w == 0 { type = mr.varint() ?? 0 }
-                            else if f == 3, w == 0 { length = Int(mr.varint() ?? 0) }
+                            else if f == 3, w == 0 { length = Int(clamping: mr.varint() ?? 0) }   // past an Int: no such payload, `sub` says
                             else if !mr.skip(w) { break }
                         }
                         messages.append((type, length))

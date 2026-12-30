@@ -9184,7 +9184,7 @@ public final class VectorStore: @unchecked Sendable {
               JOIN dirs d ON d.id = f.dir_id
              WHERE EXISTS(SELECT 1 FROM \(rowTableShared) c WHERE c.file_id = f.id);
             """, -1, &st, nil) == SQLITE_OK else { return [] }
-        sqlite3_bind_int(st, 1, Int32(limit))
+        sqlite3_bind_int(st, 1, Int32(clamping: limit))   // a linked Mac's filter carries it
         while sqlite3_step(st) == SQLITE_ROW {
             guard let d = sqlite3_column_text(st, 0), let n = sqlite3_column_text(st, 1) else { continue }
             let dir = String(cString: d)

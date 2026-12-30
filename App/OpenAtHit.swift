@@ -169,7 +169,8 @@ enum OpenAtHit {
     private static func selectionRange(line: Int) -> NSAppleEventDescriptor? {
         var bytes = Data()
         func put<T>(_ v: T) { withUnsafeBytes(of: v) { bytes.append(contentsOf: $0) } }
-        put(Int16(0)); put(Int32(line - 1)); put(Int32(-1)); put(Int32(-1)); put(Int32(0)); put(Int32(0))
+        // Clamped: a locator is text, and a linked Mac's is whatever that Mac sent ("Line 3000000000" was a trap).
+        put(Int16(0)); put(Int32(clamping: line - 1)); put(Int32(-1)); put(Int32(-1)); put(Int32(0)); put(Int32(0))
         return bytes.withUnsafeBytes {
             NSAppleEventDescriptor(descriptorType: DescType(typeChar), bytes: $0.baseAddress, length: bytes.count)
         }

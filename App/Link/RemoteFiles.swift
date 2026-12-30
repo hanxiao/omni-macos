@@ -147,6 +147,8 @@ final class RemoteFiles: @unchecked Sendable {
         guard let node = current else { throw LinkError.refused("Linked Macs is off") }
         let infoMsg = try await node.call(peer, "fetch", .json(LinkWire.PathRequest(path: path, length: 0, clipboard: clipboard)), timeout: 30)
         let info = try infoMsg.decode(LinkWire.FileInfo.self)
+        // The size is that Mac's word, and the slices are counted from it.
+        guard info.size >= 0, info.size < 1 << 50 else { throw LinkError.refused("That Mac gave no size for the file.") }
         let dest = cacheURL(remote, name: info.name)
         let fm = FileManager.default
         // The cached copy is current if it is the same size and carries the same date.

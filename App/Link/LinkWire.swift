@@ -45,7 +45,7 @@ enum LinkWire {
             f.filenameQuery = filename
             f.tagTerms = tags ?? []
             f.tagExcludeTerms = excludeTags ?? []
-            f.recentsLimit = recents
+            f.recentsLimit = recents.map { Swift.max(0, Swift.min($0, 100_000)) }
             f.excludeExts = excludeExts ?? []
             return f
         }
@@ -83,11 +83,13 @@ enum LinkWire {
             lift = s.lift == 1 ? nil : s.lift; scale = s.modelScale
         }
 
-        /// The hit as this Mac shows it: the path becomes the peer's key.
+        /// The hit as this Mac shows it: the path becomes the peer's key. ITS NUMBERS ARE ANOTHER MAC'S WORD: a
+        /// length in seconds becomes an Int where a row shows it, and one no file has is none.
         func hit(peer: String) -> SearchHit {
-            var out = SearchHit.make(path: RemotePath.make(peer: peer, path: path), score: score, snippet: snippet, kind: kind,
-                                     chunkIndex: chunk, modified: modified, width: w, height: h, duration: dur, size: size,
-                                     locator: loc, chunkCount: chunks)
+            let length = dur.isFinite && dur > 0 && dur < ChunkPreview.longest ? dur : 0
+            var out = SearchHit.make(path: RemotePath.make(peer: peer, path: path), score: score.isFinite ? score : 0, snippet: snippet, kind: kind,
+                                     chunkIndex: Swift.max(0, chunk), modified: modified.isFinite ? modified : 0, width: Swift.max(0, w), height: Swift.max(0, h),
+                                     duration: length, size: Swift.max(0, size), locator: loc, chunkCount: Swift.max(0, chunks))
             out.lift = lift ?? 1
             out.modelScale = scale
             return out
@@ -219,7 +221,9 @@ enum LinkWire {
         var listing: ShotListing? {
             let n = times.count
             guard [apps, titles, segments, index].allSatisfy({ $0.count == n }), n == 0 || display != nil,
-                  [apps, titles, segments].allSatisfy({ $0.allSatisfy(names.indices.contains) }) else { return nil }
+                  [apps, titles, segments].allSatisfy({ $0.allSatisfy(names.indices.contains) }),
+                  // In the order of time, as the track and the day's span take a listing to be.
+                  times.allSatisfy(\.isFinite), zip(times, times.dropFirst()).allSatisfy({ $0 <= $1 }) else { return nil }
             let marked = Set(indexed)
             return ShotListing(days: days.map(Date.init(timeIntervalSince1970:)), day: day.map(Date.init(timeIntervalSince1970:)),
                                displays: displays, display: display, shots: (0 ..< n).map { i in

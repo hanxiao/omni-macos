@@ -2498,3 +2498,36 @@ Omni icon in about dialog multiple times will show some cool animated effects".
 - THE RING is a shader (`Ripple.metal`, the app's first: MLX asks for its own bundle's default.metallib by name, before any other). A shader draws
   a yellow placeholder for an AppKit view, and `Link` is one, so About's links are SwiftUI buttons (`AboutLink`).
 - `about;logoclick:<n>[:<ms>];shotwin:about|<png>` in the perf script, steps 0.02 s apart, is how to see it a frame at a time.
+
+## A part with no middle, the map that stood aside, and a map held from the folder before (2026-12-30)
+
+- ISSUE #36: OMNI QUIT WHEN A PART OF A SCREENSHOT WAS SELECTED. The part's hand cursor goes over its middle,
+  `q.insetBy(dx: 5, dy: 5)`, and a part under 10 points across or down has none: `insetBy` gives the null rectangle, whose
+  origin is infinite, and `addCursorRect` raises on it. EVERY drag begins that narrow, and a part can rest that narrow (pulled
+  by an edge; 4 points are kept). Every cursor rectangle goes through one check now (finite, not empty), the edges' are sized
+  to what is there, and a part too narrow for a middle has edges only. The reporter found the line himself.
+- `Tools/agenteval/shotdrag-probe.sh`: the drags as events through the window at a hand's pace (`shotpress:slow`, 40 moves 25 ms
+  apart with the window's cursor rectangles reset between them, as under a real pointer) and parts left narrow. 0.25.3 with the
+  step added: 8 of 11 steps ended it, twice. This build: none, the selections and menus as before.
+- THE LINKED MACS MAP STOOD 16 POINTS ASIDE FOR A FRAME (Han: "that animation flitter sometime"). Measured on a 60 fps take of the
+  Settings window (`Tools/readme/linkmap.sh`, `linkmap.py check`): 12 and 13 such frames in 14 s, light and dark, in pairs
+  15 frames apart, once for every light, every 1.7 s (78 points of gap at 46 a second). A `Canvas` gets a layer as large as what
+  is DRAWN, to the next 16 points; a light's glow is blurred 4 points and reaches 12 past the line's end, so near the far end of
+  a line the layer is 16 points wider on each side for a quarter of a second, and in Settings its new frame and its new picture
+  landed a frame apart. A window with the map alone never showed it (the same layer changes, 0 frames): only the take of the
+  app proves the fix. `.drawingGroup()` makes the drawing one picture of the whole map, the same size in every frame: 0 such
+  frames in four takes, and the same cost (6-10% of a core and 0.50-0.59 s of GPU in 10 s with it or without, three runs each
+  interleaved). A clear fill over the whole canvas is culled; one at 0.001 opacity holds the layer too, and
+  `rendersAsynchronously` does not.
+- THE README'S PICTURE OF IT is one turn of the lights as a loop (51 frames, 1.7 s), the recorded window inside the window as
+  `shotwin` draws it. The recorder holds 6 frames in 100 whatever is drawn (the map with or without the fix, with or without
+  the 1/60 floor): the turn with the evenest steps is the one taken.
+- A MAP HELD FROM THE FOLDER BEFORE. Choose a file on a folder's map, then show a smaller folder whose map is kept: Omni quit
+  (`MapRing.init`, index out of range). A kept map arrives in the click's own turn of the main thread, and SwiftUI runs
+  `onChange` AFTER the body that saw the change: for one drawing the view held the file chosen and the places named on the
+  map before. What is held by row or by place is fitted to the map it is drawn on (`FolderMap.Detail.fitting`, `held`).
+  `Tools/agenteval/mapswitch-probe.sh`: the build before died at the first switch, this one never in three rounds.
+- THE MAP'S FINE STEPS WERE 2.5 GB. Pictures are spaced on a grid per zoom step, a cell a picture; two pictures close together
+  wait to the last step, whose grid is 18,000 cells a side. As arrays the 23 steps of ANY folder's map were 0.6 to 2.5 GB held
+  for a moment (3,000 pictures: 637 MB; with two at one place 2,513). Past a million cells a grid is kept by cell: 15 MB, the
+  same steps for every file (digests equal at 300, 3,000 and 40,000 files), 0.30 -> 0.13 s and 0.75 -> 0.14 s.

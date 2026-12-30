@@ -83,9 +83,11 @@ public enum ScreenText {
     /// display's screenshot, none or 72 on one at a pixel a point (a recorded still is one).
     public static func readSide(width: Int, height: Int, dpi: Double?) -> Int {
         let long = Double(max(width, height)), short = Double(min(width, height))
-        let read = long / max((dpi ?? 72) / 72, 1) * pixelsAPoint
+        // A density that is no number (a TIFF's 0/0) is none stated: it went through `max` and `min` as it was.
+        let stated = dpi.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 72
+        let read = long / max(stated / 72, 1) * pixelsAPoint
         let fits = (Double(maxPixels) * long / max(short, 1)).squareRoot()
-        return Int(min(read, fits).rounded())
+        return Int(saturating: min(read, fits).rounded())
     }
 
     /// The screenshot at `url` as it is read; nil when it cannot be opened.

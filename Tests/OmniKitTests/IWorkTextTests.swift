@@ -121,6 +121,18 @@ final class IWorkTextTests: XCTestCase {
         XCTAssertEqual(IWorkText.storages(Data(raw)).map(\.text), ["whole", "cut off here"])
     }
 
+    /// A message whose length is past an Int (a varint of ten bytes): no payload is that long, and the archive ends
+    /// there. `Int(_:)` of it was a trap.
+    func testAMessageLongerThanAnIntEndsTheArchive() {
+        let whole = archive([(2001, storage(kind: 0, ["before"]))])
+        for length in [UInt64.max, 1 << 63, UInt64(Int.max)] {
+            var info = field(1, varint: 42)
+            info += field(2, bytes: field(1, varint: 2001) + field(3, varint: length))
+            let odd = varint(UInt64(info.count)) + info + storage(kind: 0, ["never read"])
+            XCTAssertEqual(IWorkText.storages(Data(whole + odd)).map(\.text), ["before"], "\(length)")
+        }
+    }
+
     // MARK: - Whole documents
 
     private func document() -> [(String, [UInt8])] {

@@ -218,7 +218,11 @@ struct HTTPResponse {
     static func json(_ obj: Any, status: Int = 200, sortedKeys: Bool = false) -> HTTPResponse {
         let data: Data
         var status = status
-        if let d = try? JSONSerialization.data(withJSONObject: obj, options: sortedKeys ? [.sortedKeys] : []) {
+        // ASKED BEFORE IT IS WRITTEN. A number that is not finite is no Swift error in the writer but an
+        // Objective-C exception, which `try?` does not catch: the app was gone where the lines below meant a
+        // 500. The question costs a third of the writing (40 us for 50 hits, 130 for a vector of 1,024).
+        if JSONSerialization.isValidJSONObject(obj),
+           let d = try? JSONSerialization.data(withJSONObject: obj, options: sortedKeys ? [.sortedKeys] : []) {
             data = d
         } else {
             // e.g. a NaN Float slipped into a vector: the payload is garbage, so the status must

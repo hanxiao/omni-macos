@@ -1232,14 +1232,21 @@ private struct KindLabel: View {
 /// these are typed once and forgotten. The bound is one-sided, so the field clamps rather than
 /// rejecting - a typed "-5" becomes 0, which is a real setting (index everything) instead of an
 /// error nobody can act on.
+///
+/// AND IT HAS A CEILING, which nobody types on purpose: the field takes twenty digits, "1e30" and the
+/// infinity sign, each a number, and the pixels and the characters are kept as an Int, which a number
+/// past its range is a trap for. A billion skips every file there is, which is all that more could mean.
 private struct MinimumField: View {
     let kind: FileKind
     let unit: String
     var decimals: Int = 0
     @Binding var value: Double
 
+    static let most = 1e9
+    /// What is kept of what was typed.
+    static func kept(_ typed: Double) -> Double { typed.isNaN ? 0 : Swift.min(Swift.max(0, typed), most) }
     private var clamped: Binding<Double> {
-        Binding(get: { Swift.max(0, value) }, set: { value = Swift.max(0, $0) })
+        Binding(get: { Self.kept(value) }, set: { value = Self.kept($0) })
     }
 
     var body: some View {

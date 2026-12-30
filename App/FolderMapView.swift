@@ -43,9 +43,10 @@ struct FolderMapView: View {
             let size = geo.size
             ZStack {
                 if let map, !map.positions.isEmpty {
-                    let c = camera(map, size)
-                    MapCanvas(map: map, version: model.projectionGeneration, files: model.folderProjection, detail: detail,
-                              hovered: hovered, hoveredName: hoveredName, chosen: chosen.map { [$0] + neighbors(of: $0) } ?? [],
+                    let c = camera(map, size), chosen = held(chosen, in: map)
+                    MapCanvas(map: map, version: model.projectionGeneration, files: model.folderProjection, detail: detail.fitting(map),
+                              hovered: held(hovered, in: map), hoveredName: hoveredName.flatMap { map.places.indices.contains($0) ? $0 : nil },
+                              chosen: chosen.map { [$0] + neighbors(of: $0) } ?? [],
                               ink: .of(scheme, dots: map.positions.count, quiet: chosen != nil), dotRadius: Self.dotRadius(map.positions.count, zoom: zoom),
                               center: c.center, logScale: log2(c.scale), travel: { go(to: $0, in: size) })
                         .opacity(arrived ? 1 : 0)
@@ -111,6 +112,11 @@ struct FolderMapView: View {
     }
 
     private func clear() { hovered = nil; hoveredName = nil; chosen = nil; detail = .init() }
+    /// A row held from the map before this one is none of this one's: `clear` runs after the body that drew the new
+    /// map (`FolderMap.Detail.fitting`), and a file chosen in a folder of 4,000 was asked of one of 12.
+    private func held(_ row: Int?, in map: FolderMap) -> Int? {
+        row.flatMap { map.positions.indices.contains($0) && model.folderProjection.indices.contains($0) ? $0 : nil }
+    }
     private func arrive() {
         arrived = false
         if map != nil { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { arrived = true } }
@@ -178,7 +184,7 @@ struct FolderMapView: View {
     /// The name under a point, or the file: one drawn as a picture is as large as its picture.
     private func under(_ p: CGPoint, in size: CGSize) -> (name: Int?, file: Int?) {
         guard let map, map.positions.count == model.folderProjection.count else { return (nil, nil) }
-        let c = camera(map, size)
+        let c = camera(map, size), detail = detail.fitting(map), chosen = held(chosen, in: map)
         if chosen == nil, let n = detail.names.first(where: { i in
             let q = c.screen(map.places[i].at, in: size), s = MapNames.size(map, i)
             return abs(q.x - p.x) <= CGFloat(s.x / 2) + 4 && abs(q.y - p.y) <= CGFloat(s.y / 2) + 2
@@ -293,7 +299,7 @@ struct FolderMapView: View {
             }
         default: break
         }
-        if let map { omniPerfLog("mapview \(arg) zoom=\(String(format: "%.2f", zoom)) names=\(detail.names.map { map.places[$0].name }.joined(separator: ",")) pictures=\(detail.pictures.count) near=\(detail.near)") }
+        if let map { omniPerfLog("mapview \(arg) zoom=\(String(format: "%.2f", zoom)) names=\(detail.fitting(map).names.map { map.places[$0].name }.joined(separator: ",")) pictures=\(detail.pictures.count) near=\(detail.near)") }
     }
 }
 
@@ -326,7 +332,7 @@ private struct MapCanvas: View, @preconcurrency Animatable {
                 MapSurface(map: map, version: version, camera: camera, dotRadius: dotRadius, ink: ink).accessibilityHidden(true)
                 Group {
                     ForEach(detail.pictures, id: \.self) { r in
-                        if files.indices.contains(Int(r)) {
+                        if files.indices.contains(Int(r)), map.positions.indices.contains(Int(r)) {
                             MapFile(path: files[Int(r)].path, named: detail.near, lifted: hovered == Int(r))
                                 .position(camera.screen(map.positions[Int(r)], in: size))
                                 .zIndex(hovered == Int(r) ? 1 : 0)

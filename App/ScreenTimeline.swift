@@ -451,8 +451,10 @@ final class ScreenTimelineState {
          "shown": shown?.id ?? "", "time": shot?.time ?? 0, "app": shot?.app ?? "", "title": shot?.title ?? ""]
     }
 
-    /// `shotpress:<left|right|option>|x,y[|x,y]` in shares of the shot: the button down, along to the second point
-    /// and up, as events through the window; the menu that opens is logged and closed.
+    /// `shotpress:<left|right|option|slow>|x,y[|x,y]` in shares of the shot: the button down, along to the second point
+    /// and up, as events through the window; the menu that opens is logged and closed. `slow` is the left button at a
+    /// hand's pace, an event a turn of the run loop: the window resets the cursor rectangles between them, as it does
+    /// under a real pointer, and a drag begins narrow whatever it ends as (issue #36).
     func perfPress(_ arg: String) {
         guard let surface, let window = surface.window else { return }
         let p = arg.split(separator: "|").map(String.init)
@@ -470,18 +472,35 @@ final class ScreenTimelineState {
                 menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0.3, inModes: [.eventTracking, .common])
             }
         }
-        defer { NotificationCenter.default.removeObserver(opened) }
         func send(_ type: NSEvent.EventType, _ q: NSPoint) {
             guard let e = NSEvent.mouseEvent(with: type, location: q, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
             window.sendEvent(e)
         }
-        send(right ? .rightMouseDown : .leftMouseDown, from)
-        if let to = at.dropFirst().first {
-            for k in 1 ... 8 { send(.leftMouseDragged, NSPoint(x: from.x + (to.x - from.x) * CGFloat(k) / 8, y: from.y + (to.y - from.y) * CGFloat(k) / 8)) }
+        let to = at.dropFirst().first
+        func along(_ k: Int, of n: Int) -> NSPoint {
+            NSPoint(x: from.x + ((to ?? from).x - from.x) * CGFloat(k) / CGFloat(n), y: from.y + ((to ?? from).y - from.y) * CGFloat(k) / CGFloat(n))
         }
-        send(right ? .rightMouseUp : .leftMouseUp, at.dropFirst().first ?? from)
-        omniPerfLog("shot-press \(arg) region=\(region.map { String(format: "%.2f,%.2f %.2fx%.2f", $0.minX, $0.minY, $0.width, $0.height) } ?? "none")")
+        func up() {
+            send(right ? .rightMouseUp : .leftMouseUp, to ?? from)
+            NotificationCenter.default.removeObserver(opened)
+            omniPerfLog("shot-press \(arg) region=\(region.map { String(format: "%.2f,%.2f %.2fx%.2f", $0.minX, $0.minY, $0.width, $0.height) } ?? "none")")
+        }
+        send(right ? .rightMouseDown : .leftMouseDown, from)
+        guard p.first == "slow", to != nil else {
+            if to != nil { for k in 1 ... 8 { send(.leftMouseDragged, along(k, of: 8)) } }
+            return up()
+        }
+        Task { @MainActor in
+            for k in 1 ... 40 {
+                send(.leftMouseDragged, along(k, of: 40))
+                // A key window does this by itself between the events of a real drag. Here as well, so that the probe
+                // fires whether or not the test's window is the key one.
+                window.resetCursorRects()
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            up()
+        }
     }
 
     /// `shotmenu`: what the menu over the shot has in it now, and the file it acts on.
@@ -728,17 +747,26 @@ final class ShotSurfaceView: NSView, NSDraggingSource {
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .crosshair)
+        cursor(.crosshair, over: bounds)
         guard let q = region.map(view) else { return }
-        addCursorRect(q.insetBy(dx: 5, dy: 5), cursor: .openHand)
+        // A PART UNDER 10 POINTS ACROSS OR DOWN HAS NO MIDDLE: its edges' reach covers it, and the inset is the null
+        // rectangle, whose origin is infinite. AppKit takes no such rectangle: it raised, and Omni quit in the
+        // middle of a drag that began narrow (issue #36).
+        cursor(.openHand, over: q.insetBy(dx: 5, dy: 5))
         let across = CGSize(width: 10, height: max(0, q.height - 10)), down = CGSize(width: max(0, q.width - 10), height: 10)
-        for x in [q.minX, q.maxX] { addCursorRect(CGRect(origin: CGPoint(x: x - 5, y: q.minY + 5), size: across), cursor: .resizeLeftRight) }
-        for y in [q.minY, q.maxY] { addCursorRect(CGRect(origin: CGPoint(x: q.minX + 5, y: y - 5), size: down), cursor: .resizeUpDown) }
+        for x in [q.minX, q.maxX] { cursor(.resizeLeftRight, over: CGRect(origin: CGPoint(x: x - 5, y: q.minY + 5), size: across)) }
+        for y in [q.minY, q.maxY] { cursor(.resizeUpDown, over: CGRect(origin: CGPoint(x: q.minX + 5, y: y - 5), size: down)) }
         if #available(macOS 15, *) {
             for (x, y, at) in [(q.minX, q.minY, NSCursor.FrameResizePosition.topLeft), (q.maxX, q.minY, .topRight), (q.minX, q.maxY, .bottomLeft), (q.maxX, q.maxY, .bottomRight)] {
-                addCursorRect(CGRect(x: x - 5, y: y - 5, width: 10, height: 10), cursor: .frameResize(position: at, directions: .all))
+                cursor(.frameResize(position: at, directions: .all), over: CGRect(x: x - 5, y: y - 5, width: 10, height: 10))
             }
         }
+    }
+    /// A cursor over a rectangle that has an inside. Every one of this view's goes through here: one with no
+    /// inside is nobody's cursor, and one that is not finite is an exception in AppKit.
+    private func cursor(_ c: NSCursor, over r: CGRect) {
+        guard !r.isEmpty, r.minX.isFinite, r.minY.isFinite, r.width.isFinite, r.height.isFinite else { return }
+        addCursorRect(r, cursor: c)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -1254,7 +1282,7 @@ private struct TrackPoints: View, Equatable {
             }
             for shot in shots[first...] {
                 if shot.time > span.upperBound { break }
-                let c = min(columns - 1, max(0, Int(((shot.time - span.lowerBound) / length * Double(width)).rounded())))
+                let c = min(columns - 1, max(0, Int(saturating: ((shot.time - span.lowerBound) / length * Double(width)).rounded())))
                 any[c] = true
                 if shot.indexed { indexed[c] = true }
             }

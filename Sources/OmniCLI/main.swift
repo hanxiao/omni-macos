@@ -398,7 +398,8 @@ func arguments(for tool: [String: Any], _ words: [String]) throws -> [String: An
             out[p.name] = n
         case "number":
             let v = try next()
-            guard let n = Double(v) else { throw Failure(message: "omni \(name): --\(p.flag) takes a number, not '\(v)'. Example: --\(p.flag) 0.4") }
+            // "nan" and "inf" are numbers to `Double` and none to JSON, whose writer raises on them.
+            guard let n = Double(v), n.isFinite else { throw Failure(message: "omni \(name): --\(p.flag) takes a number, not '\(v)'. Example: --\(p.flag) 0.4") }
             out[p.name] = n
         case "array":
             let v = try next()

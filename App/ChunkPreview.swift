@@ -9,15 +9,20 @@ import PDFKit
 /// index time beyond the locator string already in the store - the preview is a lazy single
 /// seek/render when the user expands the passages, cached alongside the regular thumbnails.
 enum ChunkPreview {
-    /// Seconds from a time locator ("4:00", "1:20:00"); nil for non-time locators.
+    /// Seconds from a time locator ("4:00", "1:20:00"); nil for non-time locators, and for a time no file has:
+    /// digits without end are a number too, a linked Mac's locator is whatever that Mac sent, and the seconds
+    /// become an Int where a player is told them (a trap past its range).
     static func seconds(fromTimeLocator s: String) -> Double? {
         let parts = s.split(separator: ":")
         guard parts.count == 2 || parts.count == 3,
               parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
         let n = parts.compactMap { Double($0) }
         guard n.count == parts.count else { return nil }
-        return parts.count == 2 ? n[0] * 60 + n[1] : n[0] * 3600 + n[1] * 60 + n[2]
+        let t = parts.count == 2 ? n[0] * 60 + n[1] : n[0] * 3600 + n[1] * 60 + n[2]
+        return t.isFinite && t < longest ? t : nil
     }
+    /// Ten years, in seconds.
+    static let longest = 315_360_000.0
 
     /// Zero-based page index from a "Page N" locator.
     static func pageIndex(fromLocator s: String) -> Int? {

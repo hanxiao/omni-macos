@@ -325,10 +325,11 @@ struct Thumbnail: View {
     nonisolated static func pdfThumbnail(_ url: URL, maxPixel: Int) -> CGImage? {
         guard let doc = CGPDFDocument(url as CFURL), let page = doc.page(at: 1) else { return nil }
         let box = page.getBoxRect(.cropBox)
+        // A page says its own size, and Core Graphics hands it on as said: 1e23 points wide was a trap here.
         guard box.width > 0, box.height > 0 else { return nil }
-        let s = CGFloat(coverPixels(maxPixel, width: Int(box.width), height: Int(box.height)))
+        let s = CGFloat(coverPixels(maxPixel, width: Int(saturating: box.width), height: Int(saturating: box.height)))
             / Swift.max(box.width, box.height)
-        let w = Swift.max(1, Int((box.width * s).rounded())), h = Swift.max(1, Int((box.height * s).rounded()))
+        let w = Swift.max(1, Int(saturating: (box.width * s).rounded())), h = Swift.max(1, Int(saturating: (box.height * s).rounded()))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }

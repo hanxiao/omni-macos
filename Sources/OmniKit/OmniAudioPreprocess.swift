@@ -218,14 +218,18 @@ public enum OmniAudioPreprocess {
             guard let f = try? AVAudioFile(forReading: url) else { return nil }
             let fmt = f.processingFormat
             guard fmt.sampleRate > 0, fmt.channelCount > 0, f.length > 0, readFrames > 0 else { return nil }
+            // The rate is a float in a CAF's or an AIFF's header: one under a frame a segment, or past any
+            // converter's, is no sound to read (the frames of a segment divide the file's).
+            let frames = Int(saturating: OmniAudioPreprocess.segmentSeconds * fmt.sampleRate)
+            guard frames >= 1, frames <= Int(Int32.max) else { return nil }
             guard let b = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: readFrames) else { return nil }
             file = f
             slice = b
             self.url = url
             channelCount = Int(fmt.channelCount)
             nativeRate = fmt.sampleRate
-            nativeSegmentFrames = Int(OmniAudioPreprocess.segmentSeconds * fmt.sampleRate)
-            segmentCount = Int((Double(f.length) / Double(nativeSegmentFrames)).rounded(.up))
+            nativeSegmentFrames = frames
+            segmentCount = Int(saturating: (Double(f.length) / Double(frames)).rounded(.up))
         }
 
         private func fileIsThere() -> Bool {

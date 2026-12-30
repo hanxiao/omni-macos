@@ -78,6 +78,13 @@ struct LinkMapView: View {
             ZStack(alignment: .topLeading) {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: !isVisible || reduceMotion || active == .inactive)) { now in
                     Canvas { ctx, _ in draw(ctx, at, now.date.timeIntervalSinceReferenceDate, max(0, now.date.timeIntervalSince(appeared))) }
+                        // ONE PICTURE OF THE WHOLE MAP, THE SAME SIZE IN EVERY FRAME. By itself the drawing gets a layer
+                        // the size of what is drawn, to the next 16 points, and a light's glow near the far end of a
+                        // line is drawn 12 points past it: for a quarter of a second in every 1.7 the layer is 16 points
+                        // wider on each side. In Settings its new place and its new picture came a frame apart, and the
+                        // whole drawing stood 16 points to the side for that frame, twice for every light (Han,
+                        // 2026-12-30: "that animation flitter sometime"; link.md, "The map").
+                        .drawingGroup()
                 }
                 .accessibilityHidden(true)
                 ForEach(map.macs) { mac in

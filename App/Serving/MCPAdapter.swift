@@ -1519,7 +1519,7 @@ enum MCPAdapter {
         var parts: [String] = []
         if width > 0 && height > 0 { parts.append("\(width)x\(height)") }
         if duration > 0 {
-            let s = Int(duration.rounded())
+            let s = Int(saturating: duration.rounded())
             parts.append(s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)
                                    : String(format: "%d:%02d", s / 60, s % 60))
         }
@@ -1697,7 +1697,7 @@ enum MCPAdapter {
         let box = page.getBoxRect(.mediaBox)
         guard box.width > 0, box.height > 0 else { return nil }
         let scale = CGFloat(maxEdge) / max(box.width, box.height)
-        let w = max(1, Int((box.width * scale).rounded())), h = max(1, Int((box.height * scale).rounded()))
+        let w = max(1, Int(saturating: (box.width * scale).rounded())), h = max(1, Int(saturating: (box.height * scale).rounded()))
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
@@ -1744,10 +1744,15 @@ enum MCPAdapter {
                 let d = n.doubleValue
                 if spec["type"] as? String == "integer", d.rounded() != d { return "'\(key)' must be a whole number, got \(n)" }
                 let lo = (spec["minimum"] as? NSNumber)?.doubleValue, hi = (spec["maximum"] as? NSNumber)?.doubleValue
-                func show(_ x: Double) -> String { x.rounded() == x ? String(Int(x)) : String(x) }
+                // The number refused is shown as it is, never as an Int first: `"top_k": 1e30` is finite and whole,
+                // and saying so was a trap that took the app with it.
+                func show(_ x: Double) -> String { Int(exactly: x).map(String.init) ?? String(x) }
                 if let lo, let hi, d < lo || d > hi { return "'\(key)' must be between \(show(lo)) and \(show(hi)), got \(show(d))" }
                 if let lo, hi == nil, d < lo { return "'\(key)' must be at least \(show(lo)), got \(show(d))" }
                 if let hi, lo == nil, d > hi { return "'\(key)' must be at most \(show(hi)), got \(show(d))" }
+                // A whole number no Int holds was read as none given (`as? Int`): `"line": 1e30` answered with the
+                // file from its first line, where 2147483648 was told it is past the end.
+                if spec["type"] as? String == "integer", Int(exactly: d) == nil { return "'\(key)' is out of range, got \(show(d))" }
             case "boolean":
                 guard isBool else { return "'\(key)' must be true or false" }
             case "string":

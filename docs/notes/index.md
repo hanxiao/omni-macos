@@ -5467,3 +5467,41 @@ Nano, 41% of Small), the text backbone 250 / 923, the pictures' 176 / 612, the t
 `drain` holds while it writes: a caller waited for that, queued one content, and the next drain wrote a run of that one content.
 100,000 contents one after another, as the benchmark's store is written, made runs faster than merges took them away, and the store was not
 finished. The queue has a lock of its own now (`testManyRecordsInARowAreWrittenTogether`).
+
+## A number from outside (2026-12-30)
+
+Issue #36 was a rectangle with no middle handed to AppKit (ui.md, "A part with no middle"). Han: "find if anything else like that will have
+similar bugs/crash". Three readers went through the app for the same shape: a value that comes from OUTSIDE the code that uses it (a
+pointer, a request, a file's header, another Mac, a field typed into, a view's state of the data before) handed to something that
+traps on it or raises. Each finding was reproduced or read to its trap before it was changed; what could not be made to trap was
+left alone.
+
+- `Int(_:)` IS A TRAP FOR WHAT IS NOT A NUMBER AND FOR ONE PAST THE RANGE, and so is `Int32(_:)` of a larger Int and an index.
+  `Int(saturating:)` (Saturating.swift) is what such a number goes through now: no number is 0, past the range is its end.
+- THE SERVED VALIDATOR QUIT THE APP IN THE MESSAGE THAT REFUSES. `invalidArgument` wrote the number it refused as `String(Int(x))`:
+  `"top_k": 1e30` in a tool call, a REST search or a `tag_image` is finite and whole, and saying so took Omni with it for every
+  client. `Tools/agenteval/numbers-probe.py` sends thirteen such numbers to every argument a tool's schema calls a number, and to
+  the REST routes' fields, 403 calls: the build before quit at 89 of them (five of the numbers, in fifteen arguments of
+  `search`, `search_inline`, `read_file`, `tag_image` and `/v1/search`), this one at none. A whole number no Int holds was also read as
+  none given (`as? Int`): `"line": 1e30` answered with the file from its first line. It is refused as out of range.
+- JSON IS ASKED BEFORE IT IS WRITTEN. `JSONSerialization.data` raises an Objective-C exception for a number that is not finite, which
+  `try?` does not catch, on the line whose comment says a NaN in a vector becomes a 500. `isValidJSONObject` first: 40 us for 50 hits
+  and 130 us for a vector of 1,024, a third of the writing.
+- A PAGE THAT IS A STRIP. `OCRPreprocess.contain` rounded the short side of a page over 2,048 times as long as it is wide to no
+  pixels, and the resample divided by it: `/v1/ocr`, the `ocr` tool and the OCR workspace on a 6000 x 2 picture. One pixel at least.
+- A SOUND FILE'S RATE is a float in a CAF's header and AVAudioFile hands it on: at 0.01 Hz a segment was no frame long and the file's
+  frames were divided by none, in the indexer, at every launch. No rate under a frame a segment is read.
+- A WORKBOOK'S OWN REFERENCES: a style below zero (`s="-1"`) indexed the styles, a row at the end of the integers overflowed at the
+  row after it, a column of twenty letters overflowed in the letters. A reference past any sheet is not taken, and the cell is the
+  next one, as with none. An iWork message longer than an Int ends its archive.
+- WHAT ANOTHER MAC SENDS is that Mac's word: a hit's length in seconds became an Int in a row and in a served label, a file's size
+  counted the slices to fetch, a filter's recents went into an Int32. Bounded where they are read (`LinkWire.Hit.hit`, `Filter`,
+  `RemoteFiles.downloadOnce`); a listing whose times are not in order is no listing.
+- THE REST: a PDF whose first page says it is 1e23 points wide (Core Graphics hands that on; at 1e30 it gives no page) in the
+  thumbnail; a screenshot whose file states a density that is no number; Settings' two fields for the smallest picture and the
+  shortest text (twenty digits, "1e30" or the infinity sign, typed or pasted); a line number past an Int32 in a passage opened
+  at its words; a time locator past ten years; `omni search --min-score nan`.
+- NOT A NUMBER BUT THE SAME SHAPE: the folder map drew a folder's kept map once with what the view held of the map before
+  (ui.md, "A map held from the folder before").
+- `OutsideNumbersTests` has each of the library's; the app's are in the probes (`numbers-probe.py`, `shotdrag-probe.sh`,
+  `mapswitch-probe.sh`).

@@ -1096,3 +1096,23 @@ the guest's window server draws it; no Screen Recording grant is involved, the a
   (their own index folders, so their own identities; `-omni.link.port` 51499 and 51498,
   `-omni.link.bonjour NO`), `linkwindow:open` on both, `linkpair:127.0.0.1:51498` on the first,
   `linkcode:<file>` there and `linkaccept:<file>` on the second, `shotwin:sheet` at each state.
+
+## A copy that died, and what a take shows (2026-12-30)
+
+- A COPY THAT QUIT UNEXPECTEDLY IS ASKED WHETHER TO REOPEN ITS WINDOWS, by AppKit, in a modal alert before
+  `applicationDidFinishLaunching`: the launch after a positive control (89 deaths of the chaos copy) loaded its model,
+  indexed, logged `pass-done` and never opened a window or took a step. Read from a `sample` of the main thread
+  (`NSPersistentUIRestorer promptToIgnorePersistentStateWithCrashHistory`). A probe that expects a build to die launches
+  with `-ApplePersistenceIgnoreState YES`.
+- AN OBJECTIVE-C EXCEPTION RAISED UNDER A SWIFT TASK HAS NO TEXT. Issue #36's `NSInternalInconsistencyException` came through
+  the display cycle with its reason in the log; the same exception raised while a `Task` moved the pointer died as
+  EXC_BREAKPOINT in SwiftUI's hit testing with nothing written. Whether a build holds is read from the process, not from the
+  absence of the reason.
+- THE POINTER AT A HAND'S PACE. Eight drags in one turn of the main thread reset no cursor rectangle in between and never met
+  #36; `shotpress:slow|x,y|x,y` sends them 25 ms apart and resets after each.
+- A TAKE IS KEPT AS RECORDED (`-qp 0`). x264's key frame every 250 was a step 7 times the usual one in the frame differences,
+  in the whole window, and read as a break in the motion until it was seen at frames 250 and 500 of every take.
+- A BROKEN FRAME IS UNLIKE BOTH ITS NEIGHBOURS WHILE THEY ARE LIKE EACH OTHER (`linkmap.py check`). "Far from the frame before" also
+  counts every frame after one the recorder held.
+- THE CONTROL RUNS LEAVE CRASH REPORTS: `~/Library/Logs/DiagnosticReports/Omni-<date>*.ips` under the copy's bundle id
+  (io.hanxiao.omni.chaos), a hundred or so from this round.

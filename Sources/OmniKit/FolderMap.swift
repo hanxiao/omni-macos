@@ -281,15 +281,32 @@ public struct FolderMap: Sendable {
     private static func apart(_ step: Int) -> Float { 0.16 * pow(2, -Float(step) / 2) }
     private static let lastStep = 22
 
+    /// The picture in each cell of a step's grid, -1 for none. THE LAST STEPS' GRIDS ARE NEARLY ALL EMPTY: the cells
+    /// are a quarter as wide with every four steps, and two pictures close together wait to the last one, whose grid
+    /// is 18,000 cells a side. As arrays the steps of ANY folder's map were 2.6 GB written and 1.3 GB held at once
+    /// (2.5 with two files at one place), 0.7 s for 300 files. Past a million cells a grid is kept by cell.
+    private struct Cells {
+        private var all: [Int32]
+        private var some: [Int: Int32] = [:]
+        init(_ count: Int, holding files: Int) {
+            all = count <= 1 << 20 ? [Int32](repeating: -1, count: count) : []
+            if all.isEmpty { some.reserveCapacity(files) }
+        }
+        subscript(i: Int) -> Int32 {
+            get { all.isEmpty ? some[i] ?? -1 : all[i] }
+            set { if all.isEmpty { some[i] = newValue } else { all[i] = newValue } }
+        }
+    }
+
     private static func steps(_ at: [SIMD2<Float>], _ order: [Int32], _ pictured: [Bool], _ g: Grid) -> [UInt8] {
         var out = [UInt8](repeating: 255, count: at.count), shown: [Int32] = [], waiting = order.filter { pictured[Int($0)] }
         for step in 0 ... lastStep where !waiting.isEmpty {
             // A cell holds one picture at most, so what is too near a file is in the cells around its own.
             let gap = apart(step) * g.extent, cell = gap / Float(2).squareRoot(), n = Int((g.extent / cell).rounded(.up)) + 1
-            var grid = [Int32](repeating: -1, count: n * n)
+            var grid = Cells(n * n, holding: shown.count + waiting.count)
             func place(_ r: Int32) -> (Int, Int) {
                 let p = (at[Int(r)] - g.origin) / cell
-                return (min(n - 1, max(0, Int(p.x))), min(n - 1, max(0, Int(p.y))))
+                return (min(n - 1, max(0, Int(saturating: p.x))), min(n - 1, max(0, Int(saturating: p.y))))
             }
             for r in shown { let (x, y) = place(r); grid[y * n + x] = r }
             var left: [Int32] = []
@@ -319,6 +336,18 @@ public struct FolderMap: Sendable {
         /// Near enough to tell every file apart: each picture has its file's name under it.
         public var near = false
         public init() {}
+
+        /// As much of it as is `map`'s. A detail names places and rows by their number in the map it was worked out
+        /// for, and a view holds it a moment into the next map: SwiftUI runs `onChange` after the body that saw the
+        /// change, so the map of a folder with no places was drawn once with the names of the folder before it.
+        public func fitting(_ map: FolderMap) -> Detail {
+            let places = map.places.indices, rows = map.positions.indices
+            guard !names.allSatisfy(places.contains) || !pictures.allSatisfy({ rows.contains(Int($0)) }) else { return self }
+            var d = self
+            d.names = names.filter(places.contains)
+            d.pictures = pictures.filter { rows.contains(Int($0)) }
+            return d
+        }
     }
 
     /// The level whose places a map zoomed in this far names.

@@ -271,7 +271,7 @@ public enum FileExtractor {
         let bounds = page.bounds(for: .mediaBox)
         let maxSide = max(bounds.width, bounds.height)
         let scale = maxSide > 0 ? min(2.0, CGFloat(maxDimension) / maxSide) : 1.0
-        let w = Int(bounds.width * scale), h = Int(bounds.height * scale)
+        let w = Int(saturating: bounds.width * scale), h = Int(saturating: bounds.height * scale)   // the page's own word for its size
         guard w > 0, h > 0,
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(),

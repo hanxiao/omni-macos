@@ -369,7 +369,11 @@ moves to the Mac that may be searched, blue from this one and green to it, and r
 columns below are headed in the same two colours. The Macs are the system's own pictures, by model identifier
 (`com.apple.device-model-code`). Each Mac sets what is allowed on it and no other's (Han): the other side is shown as it
 last said, with checkmarks that are no controls. It stands still, with marks that point, under Reduce Motion, and stops
-while Settings is not the window in front (9% of a core with it in front, 0.2% behind).
+while Settings is not the window in front (9% of a core with it in front, 0.2% behind). Since 0.25.4 it is drawn as one
+picture of the whole map (`.drawingGroup()`): by itself the drawing's layer followed the lights' glow and stood 16 points
+aside for a frame, twice for every light (ui.md, "A part with no middle, the map that stood aside"). The README's picture
+of it: `Tools/readme/linkmap.sh <new scratch>` (three copies linked as here, the Air's Settings recorded), then
+`uv run Tools/readme/linkmap.py <scratch>`.
 
 Run through three renamed copies: asked, Not Now, Decline and Back from either side, the code typed with the Link window
 closed, the user's choice of way, a file fetched through Mini byte for byte, and the Mini, then the Studio, on 0.24.3

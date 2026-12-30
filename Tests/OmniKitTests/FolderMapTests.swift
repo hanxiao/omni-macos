@@ -11,6 +11,24 @@ final class FolderMapTests: XCTestCase {
         return c.enumerated().flatMap { k, v in (0 ..< v.1).map { i in ProjectionPoint(position: v.0 + SIMD2(r() + r(), r() + r()), path: "/m/\(k)/\(i).png", kind: kind) } }
     }
 
+    /// Two files at one place wait for a step fine enough to tell them apart, and there is none: one is pictured and
+    /// the other never. The grids of the steps they wait through are kept by cell (as arrays they were 2.5 GB at once).
+    func testTwoFilesAtOnePlaceWaitToTheLastStep() {
+        var pts = clusters([([0, 0], 2000), ([70, 10], 1000)])
+        pts.append(ProjectionPoint(position: pts[0].position, path: "/m/copy.png", kind: "image"))
+        let m = FolderMap.make(pts, vectors: [], dim: 0, words: nil)
+        XCTAssertEqual(m.positions[0], m.positions[3000])
+        let pair = [m.from[0], m.from[3000]].sorted()
+        XCTAssertEqual(pair[1], 23, "the second of two at one place is never apart from the first")
+        XCTAssertLessThan(pair[0], 23)
+        // Everything else is pictured at some step, each cell of a step holding one.
+        XCTAssertEqual(m.from.filter { $0 > 23 }.count, 0)
+        for step in [0, 6, 12] {
+            let shown = m.from.indices.filter { m.from[$0] <= UInt8(step) }
+            XCTAssertEqual(Set(shown.map { "\(m.positions[$0])" }).count, shown.count, "two pictures at one place by step \(step)")
+        }
+    }
+
     func testIslandsAreGatheredAndWhatIsNearWhatInsideOneStays() {
         let pts = clusters([([0, 0], 300), ([60, 4], 200), ([-20, 70], 120), ([90, 90], 40)])
         let m = FolderMap.make(pts, vectors: [], dim: 0, words: nil)
