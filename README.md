@@ -198,7 +198,12 @@ discover each other on the local network, over direct Wi-Fi, or connect by addre
 Omni uses the connection that measures best. A Mac linked with two others can connect them
 (Relay for linked Macs, in Settings) without being able to read what they send. A Mac shares from
 another network only when its Allow from Other Networks is on. The link uses TLS 1.3 with keys pinned
-at pairing.
+at pairing. Settings > Linked Macs draws the Macs and the way to each, and what each allows the other.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/linked-macs-dark.webp">
+  <img src="docs/assets/readme/linked-macs-light.webp" width="440" alt="Settings, Linked Macs: a MacBook Air, a Mac Studio that relays and a MacBook Pro reached through it, lights moving along the lines between them">
+</picture>
 
 ### Neural Engine (ANE)
 
