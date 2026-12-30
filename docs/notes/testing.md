@@ -1115,4 +1115,6 @@ the guest's window server draws it; no Screen Recording grant is involved, the a
 - A BROKEN FRAME IS UNLIKE BOTH ITS NEIGHBOURS WHILE THEY ARE LIKE EACH OTHER (`linkmap.py check`). "Far from the frame before" also
   counts every frame after one the recorder held.
 - THE CONTROL RUNS LEAVE CRASH REPORTS: `~/Library/Logs/DiagnosticReports/Omni-<date>*.ips` under the copy's bundle id
-  (io.hanxiao.omni.chaos), a hundred or so from this round.
+  (io.hanxiao.omni.chaos), 25 from this round's hundred or so deaths.
+- THE RELEASE IS PROBED AS IT IS DOWNLOADED: the notarized DMG's app, renamed (`Scripts/chaos-app.sh`), through the three
+  probes. 0.25.4: `died: 0` in each.
