@@ -3,7 +3,7 @@
   "name": "io.github.hanxiao/omni",
   "title": "Omni for Mac",
   "description": "Local semantic search of the files on your Mac: documents, code, scans, photos, audio and video.",
-  "version": "0.25.3",
+  "version": "0.25.4",
   "websiteUrl": "https://hanxiao.io/omni/",
   "repository": {
     "url": "https://github.com/hanxiao/omni-macos",
@@ -21,8 +21,8 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/hanxiao/omni-macos/releases/download/v0.25.3/omni-mcp-0.25.3.mcpb",
-      "version": "0.25.3",
+      "identifier": "https://github.com/hanxiao/omni-macos/releases/download/v0.25.4/omni-mcp-0.25.4.mcpb",
+      "version": "0.25.4",
       "fileSha256": "17c6ed740594336ef1eb5619620258424e93bfc02855b7af8f56400908843cde",
       "transport": {
         "type": "stdio"
