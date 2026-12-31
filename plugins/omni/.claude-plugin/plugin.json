@@ -1,6 +1,6 @@
 {
   "name": "omni-macos",
-  "version": "0.26.0",
+  "version": "0.26.1",
   "description": "Search the files on this Mac by meaning: documents, code, scans, photos, recordings and videos, down to the page, line or moment. Needs the free Omni app.",
   "author": {
     "name": "Han Xiao",
