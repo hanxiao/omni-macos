@@ -5709,3 +5709,11 @@ AFTER, the same scans and the same writes.
   ledger does not have), through the lane. To check there, read only: scanned PDFs with a text row,
   `SELECT count(*), sum(EXISTS (SELECT 1 FROM occurrence o JOIN chunk c ON c.id = o.chunk_id WHERE o.file_id = f.id AND
   c.kind = 0)) FROM files f WHERE f.kind = 2 AND f.name LIKE '%.pdf'` (672 and 40 on 2026-12-31).
+- AND THERE, the same day, 0.26.1 installed at 8:09 with his agents writing as before (20 to 30 file changes waiting each
+  time, the pass cancelled about every 40 s, about 680,000 files walked each time): 40 with text at the update, 56 after two
+  minutes, 73 after nine, 88 after twelve, 421 after fourteen, 631 after eighteen, and `lane_owed` cleared. The 41 others are
+  in the ledger as read: nothing on them to read (22 of 429 in the test's folder). The slow ten minutes were not a wait:
+  sampled across a cancel, the lane's thread was inside Vision's recognition for 85% of the samples and drawing a page for
+  12%, and four of the scans hold 239 to 362 pieces of text where the median holds 2. A scan of several hundred pages
+  stands in front of the short ones behind it. Shortest first was not done: it changes which scans wait, not when the last
+  one is read.
