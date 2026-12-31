@@ -65,7 +65,7 @@
    "items": [
     {
      "q": "How do I search?",
-     "a": "Press ⌘F to focus the search field and describe what you are looking for. Results update as you type; turn off Search as you type in Settings > Performance to search only on ↩.",
+     "a": "Press ⌘F to focus the search field and describe what you are looking for. Results update as you type; turn off Search as you type in Settings > General to search only on ↩.",
      "shortcut": "⌘F"
     },
     {
@@ -75,17 +75,17 @@
     },
     {
      "q": "Can I search with a file or image instead of text?",
-     "a": "Yes. Drag a file, image, or text onto the results area, paste one with ⌘V, or choose File > Search by a File... (⇧⌘O). A \"Searching by\" chip shows the source; its X clears it.",
+     "a": "Yes. Drag a file, image, or text onto the results area, paste one with ⌘V, or choose File > Search by File... (⇧⌘O). A \"Searching by\" chip shows the source; its X clears it.",
      "shortcut": "⇧⌘O"
     },
     {
      "q": "How do I find files similar to a result?",
-     "a": "Select the result and press ⌥⌘F, or right-click and choose Find similar. The chip then reads \"Similar to\".",
+     "a": "Select the result and press ⌥⌘F, or right-click and choose Find Similar. The chip then reads \"Similar to\".",
      "shortcut": "⌥⌘F"
     },
     {
      "q": "Why are some results stacked?",
-     "a": "Identical copies of a file always collapse into one result, and near-identical files do too by default. Show copies expands a stack; turn off Stack near-identical results in Settings > Performance to stack only identical copies.",
+     "a": "Identical copies of a file always collapse into one result, and near-identical files do too by default. Show N Copies expands a stack; turn off Stack near-identical results in Settings > General to stack only identical copies.",
      "shortcut": ""
     }
    ]
@@ -105,12 +105,12 @@
     },
     {
      "q": "How do I search for text that looks like a filter?",
-     "a": "A qualifier needs a known key and a value right after the colon, so 12:30, URLs, and \"type: theory\" stay in the query. When the query does contain a qualifier, As plain query in the filter menu embeds the text exactly as typed.",
+     "a": "A qualifier needs a known key and a value right after the colon, so 12:30, URLs, and \"type: theory\" stay in the query. When the query does contain a qualifier, As Plain Query in the filter menu embeds the text exactly as typed.",
      "shortcut": ""
     },
     {
      "q": "What does the filter menu do?",
-     "a": "The funnel button next to the results filters by file type, folder, extension, date, and relevance, and writes the result back into the search field as qualifiers. Clear filters resets them.",
+     "a": "The funnel button next to the results filters by file type, folder, extension, date, and relevance, and writes the result back into the search field as qualifiers. Clear Filters resets them.",
      "shortcut": ""
     },
     {
@@ -130,12 +130,12 @@
     },
     {
      "q": "What is on a result's context menu?",
-     "a": "Open, Quick Look, Transcribe, Find similar, Generate Tags, Reveal in Finder (⇧⌘R), Copy path (⌥⌘C), Share, Move to Trash (⌘⌫), and Ignore folder. Most are also in the File menu, where the shortcuts work.",
+     "a": "Open, Quick Look, Transcribe, Find Similar, Generate Tags, Show in Finder (⇧⌘R), Copy Path (⌥⌘C), Share..., Move to Trash (⌘⌫), and Ignore Folder. Most are also in the File menu, where the shortcuts work.",
      "shortcut": ""
     },
     {
      "q": "How do I change the view or sort order?",
-     "a": "⌘1 for gallery, ⌘2 for list. View > Sort by, or the toolbar, sorts by Relevance (default), Name, or Date modified.",
+     "a": "⌘1 for gallery, ⌘2 for list. View > Sort By, or the toolbar, sorts by Relevance (default), Name, or Date Modified.",
      "shortcut": "⌘1 / ⌘2"
     },
     {
@@ -160,7 +160,7 @@
     },
     {
      "q": "How do I pause or remove a folder?",
-     "a": "Right-click it: Pause this folder stops indexing it and keeps its files searchable; Remove from Omni drops its files from the index. Removing a subfolder adds an ignore rule instead.",
+     "a": "Right-click it: Pause Indexing stops indexing it and keeps its files searchable; Remove from Omni drops its files from the index. Removing a subfolder adds an ignore rule instead.",
      "shortcut": ""
     },
     {
@@ -185,7 +185,7 @@
     },
     {
      "q": "How do I exclude files or types?",
-     "a": "Settings > Files turns whole file types on or off and chooses whether iCloud files that are not downloaded are skipped. Settings > Content has minimum sizes per type and ignore rules in .gitignore syntax. A .omniignore file inside a folder applies its rules to that folder only.",
+     "a": "Settings > Files turns whole file types on or off, chooses whether iCloud files that are not downloaded are skipped, and has minimum sizes per type and ignore rules in .gitignore syntax. A .omniignore file inside a folder applies its rules to that folder only.",
      "shortcut": ""
     }
    ]
@@ -248,7 +248,7 @@
    "items": [
     {
      "q": "What are image and video tags?",
-     "a": "Short labels such as \"cat, couch, crib\", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings > Content.",
+     "a": "Short labels such as \"cat, couch, crib\", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings > Models.",
      "shortcut": ""
     },
     {
@@ -283,7 +283,7 @@
     },
     {
      "q": "Are transcripts cached?",
-     "a": "Yes. Pages are saved as Markdown and reused until the file or the model changes. The cache location and switch are in Settings > OCR.",
+     "a": "Yes. Pages are saved as Markdown and reused until the file or the model changes. The cache location and switch are in Settings > Models.",
      "shortcut": ""
     }
    ]
@@ -303,7 +303,7 @@
     },
     {
      "q": "How do I control what is recorded?",
-     "a": "Settings > History: Add searches to history (Automatically, When I press Return, or Only when I bookmark), Save serving history for agent and API searches, and Keep history for 3, 7 or 14 days, 1 month (the default), or forever. Clear... removes all recents and keeps bookmarks.",
+     "a": "Settings > General, under History: Add searches to history (Automatically, When I press Return, or Only when I bookmark), Save serving history for agent and API searches, and Keep history for 3, 7 or 14 days, 1 month (the default), or forever. Clear... removes all recents and keeps bookmarks.",
      "shortcut": ""
     }
    ]
@@ -323,12 +323,12 @@
     },
     {
      "q": "What is left out of screenshots?",
-     "a": "Omni's own windows, the pointer, and the apps you add under Settings > Files > Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.",
+     "a": "Omni's own windows, the pointer, and the apps you add under Settings > Capture > Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.",
      "shortcut": ""
     },
     {
      "q": "How do I browse and delete screenshots?",
-     "a": "Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear on the sidebar row's context menu removes everything.",
+     "a": "Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear Screenshots... on the sidebar row's context menu removes everything.",
      "shortcut": "⌘="
     },
     {
@@ -338,7 +338,7 @@
     },
     {
      "q": "How much disk do screenshots use?",
-     "a": "Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Files > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.",
+     "a": "Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Capture > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.",
      "shortcut": ""
     },
     {
@@ -363,8 +363,13 @@
    "items": [
     {
      "q": "How is Settings organized?",
-     "a": "Seven tabs: Files, Content, Performance, Storage, OCR, History, and Serving.",
+     "a": "Eight tabs: General, Files, Capture, Models, Performance, Storage, Linked Macs, and Serving.",
      "shortcut": "⌘,"
+    },
+    {
+     "q": "Which languages is Omni in?",
+     "a": "English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French and Spanish. Omni follows your Mac's language; to choose another, use the menu on the welcome screen or Settings > General > Language. Search is not tied to it: you can ask in any language and find files written in any other.",
+     "shortcut": ""
     },
     {
      "q": "How do I trade indexing speed for detail?",
@@ -372,13 +377,13 @@
      "shortcut": ""
     },
     {
-     "q": "What does Maximum memory do?",
-     "a": "It caps the memory the models and their buffer cache use, not the whole app. The first-launch default is 40% of RAM, between 2 and 6 GB; Off means unlimited. A live breakdown of Omni's memory is shown below it.",
+     "q": "What does Indexing headroom do?",
+     "a": "The memory indexing may use on top of what the model and the index need: from none up to 3 GB, 1 GB by default (1.5 GB with v5.1-omni-small). With less, indexing works in smaller batches and takes longer; none still works. It is in Settings > Performance under Memory, below what Omni is using now.",
      "shortcut": ""
     },
     {
      "q": "Which embedding models are available?",
-     "a": "v5.1-omni-nano, the default, and v5.1-omni-small, which finds more and indexes more slowly. Choose on first launch or in Settings > Storage; switching between the two rebuilds the index. If you have v5, the same place offers the upgrade to v5.1, which indexes only pictures, videos and recordings again.",
+     "a": "v5.1-omni-nano, the default, and v5.1-omni-small, which finds more and indexes more slowly. Choose on first launch or in Settings > Models; switching between the two rebuilds the index. If you have v5, the same place offers the upgrade to v5.1, which indexes only pictures, videos and recordings again.",
      "shortcut": ""
     },
     {
@@ -393,7 +398,7 @@
     },
     {
      "q": "What does Use the Neural Engine (ANE) do?",
-     "a": "It moves embedding to the Neural Engine and the index scan to the CPU, so Omni leaves the GPU to other apps. Turn it on in Settings > Performance. The first time, each kind of file moves over as its program is prepared.",
+     "a": "It moves embedding to the Neural Engine and the index scan to the CPU, so Omni leaves the GPU to other apps. Turn it on in Settings > Models. The first time, each kind of file moves over as its program is prepared.",
      "shortcut": ""
     },
     {
@@ -443,7 +448,7 @@
     },
     {
      "q": "Is there a command line?",
-     "a": "Yes. omni search \"invoice from february\" searches through the running app, starting it if needed, so no model is loaded twice. omni tools lists the tools, omni <tool> --help shows their options, and --json gives raw output. It ships inside Omni.app; Settings > Serving > Install puts it on your PATH. It talks to the app over a private socket, so Serving does not need to be on."
+     "a": "Yes. omni search \"invoice from february\" searches through the running app, starting it if needed, so no model is loaded twice. omni tools lists the tools, omni <tool> --help shows their options, and --json gives raw output. It ships inside Omni.app; Settings > Serving > Install... puts it on your PATH. It talks to the app over a private socket, so Serving does not need to be on."
     },
     {
      "q": "Which embedding APIs are supported?",

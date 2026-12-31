@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Omni for Mac：Macのファイルを意味で検索</title>
+  <meta name="description" content="書類、コード、スキャン、写真、録音、ビデオを、どの言語でも意味で検索する無料のオープンソースアプリ。Mac上で動き、AIエージェント向けのMCPサーバにもなります。" />
+  <link rel="canonical" href="https://hanxiao.io/omni/ja/" /><!-- build:alt -->
+  <link rel="alternate" hreflang="en" href="https://hanxiao.io/omni/" />
+  <link rel="alternate" hreflang="zh-Hans" href="https://hanxiao.io/omni/zh-hans/" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://hanxiao.io/omni/zh-hant/" />
+  <link rel="alternate" hreflang="ja" href="https://hanxiao.io/omni/ja/" />
+  <link rel="alternate" hreflang="ko" href="https://hanxiao.io/omni/ko/" />
+  <link rel="alternate" hreflang="de" href="https://hanxiao.io/omni/de/" />
+  <link rel="alternate" hreflang="fr" href="https://hanxiao.io/omni/fr/" />
+  <link rel="alternate" hreflang="es" href="https://hanxiao.io/omni/es/" />
+  <link rel="alternate" hreflang="x-default" href="https://hanxiao.io/omni/" /><!-- /build:alt -->
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Omni for Mac" />
+  <meta property="og:title" content="Omni for Mac：Macのファイルを意味で検索" />
+  <meta property="og:description" content="書類、コード、写真、録音、ビデオを、説明するだけで見つけられます。無料のオープンソースで、すべてMacの中で動きます。" />
+  <meta property="og:url" content="https://hanxiao.io/omni/ja/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta property="og:image:alt" content="Omniのウインドウ。「湖に浮かぶボート」と検索した結果、ボートの写真と絵画が表示されています" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/png" href="../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../assets/site.css?v=33b3e542" />
+  <link rel="preload" as="image" href="../assets/clips/boats-light.webp?v=7b19a146" media="(min-width: 760.02px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-dark.webp?v=4e11c138" media="(min-width: 760.02px) and (prefers-color-scheme: dark)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-light-phone.webp?v=24282f9c" media="(max-width: 760px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-dark-phone.webp?v=47208c7f" media="(max-width: 760px) and (prefers-color-scheme: dark)" fetchpriority="high" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://hanxiao.io/omni/#app",
+        "name": "Omni",
+        "alternateName": ["Omni for Mac", "omni-macos"],
+        "description": "ファイルの中身から目的のものを見つけるMacアプリ。書類、コード、PDF、スライド、スプレッドシート、写真、録音、ビデオを、どの言語でも検索できます。検索、インデックス作成、OCRはMac上で動きます。エージェントも、コマンドライン、MCP、HTTPから同じ検索を使えます。",
+        "url": "https://hanxiao.io/omni/",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "macOS 14 or later",
+        "processorRequirements": "Apple silicon",
+        "softwareVersion": "0.23.1",
+        "dateModified": "2026-12-23",
+        "downloadUrl": "https://hanxiao.io/omni/Omni-0.23.1.dmg",
+        "releaseNotes": "https://github.com/hanxiao/omni-macos/releases",
+        "isAccessibleForFree": true,
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": ["GPUまたはNeural Engine（ANE）で動作", "どの言語でも意味で検索", "結果はページ、行、スライド、セル範囲、時点で示されます", "ファイルから検索して、似たファイルを見つける", "OCRでマークダウンに", "リンクしたMacをまとめて検索", "検索できるスクリーンショットのタイムライン", "フォルダマップ", "コマンドライン、MCPサーバ、HTTP API"],
+        "screenshot": "https://hanxiao.io/omni/assets/clips/boats-light.webp",
+        "image": "https://hanxiao.io/omni/assets/icon.png",
+        "author": { "@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/" },
+        "sameAs": ["https://github.com/hanxiao/omni-macos", "https://arxiv.org/abs/2608.05543"]
+      }
+    ]
+  }
+  </script>
+  <script type="application/ld+json" id="faq-ld">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "データがMacの外に出ることはありますか？", "acceptedAnswer": {"@type": "Answer", "text": "インデックス作成、検索、タグ付け、OCRでは出ません。どれもMac上で動くからです。ネットワークを使うのは、モデルのダウンロード、1日1回の新しいバージョンの確認、そしてリンクしたMacとの直接・暗号化された通信だけです。ベンチマークの計測時間は、“結果を共有”をオンにしたときだけ送信されます。ネットワークをオフにしても、それ以外はすべて動き続けます。"}}, {"@type": "Question", "name": "SpotlightとOmniの違いは何ですか？", "acceptedAnswer": {"@type": "Answer", "text": "Spotlightは、アプリ名やファイル名、正確な単語をすばやく探すのが得意です。Omniは入力した言葉の意味と、各ファイルの中身を比べます。だから写真は写っているものから、録音は話されている内容から、別の言語で書かれたメモも見つけられ、ページや行、時点まで示します。2つは並べて使えます。"}}, {"@type": "Question", "name": "OmniはどのMacで動きますか？", "acceptedAnswer": {"@type": "Answer", "text": "Appleシリコン（M1以降）を搭載し、macOS 14以降のMacです。オプションの判定モデルには32 GB以上のメモリが必要です。"}}, {"@type": "Question", "name": "初回起動時に何がダウンロードされますか？", "acceptedAnswer": {"@type": "Answer", "text": "このプロジェクトのGitHubのリリースから埋め込みモデルをダウンロードします（取得できない場合はHugging Faceを使用）。Nano（0.4 GB）かSmall（1.3 GB）です。音を扱う部分（0.8 GB）は、フォルダに録音やビデオが入ると続けてダウンロードされます。OCRモデル（4.5 GB）と判定モデル（16.1 GB、メモリ32 GB以上のMac向け）は任意です。途中で中断したダウンロードは、止まった所から再開します。すべて~/Library/Application Support/Omniに保存されます。"}}, {"@type": "Question", "name": "最初のインデックス作成にはどのくらいかかりますか？", "acceptedAnswer": {"@type": "Answer", "text": "Macとファイル次第です。ベンチマークでは、M4が1秒にテキストファイル約13個、または写真約10枚を読み込むので、写真1万枚なら約16分かかります。M3 Ultraなら同じ量を3分未満で終えます。インデックス作成中も検索でき、2回目以降は新規・変更のあるファイルだけを読みます。"}}, {"@type": "Question", "name": "Claude CodeやほかのMCPクライアントに接続するには？", "acceptedAnswer": {"@type": "Answer", "text": "“設定” > “サービス”でMCPをクリックすると、設定例が表示されます。例：claude mcp add --transport http omni http://127.0.0.1:51234/mcp。Claude Desktopの場合は、最新リリースの.mcpbファイルからOmniをインストールします。サーバは不要です。"}}, {"@type": "Question", "name": "Omniはいくらですか？", "acceptedAnswer": {"@type": "Answer", "text": "無料です。コードはApache 2.0でオープンソースです。モデルの重みはCC BY-NC 4.0で、非商用の利用が対象です。"}}, {"@type": "Question", "name": "Omniを削除するには？", "acceptedAnswer": {"@type": "Answer", "text": "Omniを終了し、“アプリケーション”フォルダからゴミ箱にドラッグします。モデル、インデックス、キャッシュは~/Library/Application Support/Omniに入っているので、このフォルダも削除してください。インデックス作成で自分のファイルが変更されることはありません。"}}]}</script>
+</head>
+<body data-t-copy="コピー" data-t-copied="コピーしました" data-t-pause="デモを一時停止" data-t-play="デモを再生" data-t-send="自分のMacに送る" data-t-send-short="Macに送る" data-t-link-copied="リンクをコピーしました。Macで開いてください。" data-t-downloading="ダウンロード中です。ディスクイメージを開いて、Omniを“アプリケーション”フォルダにドラッグしてください。">
+  <a class="skip" href="#main">本文へスキップ</a>
+  <header class="bar" id="bar">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+      <nav aria-label="ページ"><!-- build:menu --><a href="../films/" hreflang="en">ビデオ</a><a href="../guides/" hreflang="en">ガイド</a><a href="help/">ヘルプ</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a><!-- /build:menu --></nav>
+      <!-- build:lang --><details class="lang" translate="no"><summary aria-label="言語" title="言語"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6"/><path d="M1.4 8h13.2M8 1.4c2.1 2 3.1 4.2 3.1 6.6S10.1 12.6 8 14.6C5.9 12.600 4.9 10.4 4.9 8S5.9 3.4 8 1.4z"/></svg><span>日本語</span></summary><div class="lang-menu"><a href="../" lang="en" hreflang="en" data-lang="en">English</a><a href="../zh-hans/" lang="zh-Hans" hreflang="zh-Hans" data-lang="zh-hans">简体中文</a><a href="../zh-hant/" lang="zh-Hant" hreflang="zh-Hant" data-lang="zh-hant">繁體中文</a><a href="../ja/" lang="ja" hreflang="ja" aria-current="true" data-lang="ja">日本語</a><a href="../ko/" lang="ko" hreflang="ko" data-lang="ko">한국어</a><a href="../de/" lang="de" hreflang="de" data-lang="de">Deutsch</a><a href="../fr/" lang="fr" hreflang="fr" data-lang="fr">Français</a><a href="../es/" lang="es" hreflang="es" data-lang="es">Español</a></div></details><!-- /build:lang -->
+      <a class="btn go small" data-dl href="../Omni-0.23.1.dmg">ダウンロード</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div class="wrap">
+        <div class="hero-text">
+          <h1 id="title">Macを、<br />意味で検索。</h1>
+          <p class="lede">書類、写真、オーディオ、ビデオ。<strong>すべてMacのGPUまたはNeural Engine（ANE）で動きます。</strong></p>
+          <div class="actions">
+            <a class="btn go" data-dl href="../Omni-0.23.1.dmg">Mac版をダウンロード</a>
+            <a class="btn plain" href="https://github.com/hanxiao/omni-macos"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHubのソース</a>
+            <div class="cmd brew"><code>brew install omni</code><button data-copy>コピー</button></div>
+          </div>
+          <p class="fine" id="dl-note" role="status">無料のオープンソースです。<span class="dl-ver">v0.23.1</span>はAppleシリコン向け、macOS 14以降に対応。</p>
+        </div>
+
+        <div class="demo" id="demo">
+          <div class="mole mole-in" aria-hidden="true"><img src="../assets/mole-peek.webp?v=2396e35a" width="520" height="324" alt="" /></div>
+          <div class="mole mole-paws" aria-hidden="true"><img src="../assets/mole-paws.webp?v=bac03f75" width="520" height="52" alt="" /></div>
+          <div class="win" id="win">
+            <picture>
+              <source media="(max-width: 760px) and (prefers-color-scheme: dark)" srcset="../assets/clips/boats-dark-phone.webp?v=47208c7f" width="1024" height="1120" />
+              <source media="(max-width: 760px)" srcset="../assets/clips/boats-light-phone.webp?v=24282f9c" width="1024" height="1120" />
+              <source media="(prefers-color-scheme: dark)" srcset="../assets/clips/boats-dark.webp?v=4e11c138" />
+              <img src="../assets/clips/boats-light.webp?v=7b19a146" width="2240" height="1400" alt="Omniのウインドウ。検索フィールドには「湖に浮かぶボート」と入力され、結果にはボートの写真とマネの絵画『ボート』が、それぞれ関連度のパーセントとともに並んでいます" fetchpriority="high" />
+            </picture>
+          </div>
+          <div class="asks" role="tablist" aria-label="デモで見られる検索">
+            <button class="ask" role="tab" aria-selected="true" data-clip="boats"><b translate="no">rowing boats on a lake</b><small>写真</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="ferry" data-left><b translate="no">what time is the ferry</b><small>ボイスメモ</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="table" data-left><b translate="no">who sits at which table</b><small>スプレッドシート</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="chinese"><b translate="no" lang="zh">雪山倒映在湖里</b><small>どんな言語でも</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="rocket"><b translate="no">rocket lifting off</b><small>ビデオ</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="attention" data-left><b translate="no">how does attention scale</b><small>論文</small><i></i></button>
+          </div>
+          <div class="says">
+            <p id="says" aria-live="polite"><b>写真のファイル名はIMG_2047とIMG_2052。</b>Omniは写真に写っているものを見分け、マネの絵画も見つけました。</p>
+            <template id="says-all">
+              <p data-clip="boats"><b>写真のファイル名はIMG_2047とIMG_2052。</b>Omniは写真に写っているものを見分け、マネの絵画も見つけました。</p>
+              <p data-clip="ferry"><b>時刻はボイスメモの中で声に出して言われているだけ。</b>スペースキーでクイックルックが開きます。</p>
+              <p data-clip="table"><b>Excelのゲストリスト。</b>検索結果にはシート名とセル、そして行の中身が表示されます。</p>
+              <p data-clip="chinese"><b>中国語で尋ねた「湖に映る雪山」。</b>質問とファイルに共通の言語は要りません。</p>
+              <p data-clip="rocket"><b>NASAのアポロ11号打ち上げの映像。</b>写っている内容から見つけました。</p>
+              <p data-clip="attention"><b>「Attention Is All You Need」の6ページ目。</b>質問に答えるほかの該当箇所も一緒に表示されています。</p>
+            </template>
+            <button class="hold" id="hold" aria-label="デモを一時停止" aria-pressed="false"><svg class="pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zM7 1h3v10H7z"/></svg><svg class="play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1v10l8-5z"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="places" aria-labelledby="places-title">
+      <div class="wrap">
+        <h2 id="places-title">結果は、ファイルの中の場所を指します</h2>
+        <p class="intro">開けば、そこへ直行。プレビューなら該当する言葉が強調されたページ、エディタならその行、QuickTime Playerならその秒から始まります。</p>
+        <table class="rows">
+          <thead><tr><th scope="col">種類</th><th scope="col">対応形式</th><th scope="col">結果に表示されるもの</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">テキストとコード</th><td>マークダウン、プレーンテキスト、LaTeX、JSON、YAML、HTML、CSV、ソースファイル</td><td class="at"><span class="pin">340行目</span></td></tr>
+            <tr><th scope="row">PDF</th><td>テキスト付き、スキャン済み、または両方が1つのファイルに</td><td class="at"><span class="pin">6ページ目</span></td></tr>
+            <tr><th scope="row">スライド</th><td>PowerPoint。文字でも、スライドの見た目でも検索できます</td><td class="at"><span class="pin">スライド4</span></td></tr>
+            <tr><th scope="row">スプレッドシート</th><td>Excel、Numbers</td><td class="at"><span class="pin">Guests A12:E21</span></td></tr>
+            <tr><th scope="row">書類</th><td>Word、Pages、Keynote、RTF、ODT</td><td class="at">一致した該当箇所</td></tr>
+            <tr><th scope="row">ビデオ</th><td>MP4、MOV、M4V、MKV、WebM、AVI、MPEG</td><td class="at"><span class="pin">0:47時点のフレーム</span>または<span class="pin">1:00時点の音声</span></td></tr>
+            <tr><th scope="row">オーディオ</th><td>MP3、WAV、M4A、AAC、FLAC、OGG、AIFF、CAF</td><td class="at"><span class="pin">2:10時点のオーディオ</span></td></tr>
+            <tr><th scope="row">画像</th><td>PNG、JPEG、HEIC、WebP、GIF、TIFF、BMP、“写真”ライブラリ</td><td class="at">画像と、写っているもののタグ</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">ほかにできること</h2>
+        <div class="cards">
+          <article class="card">
+            <div class="say"><h3>ファイルで検索</h3><p>検索フィールドにファイルをドロップするか、結果のメニューから“類似項目を検索”を選びます。夕日の写真が1枚あれば、ほかの写真も見つかります。</p></div>
+            <div class="crop" data-loop="similar"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/similar-dark.webp?v=20493637" /><img src="../assets/clips/similar-light.webp?v=7b140cc2" width="2240" height="1400" loading="lazy" alt="IMG_2054.jpgに類似した結果：水、ボート、夕暮れの光の写真が10枚。最も近いのは76%" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>スキャンをマークダウンに変換</h3><p>ページ、そのマークダウン、仕上がったテキストが並んで表示され、表や数式も含まれます。このページはM3 Ultraで3秒でした。</p></div>
+            <div class="crop wide" data-loop="ocr"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/ocr-dark.webp?v=d723bc64" /><img src="../assets/clips/ocr-light.webp?v=c85bf50c" width="2240" height="1400" loading="lazy" alt="OCRワークスペース：スキャンした配布資料、そのマークダウンソース、レンダリングされた結果" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>画面に映っていたものに戻る</h3><p>スクリーンショットをオンにすると、Omniは直近30日分をタイムラインに残し、スクラブしたり検索したりできます。撮影したものの一部をドラッグして、その部分で検索することもできます。オンにするまではオフです。</p></div>
+            <div class="crop" data-loop="timeline"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/timeline-dark.webp?v=53acbbc2" /><img src="../assets/clips/timeline-light.webp?v=3abc5484" width="2240" height="1400" loading="lazy" alt="スクリーンショットのタイムライン：その日の1枚が上部に大きく表示され、下のトラックには撮影ごとの点が並んでいます" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>フォルダをマップとして見る</h3><p>同じことを扱ったファイルが集まって1つの場所になり、Omniがそこに名前を付けます。拡大するとその中の場所が現れ、ファイルをクリックすると、それに最も似た10個のファイルが表示されます。</p></div>
+            <div class="crop"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/map-dark.webp?v=cc6671ed" /><img src="../assets/clips/map-light.webp?v=31b5c650" width="2240" height="1400" loading="lazy" alt="フォルダのマップ：ファイルの島々に場所がいくつもあり、それぞれに名前と画像が付いています" /></picture></div>
+          </article>
+        </div>
+        <dl class="more">
+          <div><dt>フィルタ</dt><dd>検索の言葉に<code>type:image</code>、<code>in:Documents</code>、<code>date:month</code>、<code>-ext:pdf</code>を混ぜて入力します。</dd></div>
+          <div><dt>いつも最新</dt><dd>新しいファイル、変更、名前の変更、削除が、その場で反映されます。</dd></div>
+          <div><dt>コピー</dt><dd>同一のファイルとほぼ同一のファイルは、1つの結果にまとめられます。</dd></div>
+          <div><dt>フォルダ</dt><dd>Finderと同じように、閲覧、並べ替え、クイックルック、ファイルのドラッグアウトができます。</dd></div>
+          <div><dt>ショートカット、Siri</dt><dd>ショートカットから、音声で、あるいはアプリで選択したテキストから検索できます。</dd></div>
+          <div><dt>クリップボード</dt><dd>オンにすると、コピーした内容が保存され、検索できるようになります。</dd></div>
+          <div><dt>Neural Engine</dt><dd>スイッチ1つで、インデックス作成をGPUからNeural Engine（ANE）に移せます。テキストは20〜45%のエネルギーで済み、GPUは空いたままです。</dd></div>
+          <div><dt>判定</dt><dd>はい・いいえで答えたり、選択肢を選んだり、テキストを点数付けしたりするオプションモデルです。</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec" id="films" aria-labelledby="films-title">
+      <div class="wrap">
+        <h2 id="films-title">1分ほどのビデオを10本</h2>
+        <p class="intro">どれもOmniの機能を1つずつ、アプリの中で紹介し、その背景にある設計を説明します。<span class="in-en"> ビデオは英語で、字幕が付いています。</span></p>
+        <div class="films"><!-- build:films --><div class="film-box lead"><a class="film" href="../films/search-your-mac-by-meaning/" hreflang="en" data-film="../assets/films/search-your-mac-by-meaning.mp4?v=9863c644" data-vtt="../assets/films/search-your-mac-by-meaning.vtt?v=5edef4cb" aria-label="ビデオを再生：Macを意味で検索（57秒）"><img src="../assets/films/search-your-mac-by-meaning.webp?v=4259f1f9" width="1280" height="720" loading="lazy" alt="Macを意味で検索：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>0:57</span></a><div><h3><a href="../films/search-your-mac-by-meaning/" hreflang="en">Macを意味で検索</a></h3><p>写真、ページ、声、場面のどれも、説明するだけで見つかります。</p></div></div></div><div class="films nine"><div class="film-box"><a class="film" href="../films/search-inside-videos-and-recordings/" hreflang="en" data-film="../assets/films/search-inside-videos-and-recordings.mp4?v=8558b7e8" data-vtt="../assets/films/search-inside-videos-and-recordings.vtt?v=68b75b75" aria-label="ビデオを再生：ビデオと録音の中を検索（1分10秒）"><img src="../assets/films/search-inside-videos-and-recordings.webp?v=8e9dab66" width="1280" height="720" loading="lazy" alt="ビデオと録音の中を検索：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:10</span></a><div><h3><a href="../films/search-inside-videos-and-recordings/" hreflang="en">ビデオと録音の中を検索</a></h3><p>場面や一言を説明すると、ビデオのその箇所が開きます。</p></div></div><div class="film-box"><a class="film" href="../films/no-vector-database/" hreflang="en" data-film="../assets/films/no-vector-database.mp4?v=9f9da4f1" data-vtt="../assets/films/no-vector-database.vtt?v=e43ed278" aria-label="ビデオを再生：ベクトルデータベースは不要（1分9秒）"><img src="../assets/films/no-vector-database.webp?v=9affc6ae" width="1280" height="720" loading="lazy" alt="ベクトルデータベースは不要：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:09</span></a><div><h3><a href="../films/no-vector-database/" hreflang="en">ベクトルデータベースは不要</a></h3><p>どの質問でも、すべての該当箇所に目を通します。数値は1ビットで表します。</p></div></div><div class="film-box"><a class="film" href="../films/an-index-that-keeps-up/" hreflang="en" data-film="../assets/films/an-index-that-keeps-up.mp4?v=3f20771b" data-vtt="../assets/films/an-index-that-keeps-up.vtt?v=bcc7194b" aria-label="ビデオを再生：変化についていくインデックス（1分4秒）"><img src="../assets/films/an-index-that-keeps-up.webp?v=1e679dd2" width="1280" height="720" loading="lazy" alt="変化についていくインデックス：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:04</span></a><div><h3><a href="../films/an-index-that-keeps-up/" hreflang="en">変化についていくインデックス</a></h3><p>ファイルを保存すれば、今書いた文ですぐ検索できます。</p></div></div><div class="film-box"><a class="film" href="../films/scans-into-markdown/" hreflang="en" data-film="../assets/films/scans-into-markdown.mp4?v=fa600635" data-vtt="../assets/films/scans-into-markdown.vtt?v=4c22b509" aria-label="ビデオを再生：スキャンをマークダウンに（1分7秒）"><img src="../assets/films/scans-into-markdown.webp?v=12acdd29" width="1280" height="720" loading="lazy" alt="スキャンをマークダウンに：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:07</span></a><div><h3><a href="../films/scans-into-markdown/" hreflang="en">スキャンをマークダウンに</a></h3><p>見出しも、表も、数式も。ページの横にテキストとして書き出されます。</p></div></div><div class="film-box"><a class="film" href="../films/a-folder-as-a-map/" hreflang="en" data-film="../assets/films/a-folder-as-a-map.mp4?v=f9974b24" data-vtt="../assets/films/a-folder-as-a-map.vtt?v=85b8bfc3" aria-label="ビデオを再生：フォルダをマップに（1分7秒）"><img src="../assets/films/a-folder-as-a-map.webp?v=0a1e6852" width="1280" height="720" loading="lazy" alt="フォルダをマップに：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:07</span></a><div><h3><a href="../films/a-folder-as-a-map/" hreflang="en">フォルダをマップに</a></h3><p>同じことを扱ったファイルが1つの場所にまとまり、名前が付きます。</p></div></div><div class="film-box"><a class="film" href="../films/rewind-your-screen/" hreflang="en" data-film="../assets/films/rewind-your-screen.mp4?v=4f5487fc" data-vtt="../assets/films/rewind-your-screen.vtt?v=07891a5a" aria-label="ビデオを再生：画面を巻き戻す（1分1秒）"><img src="../assets/films/rewind-your-screen.webp?v=6f03d486" width="1280" height="720" loading="lazy" alt="画面を巻き戻す：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:01</span></a><div><h3><a href="../films/rewind-your-screen/" hreflang="en">画面を巻き戻す</a></h3><p>火曜日に見たものを説明すれば、そこへ戻れます。</p></div></div><div class="film-box"><a class="film" href="../films/search-for-your-agents/" hreflang="en" data-film="../assets/films/search-for-your-agents.mp4?v=095ad88c" data-vtt="../assets/films/search-for-your-agents.vtt?v=b8e4ae03" aria-label="ビデオを再生：エージェントのための検索（1分）"><img src="../assets/films/search-for-your-agents.webp?v=227deb87" width="1280" height="720" loading="lazy" alt="エージェントのための検索：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:00</span></a><div><h3><a href="../films/search-for-your-agents/" hreflang="en">エージェントのための検索</a></h3><p>Claude Code、Codex、Cursorに、ページと該当箇所が返ります。</p></div></div><div class="film-box"><a class="film" href="../films/linked-macs/" hreflang="en" data-film="../assets/films/linked-macs.mp4?v=ee5786a7" data-vtt="../assets/films/linked-macs.vtt?v=8aa41e73" aria-label="ビデオを再生：1回の検索、すべてのMac（54秒）"><img src="../assets/films/linked-macs.webp?v=958555f8" width="1280" height="720" loading="lazy" alt="1回の検索、すべてのMac：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>0:54</span></a><div><h3><a href="../films/linked-macs/" hreflang="en">1回の検索、すべてのMac</a></h3><p>6桁のコードで2台のMacがリンクします。インデックスはそれぞれのMacに残ります。</p></div></div><div class="film-box"><a class="film" href="../films/search-on-the-neural-engine/" hreflang="en" data-film="../assets/films/search-on-the-neural-engine.mp4?v=9842f4dd" data-vtt="../assets/films/search-on-the-neural-engine.vtt?v=540b07be" aria-label="ビデオを再生：Neural Engineで（1分18秒）"><img src="../assets/films/search-on-the-neural-engine.webp?v=dfe192bc" width="1280" height="720" loading="lazy" alt="Neural Engineで：Omniのアイコンのモグラが登場する切り絵のシーン" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:18</span></a><div><h3><a href="../films/search-on-the-neural-engine/" hreflang="en">Neural Engineで</a></h3><p>エネルギーは半分未満、GPUは空きます。</p></div></div><!-- /build:films --></div>
+      </div>
+    </section>
+
+    <section class="sec" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <h2 id="agents-title">エージェントも同じ検索を使えます</h2>
+        <p class="intro">Claude Code、Codex、そのほかのエージェントも、ファイルを検索し、ページや行の単位で読み、スキャンを文字起こしできます。</p>
+        <div class="agents">
+          <dl class="ways">
+            <div><dt>エージェントに設定を頼む</dt><dd class="cmd"><code>Read https://hanxiao.io/omni/llms.txt and set up Omni as your local file search.</code><button data-copy>コピー</button></dd></div>
+            <div><dt>コマンドライン：どのシェルやエージェントからでも</dt><dd class="cmd"><code>omni search "invoice from february" --top-k 5</code><button data-copy>コピー</button></dd></div>
+            <div><dt>MCP：Claude Codeやその他のクライアント向け</dt><dd class="cmd"><code>claude mcp add --transport http omni http://127.0.0.1:51234/mcp</code><button data-copy>コピー</button></dd></div>
+            <div><dt>HTTP</dt><dd class="cmd"><code>curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february"}'</code><button data-copy>コピー</button></dd></div>
+            <div><dt>スキルファイル：スキルを読み込むエージェント向け</dt><dd class="cmd"><code>omni skill</code><button data-copy>コピー</button></dd></div>
+          </dl>
+          <p class="fine ways-note">“設定” > “サービス”で<code>omni</code>をPATHに追加し、MCPとHTTPをオンにできます。HTTPサーバは、OpenAI、Jina、Cohere、Geminiの埋め込みフォーマットにも対応しています。</p>
+          <div class="term" id="term" tabindex="0" aria-label="ターミナルのセッション"><pre><span class="p">$</span> <span class="c">omni search "who sits at which table" --top-k 1</span>
+<span class="o">1. ~/Documents/Work/wedding.xlsx  (text, 36%, <em>Guests A12:E21</em>)
+   Guests Name | Side | Table | Meal | RSVP Leo Kowalczyk | Bride
+   | 6 | Vegetarian | Yes Noah Kowalczyk | Bride | 6 | Vegetarian
+</span>
+<span class="p">$</span> <span class="c">omni read_file ~/Documents/Work/wedding.xlsx</span>
+<span class="o">Guests
+Name | Side | Table | Meal | RSVP
+Sofia Kowalczyk | Bride | 6 | Vegetarian | Yes
+Hugo Kowalczyk | Bride | 1 | Beef | Yes
+Elias Larsen | Bride | 8 | Vegetarian | No
+Ava Moreno | Bride | 4 | Vegetarian | Yes
+</span>
+<span class="p">$</span> <span class="c">omni search "rocket lifting off" --kinds video --top-k 1</span>
+<span class="o">1. ~/Movies/Apollo 11 launch.mp4  (video, 68%, 660x500, 1:00)
+   rocket, astronauts, launches, firing, explosion
+</span></pre></div>
+        </div>
+        <dl class="more tools">
+          <div><dt><code>search</code></dt><dd>フィルタとページングを備え、ファイルを意味で順位付けします。</dd></div>
+          <div><dt><code>search_inline</code></dt><dd>指定したファイルやフォルダの中の該当箇所を順位付けします。</dd></div>
+          <div><dt><code>read_file</code></dt><dd>ファイルをページ、行、オフセットで読み取ります。画像ファイルは画像として返ります。</dd></div>
+          <div><dt><code>file_status</code></dt><dd>ファイルがインデックス済みで最新の状態かを返します。</dd></div>
+          <div><dt><code>ocr</code></dt><dd>スキャンや画像をマークダウンに文字起こしします。</dd></div>
+          <div><dt><code>tag_image</code></dt><dd>画像に何が写っているかを短い言葉で返します。</dd></div>
+          <div><dt><code>decide</code></dt><dd>はいかいいえで答え、選択肢を選び、テキストを点数付けします。判定モデルが必要です。</dd></div>
+          <div><dt><code>get_linked_file</code></dt><dd>リンクしたMacからファイルをコピーします。</dd></div>
+          <div><dt><code>list_sources</code></dt><dd>インデックス対象のフォルダと“写真”のアルバムを一覧します。</dd></div>
+          <div><dt><code>add_source</code></dt><dd>追加します。<code>pause_source</code>と<code>remove_source</code>で、一時停止や削除もできます。</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap">
+        <h2 id="privacy-title">ネットワークを使うとき</h2>
+        <p class="intro">インデックス作成、検索、タグ付け、OCRはMac上で動きます。アカウントもアクセス解析もありません。ネットワークを使うのは次の場合だけで、それ以外には使いません。</p>
+        <table class="rows">
+          <thead><tr><th scope="col">いつ</th><th scope="col">内容</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">初回起動時</th><td>検索モデルをダウンロードします（0.4 GB、大きい方は1.3 GB）。音を扱う部分（0.8 GB）は、フォルダに録音やビデオが入ると続けてダウンロードされます。OCRモデルと判定モデルは任意のダウンロードです。</td></tr>
+            <tr><th scope="row">1日1回</th><td>このサイトに新しいバージョンがないか尋ね、あればダウンロードします。</td></tr>
+            <tr><th scope="row">Macをリンクしたとき</th><td>Mac同士は暗号化して通信し、鍵はリンクした時点で固定されます。</td></tr>
+            <tr><th scope="row">エージェントを接続したとき</th><td>OmniはMac上で応答します。クラウド型のエージェントが読み取った内容は、渡したファイルと同じように、そのエージェントのサービス側に渡ります。検索内容はMac上のOmniの履歴に残り、“設定” > “一般”で変更しない限り1か月です。</td></tr>
+            <tr><th scope="row">ベンチマークを共有したとき</th><td>計測時間と実行時の状況を、チップ、メモリ、macOSのバージョンとあわせて送信します。デフォルトではオフです。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" id="speed" aria-labelledby="speed-title">
+      <div class="wrap">
+        <h2 id="speed-title">速度</h2>
+        <!-- build:speed --><p class="intro">同じベンチマークを<data>5</data>台のMacで、946,568件の該当箇所を含むインデックスに対して実行しました。NanoはOmniがインストールするモデルで、Smallはより多くの結果を見つける分、時間がかかります。</p><table class="speed"><thead><tr><th scope="col">Mac</th><th scope="col" class="meter">1秒あたりにインデックスできる写真の数</th><th scope="col">言葉で検索</th><th scope="col" class="opt">画像で検索</th><th scope="col" class="opt">編集を1つ保存してインデックスされるまで</th></tr></thead><tbody><tr><th scope="row" translate="no">M3 Ultra <small>512 GB, Nano</small></th><td class="meter"><span><i style="--w:100%;--n:0"></i>57</span></td><td><data>6.0</data> ms</td><td class="opt"><data>27</data> ms</td><td class="opt"><data>8.2</data> ms</td></tr><tr><th scope="row" translate="no">M4 Pro <small>48 GB, Nano</small></th><td class="meter"><span><i style="--w:36%;--n:1"></i>21</span></td><td><data>8.9</data> ms</td><td class="opt"><data>58</data> ms</td><td class="opt"><data>16</data> ms</td></tr><tr><th scope="row" translate="no">M3 Pro <small>18 GB, Nano</small></th><td class="meter"><span><i style="--w:23%;--n:2"></i>13</span></td><td><data>12</data> ms</td><td class="opt"><data>90</data> ms</td><td class="opt"><data>19</data> ms</td></tr><tr><th scope="row" translate="no">M4 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:18%;--n:3"></i>10</span></td><td><data>14</data> ms</td><td class="opt"><data>110</data> ms</td><td class="opt"><data>22</data> ms</td></tr><tr><th scope="row" translate="no">M2 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:15%;--n:4"></i>9</span></td><td><data>16</data> ms</td><td class="opt"><data>176</data> ms</td><td class="opt"><data>34</data> ms</td></tr><tr><th scope="row" translate="no">M3 Ultra <small>512 GB, Small</small></th><td class="meter"><span><i style="--w:34%;--n:5"></i>20</span></td><td><data>12</data> ms</td><td class="opt"><data>71</data> ms</td><td class="opt"><data>21</data> ms</td></tr></tbody></table><p class="fine">Omni <data>v0.25.2</data>。<a href="benchmarks/">すべての結果</a></p><!-- /build:speed -->
+      </div>
+    </section>
+
+    <section class="sec" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <h2 id="faq-title">よくある質問</h2>
+        <div class="qa"><!-- build:faq --><details><summary>データがMacの外に出ることはありますか？</summary><div class="a">インデックス作成、検索、タグ付け、OCRでは出ません。どれもMac上で動くからです。ネットワークを使うのは、モデルのダウンロード、1日1回の新しいバージョンの確認、そしてリンクしたMacとの直接・暗号化された通信だけです。ベンチマークの計測時間は、“結果を共有”をオンにしたときだけ送信されます。ネットワークをオフにしても、それ以外はすべて動き続けます。</div></details><details><summary>SpotlightとOmniの違いは何ですか？</summary><div class="a">Spotlightは、アプリ名やファイル名、正確な単語をすばやく探すのが得意です。Omniは入力した言葉の意味と、各ファイルの中身を比べます。だから写真は写っているものから、録音は話されている内容から、別の言語で書かれたメモも見つけられ、ページや行、時点まで示します。2つは並べて使えます。</div></details><details><summary>OmniはどのMacで動きますか？</summary><div class="a">Appleシリコン（M1以降）を搭載し、macOS 14以降のMacです。オプションの判定モデルには32 GB以上のメモリが必要です。</div></details><details><summary>初回起動時に何がダウンロードされますか？</summary><div class="a">このプロジェクトのGitHubのリリースから埋め込みモデルをダウンロードします（取得できない場合はHugging Faceを使用）。Nano（0.4 GB）かSmall（1.3 GB）です。音を扱う部分（0.8 GB）は、フォルダに録音やビデオが入ると続けてダウンロードされます。OCRモデル（4.5 GB）と判定モデル（16.1 GB、メモリ32 GB以上のMac向け）は任意です。途中で中断したダウンロードは、止まった所から再開します。すべて~/Library/Application Support/Omniに保存されます。</div></details><details><summary>最初のインデックス作成にはどのくらいかかりますか？</summary><div class="a">Macとファイル次第です。ベンチマークでは、M4が1秒にテキストファイル約13個、または写真約10枚を読み込むので、写真1万枚なら約16分かかります。M3 Ultraなら同じ量を3分未満で終えます。インデックス作成中も検索でき、2回目以降は新規・変更のあるファイルだけを読みます。</div></details><details><summary>Claude CodeやほかのMCPクライアントに接続するには？</summary><div class="a">“設定” > “サービス”でMCPをクリックすると、設定例が表示されます。例：claude mcp add --transport http omni <code>http://127.0.0.1:51234/mcp</code>。Claude Desktopの場合は、最新リリースの.mcpbファイルからOmniをインストールします。サーバは不要です。</div></details><details><summary>Omniはいくらですか？</summary><div class="a">無料です。コードはApache 2.0でオープンソースです。モデルの重みはCC BY-NC 4.0で、非商用の利用が対象です。</div></details><details><summary>Omniを削除するには？</summary><div class="a">Omniを終了し、“アプリケーション”フォルダからゴミ箱にドラッグします。モデル、インデックス、キャッシュは~/Library/Application Support/Omniに入っているので、このフォルダも削除してください。インデックス作成で自分のファイルが変更されることはありません。</div></details><!-- /build:faq --></div>
+        <!-- build:more-faq --><p class="after"><a href="help/">全<data>83</data>件の質問と回答</a>と、写真や場面、スキャン、スクリーンショットを見つけるための<a href="../guides/" hreflang="en">ガイド</a>。</p><!-- /build:more-faq -->
+      </div>
+    </section>
+
+    <section class="sec" id="paper" aria-labelledby="paper-title">
+      <div class="wrap paper">
+        <div>
+          <h2 id="paper-title">論文</h2>
+          <p><a href="https://arxiv.org/abs/2608.05543">omni-macos: On-Device Omni-Modal Search on Apple Silicon</a></p>
+          <p>Han Xiao. NeurIPS 2026 Workshop on On-Device Intelligence.</p>
+        </div>
+        <div class="cite"><pre>@inproceedings{xiao2026omnimacos,
+  title     = {omni-macos: On-Device Omni-Modal Search on Apple Silicon},
+  author    = {Xiao, Han},
+  booktitle = {NeurIPS 2026 Workshop on On-Device Intelligence},
+  year      = {2026},
+  eprint    = {2608.05543},
+  archivePrefix = {arXiv},
+  url       = {https://arxiv.org/abs/2608.05543}
+}</pre><button data-copy>コピー</button></div>
+      </div>
+    </section>
+
+    <section class="end" id="download" aria-labelledby="end-title">
+      <div class="wrap">
+        <h2 id="end-title">自分のファイルで試す</h2>
+        <p class="intro">ディスクイメージを開いてOmniを“アプリケーション”フォルダにドラッグし、フォルダを選ぶだけ。インデックス作成中も検索できます。</p>
+        <div class="actions"><a class="btn go" data-dl href="../Omni-0.23.1.dmg">Mac版をダウンロード</a></div>
+        <p class="fine">無料。Appleシリコン、macOS 14以降。Homebrewなら： <code>brew install omni</code></p>
+        <img class="mound" src="../assets/mole-mound.webp?v=b1b68845" width="640" height="591" alt="" loading="lazy" />
+      </div>
+    </section>
+  </main>
+
+  <footer class="soil">
+    <div class="wrap cols">
+      <div>
+        <h3>Omni <span class="dl-ver">v0.23.1</span></h3>
+        <p>Appleによる署名と公証済み。MD5 <code class="dl-md5">d090a0a3c1bef3f408d853a5b1b83ce5</code></p>
+        <p>コードはApache 2.0、モデルの重みはCC BY-NC 4.0です。フォルダマップの写真はCOCOの<a href="https://github.com/hanxiao/omni-macos/blob/main/Tools/readme/map-photos.tsv">CC BY 2.0</a>のものです。</p>
+      </div>
+      <div>
+        <h3>詳しく知る</h3>
+        <ul>
+          <li><a href="../guides/" hreflang="en">ガイド</a></li>
+          <li><a href="help/">ヘルプ</a></li>
+          <li><a href="benchmarks/">ベンチマークの全結果</a></li>
+          <li><a href="https://jina.ai/news/omni-for-mac-on-device-search-across-text-images-audio-and-video/">ブログ記事</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md">コマンドライン</a></li>
+          <li><a href="../llms.txt">エージェント向け（llms.txt）</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>プロジェクト</h3>
+        <ul>
+          <li><a href="https://github.com/hanxiao/omni-macos">GitHubのソース</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/releases">リリース</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/issues">問題を報告</a></li>
+          <li><a href="https://arxiv.org/abs/2608.05543">arXivの論文</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js?v=dde67271" defer></script>
+</body>
+</html>

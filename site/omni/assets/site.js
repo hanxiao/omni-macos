@@ -8,7 +8,16 @@
   var look = function () { return dark.matches ? "dark" : "light"; };
   // The stylesheet's address carries the build's hash of the clips (Tools/site/build.py).
   var V = (document.currentScript && document.currentScript.src.split("?v=")[1]) || "";
-  var clip = function (name, ext) { return "assets/clips/" + name + "-" + look() + "." + ext + (V ? "?v=" + V : ""); };
+  // Its folder too: a translated page lies one folder deeper, and the clips are beside this script.
+  var HERE = document.currentScript ? document.currentScript.src.split("?")[0].replace(/[^\/]*$/, "") : "assets/";
+  var clip = function (name, ext) { return HERE + "clips/" + name + "-" + look() + "." + ext + (V ? "?v=" + V : ""); };
+  // The page's own words for what this script writes (data-t-* on the body), English where a page has none.
+  var T = function (k, english) { return document.body.dataset[k] || english; };
+  // The language menu closes on a click elsewhere and on Escape.
+  $$("details.lang").forEach(function (d) {
+    addEventListener("click", function (e) { if (d.open && !d.contains(e.target)) d.open = false; });
+    addEventListener("keydown", function (e) { if (e.key === "Escape" && d.open) { d.open = false; $("summary", d).focus(); } });
+  });
 
   var bar = $("#bar");
   if (bar) {
@@ -20,14 +29,9 @@
      the next one waits on its first frame, the empty window, and is faded in when its turn comes. */
   var win = $("#win");
   if (win) {
-    var says = {
-      boats: "<b>The photos are called IMG_2047 and IMG_2052.</b> Omni matched what is in the picture, and found a Manet as well.",
-      ferry: "<b>The time is only said out loud, in a voice memo.</b> Space opens it in Quick Look.",
-      table: "<b>A guest list in Excel.</b> The result names the sheet and the cells, and shows the rows.",
-      chinese: "<b>\u201cSnowy mountains reflected in a lake\u201d, asked in Chinese.</b> The question and the file need no language in common.",
-      rocket: "<b>NASA\u2019s film of the Apollo 11 launch.</b> Found by what it shows.",
-      attention: "<b>Page 6 of \u201cAttention Is All You Need\u201d,</b> with the other passages that answer the question."
-    };
+    /* What is said of each search is in the page, so that it is in the page's language. */
+    var says = {};
+    $$("#says-all").forEach(function (t) { $$("[data-clip]", t.content).forEach(function (p) { says[p.dataset.clip] = p.innerHTML; }); });
     var asks = $$(".ask"), line = $("#says"), hold = $("#hold"), mole = $$(".mole");
     var vids = [0, 1].map(function () {
       var v = document.createElement("video");
@@ -61,7 +65,7 @@
         // The phone's own first picture is cut already; the others are whole and cut by the stylesheet.
         var img = $("img", win), src = $("source:last-of-type", win);
         $$("source", win).slice(0, -1).forEach(function (s) { s.media = "not all"; }); win.classList.add("whole");
-        src.srcset = "assets/clips/" + asks[i].dataset.clip + "-dark.webp" + (V ? "?v=" + V : ""); img.src = "assets/clips/" + asks[i].dataset.clip + "-light.webp" + (V ? "?v=" + V : "");
+        src.srcset = HERE + "clips/" + asks[i].dataset.clip + "-dark.webp" + (V ? "?v=" + V : ""); img.src = HERE + "clips/" + asks[i].dataset.clip + "-light.webp" + (V ? "?v=" + V : "");
         return;
       }
       var next = 1 - front, v = vids[next];
@@ -92,7 +96,7 @@
       });
     });
     var press = function () {
-      hold.setAttribute("aria-pressed", held ? "true" : "false"); hold.setAttribute("aria-label", held ? "Play the demo" : "Pause the demo");
+      hold.setAttribute("aria-pressed", held ? "true" : "false"); hold.setAttribute("aria-label", held ? T("tPlay", "Play the demo") : T("tPause", "Pause the demo"));
     };
     hold.addEventListener("click", function () {
       held = !held; press();
@@ -177,7 +181,7 @@
   $$("[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {
       var t = (b.previousElementSibling || b.parentNode).textContent;
-      navigator.clipboard.writeText(t).then(function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1600); }, function () {});
+      navigator.clipboard.writeText(t).then(function () { b.textContent = T("tCopied", "Copied"); setTimeout(function () { b.textContent = T("tCopy", "Copy"); }, 1600); }, function () {});
     });
   });
 
@@ -186,12 +190,12 @@
   var handheld = /iPhone|iPad|Android/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   $$("[data-dl]").forEach(function (a) {
     if (handheld) {
-      a.textContent = a.classList.contains("small") ? "Send to Mac" : "Send to my Mac";
+      a.textContent = a.classList.contains("small") ? T("tSendShort", "Send to Mac") : T("tSend", "Send to my Mac");
       a.addEventListener("click", function (e) {
-        e.preventDefault(); var data = { title: "Omni: search your Mac by meaning", url: "https://hanxiao.io/omni/" };
+        e.preventDefault(); var data = { title: document.title, url: location.href.split("#")[0] };
         if (navigator.share) navigator.share(data).catch(function () {});
-        else navigator.clipboard.writeText(data.url).then(function () { note.textContent = "Link copied. Open it on your Mac."; }, function () {});
+        else navigator.clipboard.writeText(data.url).then(function () { note.textContent = T("tLinkCopied", "Link copied. Open it on your Mac."); }, function () {});
       });
-    } else a.addEventListener("click", function () { if (note) note.textContent = "Downloading. Open the disk image and drag Omni to Applications."; });
+    } else a.addEventListener("click", function () { if (note) note.textContent = T("tDownloading", "Downloading. Open the disk image and drag Omni to Applications."); });
   });
 })();

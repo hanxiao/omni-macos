@@ -22,7 +22,7 @@ If you need what was said in a call, take Screenpipe. Omni never listens. If you
 
 1. Install Omni with `brew install omni` and open it.
 2. Click Screenshots in the sidebar and turn it on. macOS asks for permission to record the screen.
-3. Under Settings > Files > Screenshots, leave out the apps nobody should see again, a password manager first.
+3. Under Settings > Capture > Screenshots, leave out the apps nobody should see again, a password manager first.
 4. Later, describe what you saw: “bar chart with one red bar”, “flight to Lisbon”. Or drag the playhead through the day.
 
 ![One day on the timeline. The dots are the stretches the Mac was in use, and the playhead stands on 10:17.](https://hanxiao.io/omni/assets/clips/timeline-light.webp)
@@ -37,4 +37,4 @@ An agent you connect can search them too, so think about what is on your screen 
 
 Omni does not read them. If you exported pictures or text, put those in a folder and add the folder.
 
-Last changed 2026-12-28. https://hanxiao.io/omni/guides/rewind-alternative-mac/
+Last changed 2026-12-30. https://hanxiao.io/omni/guides/rewind-alternative-mac/

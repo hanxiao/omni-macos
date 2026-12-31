@@ -44,6 +44,19 @@ button { font: inherit; color: inherit; }
 .bar nav { display: flex; gap: 2px; margin-right: 10px; }
 .bar nav a { color: var(--ink); font-size: 15px; padding: 7px 11px; border-radius: 8px; }
 .bar nav a:hover { background: var(--bg-2); text-decoration: none; }
+/* The language menu: a <details>, so it opens without the script. */
+.lang { position: relative; margin-right: 8px; }
+.lang summary { display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; font-size: 15px; padding: 7px 10px; border-radius: 8px; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+.lang summary::-webkit-details-marker { display: none; }
+.lang summary:hover, .lang[open] summary { background: var(--bg-2); }
+.lang svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.15; }
+.lang-menu { position: absolute; right: 0; top: calc(100% + 8px); display: grid; min-width: 172px; padding: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 36px -14px rgba(0, 0, 0, .34); }
+.lang-menu a { display: flex; justify-content: space-between; gap: 18px; color: var(--ink); font-size: 15px; padding: 7px 10px; border-radius: 7px; }
+.lang-menu a:hover { background: var(--bg-2); text-decoration: none; }
+.lang-menu a[aria-current]::after { content: "\2713"; color: var(--ink-2); }
+/* On a translated page, what is English only says so: a link to a guide or a film, and the films' note. */
+.in-en { display: none; } html:not([lang="en"]) .in-en { display: inline; }
+a[hreflang="en"]:not(.film, [data-lang])::after { content: "EN"; margin-left: .35em; font-size: .62em; font-weight: 600; letter-spacing: .04em; vertical-align: .5em; color: var(--ink-2); }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 22px; border: 0; border-radius: 24px; font-size: 17px; font-weight: 550; white-space: nowrap; cursor: pointer; transition: background-color .15s, transform .15s; }
 .btn:hover { text-decoration: none; }
@@ -230,6 +243,9 @@ kbd { padding: 1px 6px; border-radius: 6px; background: var(--bg-2); box-shadow:
 .sheet th:first-child, .sheet td:first-child { text-align: left; position: sticky; left: 0; background: var(--bg-2); padding-left: 0; font-weight: 400; }
 .sheet thead th { vertical-align: bottom; font-weight: 600; } .sheet small { display: block; font-weight: 400; color: var(--ink-2); }
 .sheet .grp th { padding-top: 20px; font-weight: 650; } .sheet td { color: var(--ink-2); } .sheet .u { color: var(--ink-2); margin-left: 6px; font-size: 12.5px; }
+/* A row's name takes a second line before a Mac's column leaves the sheet: the French and Spanish names are half as
+   long again as the English ones, and on a phone a name on one line left no room for a number in any language. */
+.sheet table { width: 100%; } .sheet tbody th:first-child, .sheet tbody td:first-child { white-space: normal; min-width: 11em; }
 
 /* guides/: read from top to bottom, beside the same contents column as help/ */
 .guide > .intro { max-width: 44em; }
@@ -262,7 +278,7 @@ kbd { padding: 1px 6px; border-radius: 6px; background: var(--bg-2); box-shadow:
 }
 @media (max-width: 760px) {
   :root { --gutter: 18px; }
-  .bar nav { display: none; }
+  .bar nav { display: none; } .lang summary span { display: none; } .lang { margin-right: 4px; }
   .hero { padding-top: 32px; }
   .demo { margin-top: 118px; }
   .mole { width: 150px; right: 6%; } .mole-in { height: 93.5px; } .mole-paws { top: -2px; }

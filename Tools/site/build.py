@@ -12,6 +12,14 @@
   index.md        the home page as Markdown, for agents
   SKILL.md        the skill of this repository (skills/), at an address of its own
   sitemap.xml     every page, with the day its words last changed (pages.json)
+  <lang>/         index.html, help/ and benchmarks/ in each language of i18n.py: the English page with its words
+                  exchanged from Tools/site/i18n/<lang>.json. Guides and films are English only
+
+A sentence changed in English has no translation any more. The build says which, writes the English in its place,
+and ends with status 1 (0 with --draft, which the deploys pass: a release never waits for a translation):
+
+  python3 Tools/site/build.py --missing de out.json     what German lacks, with the pages it is on
+  python3 Tools/site/build.py --merge de in.json        {"English": "Deutsch"} into Tools/site/i18n/de.json, each checked
 
 Run it after editing index.html, faq.json or an asset. --refresh first takes the benchmark's table from the
 collector (worker/), and says what is new in it. Anyone can send a run, so that is done by hand, and bench.json
@@ -20,6 +28,8 @@ is read and committed: a deploy publishes what is committed and asks the collect
 import hashlib, html, json, os, re, sys, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import i18n
 SITE = os.path.join(HERE, "..", "..", "site", "omni")
 BENCH = os.path.join(HERE, "bench.json")
 GUIDES = os.path.join(HERE, "guides")
@@ -99,12 +109,15 @@ def speeds(b):
 
 def speed_html(b):
     rows, span = speeds(b); top = max(r for r, _ in rows)
+    # <data> around what the benchmark's table decides: a translation keeps its place and not its value (i18n.py).
+    held = lambda v: "–" if v is None else f"<data>{ms(v)[:-3]}</data> ms"
     body = "".join(
-        f'<tr><th scope="row">{esc(chip(m))} <small>{gb(m)}, {size(m)}</small></th>'
+        f'<tr><th scope="row" translate="no">{esc(chip(m))} <small>{gb(m)}, {size(m)}</small></th>'
         f'<td class="meter"><span><i style="--w:{100 * r / top:.0f}%;--n:{i}"></i>{r:.0f}</span></td>'
-        f'<td>{ms(cell(m, "Queries/Text query"))}</td><td class="opt">{ms(cell(m, "Queries/Image query"))}</td>'
-        f'<td class="opt">{ms(cell(m, "Indexing/Save one edit"))}</td></tr>' for i, (r, m) in enumerate(rows))
-    return (f'<p class="intro">The same benchmark on {macs(b)} Macs, on an index of 946,568 passages. '
+        f'<td>{held(cell(m, "Queries/Text query"))}</td><td class="opt">{held(cell(m, "Queries/Image query"))}</td>'
+        f'<td class="opt">{held(cell(m, "Indexing/Save one edit"))}</td></tr>' for i, (r, m) in enumerate(rows))
+    span = " to ".join(f"<data>{v}</data>" for v in span.split(" to "))
+    return (f'<p class="intro">The same benchmark on <data>{macs(b)}</data> Macs, on an index of 946,568 passages. '
             f'Nano is the model Omni installs; Small finds more and takes longer.</p>'
             '<table class="speed"><thead><tr><th scope="col">Mac</th><th scope="col" class="meter">Photos indexed a second</th>'
             '<th scope="col">Search with words</th><th scope="col" class="opt">Search with a picture</th><th scope="col" class="opt">Index one saved edit</th></tr></thead>'
@@ -124,6 +137,7 @@ def subpage(title, description, path, body, h1=None, ld=None, md=None, kind="", 
             [("Omni", "")] + ([("Guides", "guides/")] if path.startswith("guides/") else [("Films", "films/")] if path.startswith("films/") else []) + [(h1 or title, path + "/")])]}] + (ld or [])
     data = json.dumps({"@context": "https://schema.org", "@graph": ld}, ensure_ascii=False).replace("</", "<\\/")
     alternate = f'\n  <link rel="alternate" type="text/markdown" href="{URL}{md}" title="This page as Markdown" />' if md else ""
+    if path + "/" in i18n.PAGES: alternate += i18n.alternates(path + "/", URL)
     title, description = esc(title), esc(description)
     return f'''<!DOCTYPE html>
 <html lang="en">
@@ -153,6 +167,7 @@ def subpage(title, description, path, body, h1=None, ld=None, md=None, kind="", 
   <header class="bar" id="bar"><div class="wrap">
     <a class="brand" href="{up}"><img src="{up}assets/mole-mark.webp" alt="" width="30" height="28" />Omni</a>
     <nav aria-label="Pages">{menu(up)}</nav>
+    {i18n.switcher(up, path + "/")}
     <a class="btn go small" href="{up}#download">Download</a>
   </div></header>
   <main class="wrap doc{' ' + kind if kind else ''}">
@@ -291,7 +306,9 @@ def bench_page(b, updated):
     def num(v):
         if not isinstance(v, (int, float)): return "–"
         a = abs(v); return f"{v:,.0f}" if a >= 100 else f"{v:.1f}" if a >= 10 else f"{v:.2f}"
-    head = "".join(f'<th scope="col">{esc(chip(m))}<small>{m.get("releaseYear") or ""} · {gb(m)}</small><small>{size(m)} · {m["runs"]} run{"s" if m["runs"] != 1 else ""}</small></th>' for m in ms_)
+    head = "".join(f'<th scope="col"><span translate="no">{esc(chip(m))}</span><small translate="no">{m.get("releaseYear") or ""} · {gb(m)}</small>'
+                   f'<small><span translate="no">{size(m)} ·</span> <data>{m["runs"]}</data> run{"s" if m["runs"] != 1 else ""}</small></th>' for m in ms_)
+    held = lambda v: f"<data>{v}</data>" if v != "–" else v
     body, group = "", None
     for r in b["rows"]:
         key, load = r["g"] + "/" + r["t"], r["g"] == "Search under load"
@@ -300,20 +317,20 @@ def bench_page(b, updated):
         tds = ""
         for m in ms_:
             c = m["cells"].get(key)
-            tds += "<td>–</td>" if not c else f'<td>{num(cell(m, key))}{" / " + num(c.get("max")) if load else ""}</td>'
+            tds += "<td>–</td>" if not c else f'<td>{held(num(cell(m, key)))}{" / " + held(num(c.get("max"))) if load else ""}</td>'
         body += f'<tr><th scope="row">{esc(r["t"])}<span class="u">{"ms, median / worst" if load else esc(r["u"])}</span></th>{tds}</tr>'
-    day = time.strftime("%B %-d, %Y", time.gmtime(updated / 1000))
+    day = time.strftime('<time datetime="%Y-%m-%d">%B %-d, %Y</time>', time.gmtime(updated / 1000))
     chips = sorted(int(re.search(r"M(\d+)", m["chip"])[1]) for m in ms_); chips = f"M{chips[0]} to M{chips[-1]}"
     return subpage(f"Omni benchmarks on Macs from {chips}", f"Indexing speed, search latency, memory, search under load and the Neural Engine of Omni on Macs from {chips}, measured on the same generated data.", "benchmarks",
                    f'''<h1>Benchmarks</h1>
-<p class="intro">{b["runs"]} runs on {macs(b)} Macs, with the same generated data on each: text, images, audio, video and an index of 946,568 passages. Values are medians over a Mac's runs, as of {day}.</p>
+<p class="intro"><data>{b["runs"]}</data> runs on <data>{macs(b)}</data> Macs, with the same generated data on each: text, images, audio, video and an index of 946,568 passages. Values are medians over a Mac's runs, as of {day}.</p>
 <div class="sheet" tabindex="0" role="region" aria-label="Benchmark results"><table><thead><tr><th scope="col">Task</th>{head}</tr></thead><tbody>{body}</tbody></table></div>
 <p class="fine">Search under load: during a bulk change a search starts every 50 ms, and in the first two rows each comes 180 ms after a keystroke. Energy is what the whole Mac draws, less what it draws at rest. Mechanisms: the same work with one part of Omni's design on and off; a one-bit scan speedup below 1 means the exact scan is faster at that size. The runs share the Mac with whatever else is open on it.</p>
 <p class="after">To add yours, run <code>omni benchmark --share</code> in Terminal; Settings &gt; Serving &gt; Install puts <code>omni</code> on your PATH. It takes 15 to 30 minutes on most Macs, and search and indexing wait until it is done. A shared run is looked at before it is added here.</p>''')
 
 def markdown(home, faq, b, films):
     """The home page's own words, tables included, then every question."""
-    text = lambda s: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</?code>", "`", s)))).strip()
+    text = lambda s: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</?code>", "`", re.sub(r'<span class="in-en">.*?</span>', "", s))))).strip()
     grab = lambda pat, s: [text(x) for x in re.findall(pat, s, flags=re.S)]
     sec = lambda i: re.search(rf'<section class="sec" id="{i}".*?</section>', home, flags=re.S)[0]
     def table(s):
@@ -344,7 +361,11 @@ def markdown(home, faq, b, films):
 # ------------------------------------------------------------------ the films
 mmss = lambda t: f"{int(t) // 60}:{int(t) % 60:02d}"
 iso = lambda t: f"PT{int(round(t)) // 60}M{int(round(t)) % 60}S"
-def said(t): return f"{int(round(t)) // 60} minute{'s' if t >= 119.5 else ''} {int(round(t)) % 60} seconds" if t >= 59.5 else f"{int(round(t))} seconds"
+def said(t):
+    """A length as it is read aloud: "48 seconds", "1 minute", "1 minute 1 second" (it said "1 minute 1 seconds")."""
+    def some(n, word): return f"{n} {word}{'' if n == 1 else 's'}"
+    minutes, seconds = divmod(int(round(t)), 60)
+    return " ".join(([some(minutes, "minute")] if minutes else []) + ([some(seconds, "second")] if seconds or not minutes else []))
 PLAY = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>'
 
 def film_player(f, up, eager=False, link=True):
@@ -399,22 +420,33 @@ def main():
     every = {i["q"]: i["a"] for c in faq["categories"] for i in c["items"]}
     home = read("index.html")
     home = fill(home, "menu", menu(""))
+    home = fill(home, "lang", i18n.switcher("", ""))
+    home = fill(home, "alt", i18n.alternates("", URL))
     home = fill(home, "speed", speed_html(b))
     home = fill(home, "faq", "".join(f"<details><summary>{esc(q, quote=False)}</summary><div class=\"a\">{answer(every[q])}</div></details>" for q in HOME_QUESTIONS))
-    home = fill(home, "more-faq", f'<p class="after"><a href="help/">All {len(every)} questions and answers</a>, and <a href="guides/">guides</a> to finding photos, scenes, scans and screenshots.</p>')
+    home = fill(home, "more-faq", f'<p class="after"><a href="help/">All <data>{len(every)}</data> questions and answers</a>, and <a href="guides/">guides</a> to finding photos, scenes, scans and screenshots.</p>')
     ld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": every[q]}} for q in HOME_QUESTIONS]}
     home = re.sub(r'(<script type="application/ld\+json" id="faq-ld">).*?(</script>)', lambda m: m[1] + json.dumps(ld, ensure_ascii=False).replace("</", "<\\/") + m[2], home, flags=re.S)
     reel = json.load(open(FILMS)); films = reel["films"]
     home = fill(home, "films", film_card(films[0], "", lead=True) + '</div><div class="films nine">' + "".join(film_card(f, "") for f in films[1:]))
     home = hashed(home)
+    # The pages that exist in every language, as their English is: a translated one is made of it (i18n.py).
+    english = {"": home, "help/": hashed(help_page(faq), "../"), "benchmarks/": hashed(bench_page(b, data["updatedAt"]), "../")}
+    if translations(english): return
     write(home, "index.html")
-    write(hashed(help_page(faq), "../"), "help", "index.html")
-    write(hashed(bench_page(b, data["updatedAt"]), "../"), "benchmarks", "index.html")
+    write(english["help/"], "help", "index.html")
+    write(english["benchmarks/"], "benchmarks", "index.html")
     every = guides(b)
     words = lambda t: re.sub(r"<[^>]+>", " ", re.sub(r"<!-- build:speed -->.*?<!-- /build:speed -->|<script.*?</script>|class=\"dl-[\w-]+\">[^<]*<", " ", t, flags=re.S))
+    missing, local = {}, {}
+    for lang in i18n.LANGS:
+        for path, page in english.items():
+            local[lang[0] + "/" + path] = i18n.reaim(i18n.localize(page, path, lang, URL, missing.setdefault(lang[0], {})), lang, path)
     days = lastmod({"": words(home), "help/": json.dumps(faq), "guides/": "".join(g["h1"] + g["short"] for g in every), "films/": "".join(f["h"] + f["line"] for f in films), **{f"films/{f['slug']}/": json.dumps([f["title"], f["text"], f["lines"]]) for f in films},
-                    **{f"guides/{g['slug']}/": open(os.path.join(GUIDES, g["slug"] + ".md"), encoding="utf-8").read() for g in every}})
+                    **{f"guides/{g['slug']}/": open(os.path.join(GUIDES, g["slug"] + ".md"), encoding="utf-8").read() for g in every},
+                    **{p: words(re.sub(r"<td>.*?</td>", " ", t)) for p, t in local.items()}})
     days["benchmarks/"] = time.strftime("%Y-%m-%d", time.gmtime(data["updatedAt"] / 1000))
+    for p, text in local.items(): write(text, *p.split("/")[:-1], "index.html")
     write(hashed(guide_index(every), "../"), "guides", "index.html")
     for g in every:
         write(hashed(guide_page(g, every, days[f"guides/{g['slug']}/"], films), "../../"), "guides", g["slug"], "index.html")
@@ -430,7 +462,59 @@ def main():
     llms, n = re.subn(r"(## Films, with transcripts\n\n).*?(?=## More)", lambda m: m[1] + "".join(f"- [{f['title']}]({URL}films/{f['slug']}/): {f['line']}\n" for f in films) + "\n", llms, flags=re.S)
     assert n == 1, "llms.txt has no place for the films"
     write(llms, "llms.txt")
-    write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-          + "".join(f"  <url><loc>{URL}{p}</loc><lastmod>{d}</lastmod></url>\n" for p, d in sorted(days.items())) + "</urlset>\n", "sitemap.xml")
+    # A page that exists in every language names them all, as Google asks of a sitemap.
+    def entry(p, d):
+        base = next((p[len(c) + 1:] for c, _, _ in i18n.LANGS if p.startswith(c + "/")), p)
+        links = "".join(f'<xhtml:link rel="alternate" hreflang="{tag}" href="{URL}{(code + "/") if code else ""}{base}"/>' for code, tag in [("", "en")] + [(c, t) for c, t, _ in i18n.LANGS] + [("", "x-default")]) if base in i18n.PAGES else ""
+        return f"  <url><loc>{URL}{p}</loc><lastmod>{d}</lastmod>{links}</url>\n"
+    write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+          + "".join(entry(p, d) for p, d in sorted(days.items())) + "</urlset>\n", "sitemap.xml")
+    lacking = {code: m for code, m in missing.items() if m}
+    for code, m in lacking.items(): print(f"{code}: {len(m)} units have no translation and are in English: build.py --missing {code} <out.json>")
+    if lacking and "--draft" not in sys.argv: sys.exit(1)
+
+
+# Units no page has today and one will with other data: a Mac with a second run, a table from one version of Omni.
+LATENT = ["{1} runs", "{1} run", 'Omni {1}. <a href="benchmarks/">All results</a>', 'Omni {1} to {2}. <a href="benchmarks/">All results</a>']
+
+def translations(english):
+    """--missing <lang> <out.json> and --merge <lang> <in.json>: what a language lacks, and its translations taken in
+    (--validate <lang> <in.json>: checked as a merge checks them, nothing written)."""
+    codes = [c for c, _, _ in i18n.LANGS]
+    # What a table may hold: the pages' units, the JSON-LD strings that are no unit without its tags (one that is
+    # follows its unit's translation), and what other data would bring.
+    bare = lambda s: re.sub(r"\s+", " ", html.unescape(i18n.TAG.sub("", s))).strip()
+    keys = {k for page in english.values() for _, _, k, _ in i18n.units(page)}
+    keys |= {s for page in english.values() for s in i18n.structured_strings(page)} - {bare(k) for k in keys}
+    keys |= set(LATENT)
+    if "--missing" in sys.argv:
+        code, out = sys.argv[sys.argv.index("--missing") + 1:][:2]; assert code in codes, code
+        t = i18n.table(code); rows = {}
+        for path, page in english.items():
+            lacks = {}
+            i18n.localize(page, path, next(l for l in i18n.LANGS if l[0] == code), URL, lacks)
+            for key, where in lacks.items(): rows.setdefault(key, set()).update(where)
+        for key in LATENT:
+            if key not in t: rows.setdefault(key, set()).add("with other data")
+        rows = {k: w for k, w in rows.items() if k in keys}
+        json.dump([{"key": k, "on": sorted(w)} for k, w in rows.items()], open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print(f"{code}: {len(rows)} units -> {out}"); return True
+    if "--merge" in sys.argv or "--validate" in sys.argv:
+        dry = "--validate" in sys.argv   # the same checks, and nothing written
+        code, src = sys.argv[sys.argv.index("--validate" if dry else "--merge") + 1:][:2]; assert code in codes, code
+        given = json.load(open(src, encoding="utf-8"))
+        if isinstance(given, list): given = {r["key"]: r["translation"] for r in given if r.get("translation")}
+        t = i18n.table(code); bad = []
+        for key, text in given.items():
+            errs = i18n.problems(key, text) if key in keys else [f"not a unit of any page: {key!r}"]
+            if errs: bad += errs
+            else: t[key] = text
+        if not dry:
+            os.makedirs(i18n.TABLES, exist_ok=True)
+            json.dump({k: t[k] for k in sorted(t) if k in keys}, open(os.path.join(i18n.TABLES, code + ".json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, sort_keys=True)
+        print(f"{code}: {len(given) - len(bad)} {'accepted' if dry else 'merged'}, {len(bad)} refused, {len([k for k in keys if k not in t])} still lacking")
+        for e in bad[:40]: print("  " + e)
+        return True
+    return False
 
 main()

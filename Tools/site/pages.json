@@ -1,7 +1,31 @@
 {
  "": {
-  "day": "2026-12-28",
-  "hash": "0ec70be488b0"
+  "day": "2026-12-30",
+  "hash": "b9034ca1e166"
+ },
+ "de/": {
+  "day": "2026-12-30",
+  "hash": "6f6d7481fdd2"
+ },
+ "de/benchmarks/": {
+  "day": "2026-12-30",
+  "hash": "337ea0f5bed4"
+ },
+ "de/help/": {
+  "day": "2026-12-30",
+  "hash": "1628690f026d"
+ },
+ "es/": {
+  "day": "2026-12-30",
+  "hash": "7074beba4aa8"
+ },
+ "es/benchmarks/": {
+  "day": "2026-12-30",
+  "hash": "88ab3941cd72"
+ },
+ "es/help/": {
+  "day": "2026-12-30",
+  "hash": "a534c859d8b0"
  },
  "films/": {
   "day": "2026-12-28",
@@ -47,6 +71,18 @@
   "day": "2026-12-27",
   "hash": "07c7f1de89f2"
  },
+ "fr/": {
+  "day": "2026-12-30",
+  "hash": "01d9d8bbcabd"
+ },
+ "fr/benchmarks/": {
+  "day": "2026-12-30",
+  "hash": "4e258f2d605c"
+ },
+ "fr/help/": {
+  "day": "2026-12-30",
+  "hash": "eac485ce9898"
+ },
  "guides/": {
   "day": "2026-12-28",
   "hash": "0dca5223fd26"
@@ -72,8 +108,8 @@
   "hash": "ad591435b62f"
  },
  "guides/rewind-alternative-mac/": {
-  "day": "2026-12-28",
-  "hash": "2570998ce08a"
+  "day": "2026-12-30",
+  "hash": "56816e71ecda"
  },
  "guides/search-files-on-another-mac/": {
   "day": "2026-12-26",
@@ -92,8 +128,8 @@
   "hash": "0bd2b2e18261"
  },
  "guides/search-screenshots-mac/": {
-  "day": "2026-12-28",
-  "hash": "19334b419288"
+  "day": "2026-12-30",
+  "hash": "7db6528944f9"
  },
  "guides/spotlight-alternatives-mac/": {
   "day": "2026-12-28",
@@ -104,7 +140,55 @@
   "hash": "4ab487d4c5ba"
  },
  "help/": {
-  "day": "2026-12-28",
-  "hash": "2778e5bcabda"
+  "day": "2026-12-30",
+  "hash": "982d67228f9c"
+ },
+ "ja/": {
+  "day": "2026-12-30",
+  "hash": "e285df3f433a"
+ },
+ "ja/benchmarks/": {
+  "day": "2026-12-30",
+  "hash": "6ea224ddc0ef"
+ },
+ "ja/help/": {
+  "day": "2026-12-30",
+  "hash": "a154800bcffe"
+ },
+ "ko/": {
+  "day": "2026-12-30",
+  "hash": "1a9d48a16ce1"
+ },
+ "ko/benchmarks/": {
+  "day": "2026-12-30",
+  "hash": "14a48c29ce54"
+ },
+ "ko/help/": {
+  "day": "2026-12-30",
+  "hash": "a20860714dc3"
+ },
+ "zh-hans/": {
+  "day": "2026-12-30",
+  "hash": "4b04fdca2903"
+ },
+ "zh-hans/benchmarks/": {
+  "day": "2026-12-30",
+  "hash": "51d3ea1870f1"
+ },
+ "zh-hans/help/": {
+  "day": "2026-12-30",
+  "hash": "0b30efd8c63e"
+ },
+ "zh-hant/": {
+  "day": "2026-12-30",
+  "hash": "4e592b069ff3"
+ },
+ "zh-hant/benchmarks/": {
+  "day": "2026-12-30",
+  "hash": "6938ffa466dc"
+ },
+ "zh-hant/help/": {
+  "day": "2026-12-30",
+  "hash": "c9cdc679319c"
  }
 }

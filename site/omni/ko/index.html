@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Omni for Mac: 내 파일을 의미로 검색</title>
+  <meta name="description" content="Mac 안에서 문서, 코드, 스캔, 사진, 녹음, 비디오를 어떤 언어든 의미로 검색하는 무료 오픈 소스 앱. AI 에이전트용 MCP 서버로도 씁니다." />
+  <link rel="canonical" href="https://hanxiao.io/omni/ko/" /><!-- build:alt -->
+  <link rel="alternate" hreflang="en" href="https://hanxiao.io/omni/" />
+  <link rel="alternate" hreflang="zh-Hans" href="https://hanxiao.io/omni/zh-hans/" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://hanxiao.io/omni/zh-hant/" />
+  <link rel="alternate" hreflang="ja" href="https://hanxiao.io/omni/ja/" />
+  <link rel="alternate" hreflang="ko" href="https://hanxiao.io/omni/ko/" />
+  <link rel="alternate" hreflang="de" href="https://hanxiao.io/omni/de/" />
+  <link rel="alternate" hreflang="fr" href="https://hanxiao.io/omni/fr/" />
+  <link rel="alternate" hreflang="es" href="https://hanxiao.io/omni/es/" />
+  <link rel="alternate" hreflang="x-default" href="https://hanxiao.io/omni/" /><!-- /build:alt -->
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Omni for Mac" />
+  <meta property="og:title" content="Omni for Mac: 내 파일을 의미로 검색" />
+  <meta property="og:description" content="문서, 코드, 사진, 녹음, 비디오를 설명해서 찾습니다. 무료 오픈 소스이고, 모든 것이 Mac 안에서 실행됩니다." />
+  <meta property="og:url" content="https://hanxiao.io/omni/ko/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta property="og:image:alt" content="Omni 창: 호수에 뜬 조정 보트를 검색해 보트 사진과 그림이 나온 결과 화면" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/png" href="../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../assets/site.css?v=33b3e542" />
+  <link rel="preload" as="image" href="../assets/clips/boats-light.webp?v=7b19a146" media="(min-width: 760.02px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-dark.webp?v=4e11c138" media="(min-width: 760.02px) and (prefers-color-scheme: dark)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-light-phone.webp?v=24282f9c" media="(max-width: 760px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-dark-phone.webp?v=47208c7f" media="(max-width: 760px) and (prefers-color-scheme: dark)" fetchpriority="high" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://hanxiao.io/omni/#app",
+        "name": "Omni",
+        "alternateName": ["Omni for Mac", "omni-macos"],
+        "description": "문서, 코드, PDF, 슬라이드, 스프레드시트, 사진, 녹음, 비디오를 내용으로 찾아주는 Mac 앱입니다. 언어에 상관없습니다. 검색, 색인 생성, OCR은 Mac에서 실행됩니다. 에이전트도 명령어 라인, MCP, HTTP로 같은 검색을 씁니다.",
+        "url": "https://hanxiao.io/omni/",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "macOS 14 or later",
+        "processorRequirements": "Apple silicon",
+        "softwareVersion": "0.23.1",
+        "dateModified": "2026-12-23",
+        "downloadUrl": "https://hanxiao.io/omni/Omni-0.23.1.dmg",
+        "releaseNotes": "https://github.com/hanxiao/omni-macos/releases",
+        "isAccessibleForFree": true,
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": ["GPU 또는 Neural Engine(ANE)에서 실행", "어떤 언어로든 의미로 검색", "페이지, 줄, 슬라이드, 셀 범위, 시점까지 정확한 결과", "파일로 검색하고 유사한 파일 찾기", "OCR로 Markdown 변환", "연결된 Mac을 넘나드는 검색", "검색할 수 있는 스크린샷 타임라인", "폴더 지도", "명령어 라인, MCP 서버, HTTP API"],
+        "screenshot": "https://hanxiao.io/omni/assets/clips/boats-light.webp",
+        "image": "https://hanxiao.io/omni/assets/icon.png",
+        "author": { "@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/" },
+        "sameAs": ["https://github.com/hanxiao/omni-macos", "https://arxiv.org/abs/2608.05543"]
+      }
+    ]
+  }
+  </script>
+  <script type="application/ld+json" id="faq-ld">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "내 Mac 밖으로 나가는 데이터가 있나요?", "acceptedAnswer": {"@type": "Answer", "text": "색인 생성, 검색, 태그 지정, OCR은 Mac 안에서 실행되므로 아무것도 나가지 않습니다. 네트워크는 모델 다운로드, 하루 한 번 새 버전 확인, 연결한 Mac과의 직접 암호화 통신에만 씁니다. 벤치마크 소요 시간은 ‘결과 공유’를 켰을 때만 전송됩니다. 네트워크를 끄더라도 그 밖의 기능은 모두 그대로 작동합니다."}}, {"@type": "Question", "name": "Omni는 Spotlight와 무엇이 다른가요?", "acceptedAnswer": {"@type": "Answer", "text": "Spotlight는 앱 이름, 파일 이름, 정확히 일치하는 단어를 빠르게 찾습니다. Omni는 입력한 말의 의미를 파일 내용과 비교하므로, 보여 주는 내용으로 사진을, 말로 한 내용으로 녹음을, 다른 언어로 쓴 메모까지 찾아내고 페이지, 줄, 지점을 알려 줍니다. 둘은 나란히 함께 쓸 수 있습니다."}}, {"@type": "Question", "name": "어떤 Mac에서 Omni를 쓸 수 있나요?", "acceptedAnswer": {"@type": "Answer", "text": "Apple silicon(M1 이상)이 탑재된 Mac이면 macOS 14 이상에서 모두 됩니다. 선택 사항인 판단 모델은 메모리 32GB 이상이 필요합니다."}}, {"@type": "Question", "name": "Omni는 처음 실행할 때 무엇을 다운로드하나요?", "acceptedAnswer": {"@type": "Answer", "text": "이 프로젝트의 GitHub 릴리스에서 임베딩 모델을 받으며, 안 되면 Hugging Face에서 받습니다. Nano(0.4GB) 또는 Small(1.3GB)입니다. 소리를 듣는 구성 요소(0.8GB)는 폴더에 녹음이나 비디오가 생기면 이어서 받습니다. OCR 모델(4.5GB)과 판단 모델(16.1GB, 메모리 32GB 이상의 Mac용)은 선택 사항입니다. 중단된 다운로드는 멈춘 곳부터 이어집니다. 모두 ~/Library/Application Support/Omni에 저장됩니다."}}, {"@type": "Question", "name": "첫 색인 생성은 얼마나 걸리나요?", "acceptedAnswer": {"@type": "Answer", "text": "Mac과 파일에 따라 다릅니다. 벤치마크에서 M4는 초당 텍스트 파일 약 13개 또는 사진 10장을 읽으므로, 사진 1만 장이면 약 16분 걸립니다. M3 Ultra는 같은 작업을 3분 안에 합니다. 색인을 만드는 동안에도 검색할 수 있고, 이후에는 새로 생기거나 바뀐 파일만 읽습니다."}}, {"@type": "Question", "name": "Claude Code나 다른 MCP 클라이언트는 어떻게 연결하나요?", "acceptedAnswer": {"@type": "Answer", "text": "설정 > 서비스에서 MCP를 클릭하면 바로 쓸 수 있는 설정이 나옵니다. 예: claude mcp add --transport http omni http://127.0.0.1:51234/mcp. Claude Desktop은 대신 최신 릴리스의 .mcpb 파일로 Omni를 설치하며, 서버가 필요 없습니다."}}, {"@type": "Question", "name": "Omni는 얼마인가요?", "acceptedAnswer": {"@type": "Answer", "text": "비용은 없습니다. 코드는 Apache 2.0 라이선스의 오픈 소스입니다. 모델 가중치는 CC BY-NC 4.0 라이선스로, 비상업적 사용을 다룹니다."}}, {"@type": "Question", "name": "Omni는 어떻게 삭제하나요?", "acceptedAnswer": {"@type": "Answer", "text": "Omni를 종료한 다음 응용 프로그램 폴더에서 휴지통으로 드래그하세요. 모델과 색인, 캐시는 ~/Library/Application Support/Omni에 있으니 그 폴더도 삭제하세요. 내 파일은 색인 과정에서 절대 바뀌지 않습니다."}}]}</script>
+</head>
+<body data-t-copy="복사하기" data-t-copied="복사됨" data-t-pause="데모 일시 정지" data-t-play="데모 재생" data-t-send="내 Mac으로 전송" data-t-send-short="Mac으로 전송" data-t-link-copied="링크를 복사했습니다. Mac에서 여세요." data-t-downloading="다운로드 중입니다. 디스크 이미지를 열고 Omni를 응용 프로그램 폴더로 드래그하세요.">
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  <header class="bar" id="bar">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+      <nav aria-label="페이지"><!-- build:menu --><a href="../films/" hreflang="en">영상</a><a href="../guides/" hreflang="en">가이드</a><a href="help/">도움말</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a><!-- /build:menu --></nav>
+      <!-- build:lang --><details class="lang" translate="no"><summary aria-label="언어" title="언어"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6"/><path d="M1.4 8h13.2M8 1.4c2.1 2 3.1 4.2 3.1 6.6S10.1 12.6 8 14.6C5.9 12.600 4.9 10.4 4.9 8S5.9 3.4 8 1.4z"/></svg><span>한국어</span></summary><div class="lang-menu"><a href="../" lang="en" hreflang="en" data-lang="en">English</a><a href="../zh-hans/" lang="zh-Hans" hreflang="zh-Hans" data-lang="zh-hans">简体中文</a><a href="../zh-hant/" lang="zh-Hant" hreflang="zh-Hant" data-lang="zh-hant">繁體中文</a><a href="../ja/" lang="ja" hreflang="ja" data-lang="ja">日本語</a><a href="../ko/" lang="ko" hreflang="ko" aria-current="true" data-lang="ko">한국어</a><a href="../de/" lang="de" hreflang="de" data-lang="de">Deutsch</a><a href="../fr/" lang="fr" hreflang="fr" data-lang="fr">Français</a><a href="../es/" lang="es" hreflang="es" data-lang="es">Español</a></div></details><!-- /build:lang -->
+      <a class="btn go small" data-dl href="../Omni-0.23.1.dmg">다운로드</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div class="wrap">
+        <div class="hero-text">
+          <h1 id="title">Mac에 있는 파일을<br />의미로 검색합니다.</h1>
+          <p class="lede">문서, 사진, 오디오, 비디오까지. <strong>모두 내 Mac의 GPU 또는 Neural Engine(ANE)에서 처리합니다.</strong></p>
+          <div class="actions">
+            <a class="btn go" data-dl href="../Omni-0.23.1.dmg">Mac용 다운로드</a>
+            <a class="btn plain" href="https://github.com/hanxiao/omni-macos"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub 소스</a>
+            <div class="cmd brew"><code>brew install omni</code><button data-copy>복사하기</button></div>
+          </div>
+          <p class="fine" id="dl-note" role="status">무료 오픈 소스. Apple silicon용 <span class="dl-ver">v0.23.1</span>, macOS 14 이상.</p>
+        </div>
+
+        <div class="demo" id="demo">
+          <div class="mole mole-in" aria-hidden="true"><img src="../assets/mole-peek.webp?v=2396e35a" width="520" height="324" alt="" /></div>
+          <div class="mole mole-paws" aria-hidden="true"><img src="../assets/mole-paws.webp?v=bac03f75" width="520" height="52" alt="" /></div>
+          <div class="win" id="win">
+            <picture>
+              <source media="(max-width: 760px) and (prefers-color-scheme: dark)" srcset="../assets/clips/boats-dark-phone.webp?v=47208c7f" width="1024" height="1120" />
+              <source media="(max-width: 760px)" srcset="../assets/clips/boats-light-phone.webp?v=24282f9c" width="1024" height="1120" />
+              <source media="(prefers-color-scheme: dark)" srcset="../assets/clips/boats-dark.webp?v=4e11c138" />
+              <img src="../assets/clips/boats-light.webp?v=7b19a146" width="2240" height="1400" alt="Omni 창. 검색창에 ‘호수에 뜬 보트’가 입력되어 있고, 결과에는 보트 사진과 마네의 그림 ‘Boating’이 각각 관련도(%)와 함께 표시됩니다." fetchpriority="high" />
+            </picture>
+          </div>
+          <div class="asks" role="tablist" aria-label="검색 예시">
+            <button class="ask" role="tab" aria-selected="true" data-clip="boats"><b translate="no">rowing boats on a lake</b><small>사진</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="ferry" data-left><b translate="no">what time is the ferry</b><small>음성 메모</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="table" data-left><b translate="no">who sits at which table</b><small>스프레드시트</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="chinese"><b translate="no" lang="zh">雪山倒映在湖里</b><small>모든 언어</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="rocket"><b translate="no">rocket lifting off</b><small>영상</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="attention" data-left><b translate="no">how does attention scale</b><small>논문</small><i></i></button>
+          </div>
+          <div class="says">
+            <p id="says" aria-live="polite"><b>사진 파일 이름은 IMG_2047과 IMG_2052입니다.</b> Omni는 사진에 담긴 내용을 알아보고, 마네의 그림까지 찾아냈습니다.</p>
+            <template id="says-all">
+              <p data-clip="boats"><b>사진 파일 이름은 IMG_2047과 IMG_2052입니다.</b> Omni는 사진에 담긴 내용을 알아보고, 마네의 그림까지 찾아냈습니다.</p>
+              <p data-clip="ferry"><b>시각은 음성 메모에서 말로만 들려줍니다.</b> 스페이스를 누르면 훑어보기로 열립니다.</p>
+              <p data-clip="table"><b>Excel에 저장된 하객 명단입니다.</b> 결과에 시트 이름과 셀 범위가 표시되고, 해당 행을 보여줍니다.</p>
+              <p data-clip="chinese"><b>중국어로 물어본 “호수에 비친 눈 덮인 산”.</b> 질문과 파일이 같은 언어를 쓸 필요는 없습니다.</p>
+              <p data-clip="rocket"><b>NASA의 아폴로 11호 발사 영상.</b> 화면에 보이는 내용으로 찾았습니다.</p>
+              <p data-clip="attention"><b>“Attention Is All You Need” 6페이지,</b> 그리고 질문에 답이 되는 다른 구절까지.</p>
+            </template>
+            <button class="hold" id="hold" aria-label="데모 일시 정지" aria-pressed="false"><svg class="pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zM7 1h3v10H7z"/></svg><svg class="play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1v10l8-5z"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="places" aria-labelledby="places-title">
+      <div class="wrap">
+        <h2 id="places-title">결과가 파일 속 해당 위치를 가리킵니다</h2>
+        <p class="intro">하나를 열면 바로 그 자리로 갑니다. 미리보기는 단어가 강조된 페이지를, 편집기는 해당 줄을, QuickTime Player는 그 초를 열어 줍니다.</p>
+        <table class="rows">
+          <thead><tr><th scope="col">종류</th><th scope="col">형식</th><th scope="col">결과에 표시되는 것</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">텍스트와 코드</th><td>Markdown, 일반 텍스트, LaTeX, JSON, YAML, HTML, CSV, 소스 파일</td><td class="at"><span class="pin">340행</span></td></tr>
+            <tr><th scope="row">PDF</th><td>텍스트 PDF, 스캔 PDF, 또는 한 파일에 둘 다</td><td class="at"><span class="pin">6페이지</span></td></tr>
+            <tr><th scope="row">슬라이드</th><td>PowerPoint, 슬라이드의 글자와 모습까지 살펴봅니다</td><td class="at"><span class="pin">슬라이드 4</span></td></tr>
+            <tr><th scope="row">스프레드시트</th><td>Excel, Numbers</td><td class="at"><span class="pin">Guests A12:E21</span></td></tr>
+            <tr><th scope="row">문서</th><td>Word, Pages, Keynote, RTF, ODT</td><td class="at">일치한 구절</td></tr>
+            <tr><th scope="row">비디오</th><td>MP4, MOV, M4V, MKV, WebM, AVI, MPEG</td><td class="at"><span class="pin">0:47 지점의 프레임</span> 또는 <span class="pin">1:00 지점의 음성</span></td></tr>
+            <tr><th scope="row">오디오</th><td>MP3, WAV, M4A, AAC, FLAC, OGG, AIFF, CAF</td><td class="at"><span class="pin">2:10 지점의 오디오</span></td></tr>
+            <tr><th scope="row">이미지</th><td>PNG, JPEG, HEIC, WebP, GIF, TIFF, BMP, 그리고 사진 보관함</td><td class="at">이미지, 그리고 이미지에 담긴 내용을 나타내는 태그</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">그 밖에 할 수 있는 일</h2>
+        <div class="cards">
+          <article class="card">
+            <div class="say"><h3>파일로 검색</h3><p>검색창에 파일을 끌어다 놓거나, 결과에서 ‘유사 항목 찾기’를 선택하세요. 노을 사진 한 장으로 비슷한 사진을 모두 찾습니다.</p></div>
+            <div class="crop" data-loop="similar"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/similar-dark.webp?v=20493637" /><img src="../assets/clips/similar-light.webp?v=7b140cc2" width="2240" height="1400" loading="lazy" alt="IMG_2054.jpg와 유사 항목: 물, 배, 저녁 빛이 담긴 사진 열 장이 나왔고, 가장 가까운 사진은 76%입니다" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>스캔을 Markdown으로</h3><p>페이지, Markdown 원본, 완성된 텍스트를 나란히 두고 표와 수식까지 변환합니다. 이 페이지는 M3 Ultra에서 3초가 걸렸습니다.</p></div>
+            <div class="crop wide" data-loop="ocr"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/ocr-dark.webp?v=d723bc64" /><img src="../assets/clips/ocr-light.webp?v=c85bf50c" width="2240" height="1400" loading="lazy" alt="OCR 작업 공간: 스캔한 유인물, Markdown 소스, 렌더링된 결과" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>화면에 있던 내용으로 돌아가기</h3><p>스크린샷을 켜면 Omni가 최근 30일을 타임라인에 보관하고, 타임라인을 따라 옮기거나 검색할 수 있습니다. 스크린샷의 일부를 드래그하면 그 부분으로 검색합니다. 직접 켜기 전까지는 꺼져 있습니다.</p></div>
+            <div class="crop" data-loop="timeline"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/timeline-dark.webp?v=53acbbc2" /><img src="../assets/clips/timeline-light.webp?v=3abc5484" width="2240" height="1400" loading="lazy" alt="스크린샷 타임라인: 위쪽에 그날의 스크린샷 한 장, 아래쪽 트랙에는 스크린샷마다 점이 찍혀 있습니다" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>폴더를 지도로 보기</h3><p>비슷한 주제의 파일이 모여 하나의 장소가 되고, Omni가 이름을 붙입니다. 확대하면 그 안의 장소가 보이고, 파일을 클릭하면 가장 비슷한 파일 열 개를 보여줍니다.</p></div>
+            <div class="crop"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/map-dark.webp?v=cc6671ed" /><img src="../assets/clips/map-light.webp?v=31b5c650" width="2240" height="1400" loading="lazy" alt="지도로 본 폴더: 파일들이 섬처럼 모여 장소를 이루고, 각 장소에는 이름과 사진이 붙어 있습니다" /></picture></div>
+          </article>
+        </div>
+        <dl class="more">
+          <div><dt>필터</dt><dd>검색어 사이에 <code>type:image</code>, <code>in:Documents</code>, <code>date:month</code>, <code>-ext:pdf</code> 같은 필터를 넣어 보세요.</dd></div>
+          <div><dt>언제나 최신 상태</dt><dd>새 파일, 바뀐 파일, 이름이 바뀐 파일, 삭제된 파일을 그때그때 반영합니다.</dd></div>
+          <div><dt>사본</dt><dd>완전히 같거나 거의 동일한 파일은 하나의 결과로 묶입니다.</dd></div>
+          <div><dt>폴더</dt><dd>Finder에서처럼 탐색하고 정렬하고 훑어보고, 파일을 끌어다 꺼낼 수 있습니다.</dd></div>
+          <div><dt>단축어, Siri</dt><dd>단축어로, 음성으로, 또는 어떤 앱에서든 선택한 텍스트로 검색합니다.</dd></div>
+          <div><dt>클립보드</dt><dd>켜 두면 복사한 내용을 보관하고 검색할 수 있습니다.</dd></div>
+          <div><dt>Neural Engine</dt><dd>스위치 하나로 색인 생성을 GPU에서 Neural Engine(ANE)으로 옮깁니다. 텍스트에 드는 에너지는 20~45%로 줄고, GPU는 다른 앱이 쓸 수 있게 됩니다.</dd></div>
+          <div><dt>판단</dt><dd>예/아니요로 답하거나 선택지 하나를 고르거나 텍스트에 점수를 매기는 선택 사항 모델입니다.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec" id="films" aria-labelledby="films-title">
+      <div class="wrap">
+        <h2 id="films-title">1분짜리 영상 열 편</h2>
+        <p class="intro">각 영상은 실제 앱에서 Omni가 하는 일 하나를 보여 주고, 그 뒤의 설계를 설명합니다.<span class="in-en"> 영상은 영어이며 자막이 있습니다.</span></p>
+        <div class="films"><!-- build:films --><div class="film-box lead"><a class="film" href="../films/search-your-mac-by-meaning/" hreflang="en" data-film="../assets/films/search-your-mac-by-meaning.mp4?v=9863c644" data-vtt="../assets/films/search-your-mac-by-meaning.vtt?v=5edef4cb" aria-label="영상 재생: 의미로 Mac 검색, 57초"><img src="../assets/films/search-your-mac-by-meaning.webp?v=4259f1f9" width="1280" height="720" loading="lazy" alt="의미로 Mac 검색: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>0:57</span></a><div><h3><a href="../films/search-your-mac-by-meaning/" hreflang="en">의미로 Mac 검색</a></h3><p>사진, 페이지, 음성, 장면을 각각 말로 설명해 찾습니다.</p></div></div></div><div class="films nine"><div class="film-box"><a class="film" href="../films/search-inside-videos-and-recordings/" hreflang="en" data-film="../assets/films/search-inside-videos-and-recordings.mp4?v=8558b7e8" data-vtt="../assets/films/search-inside-videos-and-recordings.vtt?v=68b75b75" aria-label="영상 재생: 비디오와 녹음 속 검색, 1분 10초"><img src="../assets/films/search-inside-videos-and-recordings.webp?v=8e9dab66" width="1280" height="720" loading="lazy" alt="비디오와 녹음 속 검색: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:10</span></a><div><h3><a href="../films/search-inside-videos-and-recordings/" hreflang="en">비디오와 녹음 속 검색</a></h3><p>장면이나 한 문장을 설명하면, 그 장면이 나오는 지점에서 영상을 엽니다.</p></div></div><div class="film-box"><a class="film" href="../films/no-vector-database/" hreflang="en" data-film="../assets/films/no-vector-database.mp4?v=9f9da4f1" data-vtt="../assets/films/no-vector-database.vtt?v=e43ed278" aria-label="영상 재생: 벡터 데이터베이스 없이, 1분 9초"><img src="../assets/films/no-vector-database.webp?v=9affc6ae" width="1280" height="720" loading="lazy" alt="벡터 데이터베이스 없이: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:09</span></a><div><h3><a href="../films/no-vector-database/" hreflang="en">벡터 데이터베이스 없이</a></h3><p>질문마다 모든 구절을 읽습니다. 숫자 하나에 1비트입니다.</p></div></div><div class="film-box"><a class="film" href="../films/an-index-that-keeps-up/" hreflang="en" data-film="../assets/films/an-index-that-keeps-up.mp4?v=3f20771b" data-vtt="../assets/films/an-index-that-keeps-up.vtt?v=bcc7194b" aria-label="영상 재생: 변화를 따라가는 색인, 1분 4초"><img src="../assets/films/an-index-that-keeps-up.webp?v=1e679dd2" width="1280" height="720" loading="lazy" alt="변화를 따라가는 색인: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:04</span></a><div><h3><a href="../films/an-index-that-keeps-up/" hreflang="en">변화를 따라가는 색인</a></h3><p>파일을 저장하고, 방금 쓴 문장을 바로 검색합니다.</p></div></div><div class="film-box"><a class="film" href="../films/scans-into-markdown/" hreflang="en" data-film="../assets/films/scans-into-markdown.mp4?v=fa600635" data-vtt="../assets/films/scans-into-markdown.vtt?v=4c22b509" aria-label="영상 재생: 스캔을 Markdown으로, 1분 7초"><img src="../assets/films/scans-into-markdown.webp?v=12acdd29" width="1280" height="720" loading="lazy" alt="스캔을 Markdown으로: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:07</span></a><div><h3><a href="../films/scans-into-markdown/" hreflang="en">스캔을 Markdown으로</a></h3><p>제목, 표, 수식까지 페이지 옆에 그대로 적어 냅니다.</p></div></div><div class="film-box"><a class="film" href="../films/a-folder-as-a-map/" hreflang="en" data-film="../assets/films/a-folder-as-a-map.mp4?v=f9974b24" data-vtt="../assets/films/a-folder-as-a-map.vtt?v=85b8bfc3" aria-label="영상 재생: 폴더를 지도로, 1분 7초"><img src="../assets/films/a-folder-as-a-map.webp?v=0a1e6852" width="1280" height="720" loading="lazy" alt="폴더를 지도로: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:07</span></a><div><h3><a href="../films/a-folder-as-a-map/" hreflang="en">폴더를 지도로</a></h3><p>같은 주제의 파일이 모여 이름이 붙은 하나의 장소가 됩니다.</p></div></div><div class="film-box"><a class="film" href="../films/rewind-your-screen/" hreflang="en" data-film="../assets/films/rewind-your-screen.mp4?v=4f5487fc" data-vtt="../assets/films/rewind-your-screen.vtt?v=07891a5a" aria-label="영상 재생: 화면 되감기, 1분 1초"><img src="../assets/films/rewind-your-screen.webp?v=6f03d486" width="1280" height="720" loading="lazy" alt="화면 되감기: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:01</span></a><div><h3><a href="../films/rewind-your-screen/" hreflang="en">화면 되감기</a></h3><p>화요일에 본 것을 설명하면 그 화면으로 돌아갑니다.</p></div></div><div class="film-box"><a class="film" href="../films/search-for-your-agents/" hreflang="en" data-film="../assets/films/search-for-your-agents.mp4?v=095ad88c" data-vtt="../assets/films/search-for-your-agents.vtt?v=b8e4ae03" aria-label="영상 재생: 내 에이전트를 위한 검색, 1분"><img src="../assets/films/search-for-your-agents.webp?v=227deb87" width="1280" height="720" loading="lazy" alt="내 에이전트를 위한 검색: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:00</span></a><div><h3><a href="../films/search-for-your-agents/" hreflang="en">내 에이전트를 위한 검색</a></h3><p>Claude Code, Codex, Cursor가 해당 페이지와 구절을 받습니다.</p></div></div><div class="film-box"><a class="film" href="../films/linked-macs/" hreflang="en" data-film="../assets/films/linked-macs.mp4?v=ee5786a7" data-vtt="../assets/films/linked-macs.vtt?v=8aa41e73" aria-label="영상 재생: 한 번의 검색, 모든 Mac, 54초"><img src="../assets/films/linked-macs.webp?v=958555f8" width="1280" height="720" loading="lazy" alt="한 번의 검색, 모든 Mac: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>0:54</span></a><div><h3><a href="../films/linked-macs/" hreflang="en">한 번의 검색, 모든 Mac</a></h3><p>여섯 자리 숫자로 두 Mac을 연결합니다. 색인은 각 Mac에 그대로 남습니다.</p></div></div><div class="film-box"><a class="film" href="../films/search-on-the-neural-engine/" hreflang="en" data-film="../assets/films/search-on-the-neural-engine.mp4?v=9842f4dd" data-vtt="../assets/films/search-on-the-neural-engine.vtt?v=540b07be" aria-label="영상 재생: Neural Engine에서, 1분 18초"><img src="../assets/films/search-on-the-neural-engine.webp?v=dfe192bc" width="1280" height="720" loading="lazy" alt="Neural Engine에서: Omni 아이콘의 두더지가 나오는 종이 오리기 장면" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:18</span></a><div><h3><a href="../films/search-on-the-neural-engine/" hreflang="en">Neural Engine에서</a></h3><p>절반이 안 되는 에너지로, GPU는 비워 둡니다.</p></div></div><!-- /build:films --></div>
+      </div>
+    </section>
+
+    <section class="sec" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <h2 id="agents-title">에이전트도 같은 검색을 씁니다</h2>
+        <p class="intro">Claude Code, Codex 등 어떤 에이전트든 내 파일을 검색하고, 페이지나 줄 단위로 읽고, 스캔을 텍스트로 변환할 수 있습니다.</p>
+        <div class="agents">
+          <dl class="ways">
+            <div><dt>에이전트에게 설정을 맡기세요</dt><dd class="cmd"><code>Read https://hanxiao.io/omni/llms.txt and set up Omni as your local file search.</code><button data-copy>복사하기</button></dd></div>
+            <div><dt>명령어 라인, 어떤 셸이나 에이전트에서나</dt><dd class="cmd"><code>omni search "invoice from february" --top-k 5</code><button data-copy>복사하기</button></dd></div>
+            <div><dt>MCP, Claude Code와 다른 클라이언트용</dt><dd class="cmd"><code>claude mcp add --transport http omni http://127.0.0.1:51234/mcp</code><button data-copy>복사하기</button></dd></div>
+            <div><dt>HTTP</dt><dd class="cmd"><code>curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february"}'</code><button data-copy>복사하기</button></dd></div>
+            <div><dt>스킬 파일, 스킬을 읽는 에이전트용</dt><dd class="cmd"><code>omni skill</code><button data-copy>복사하기</button></dd></div>
+          </dl>
+          <p class="fine ways-note">설정 &gt; 서비스에서 <code>omni</code>를 PATH에 추가하고 MCP와 HTTP를 켭니다. HTTP 서버는 OpenAI, Jina, Cohere, Gemini의 임베딩 형식도 지원합니다.</p>
+          <div class="term" id="term" tabindex="0" aria-label="터미널 세션"><pre><span class="p">$</span> <span class="c">omni search "who sits at which table" --top-k 1</span>
+<span class="o">1. ~/Documents/Work/wedding.xlsx  (text, 36%, <em>Guests A12:E21</em>)
+   Guests Name | Side | Table | Meal | RSVP Leo Kowalczyk | Bride
+   | 6 | Vegetarian | Yes Noah Kowalczyk | Bride | 6 | Vegetarian
+</span>
+<span class="p">$</span> <span class="c">omni read_file ~/Documents/Work/wedding.xlsx</span>
+<span class="o">Guests
+Name | Side | Table | Meal | RSVP
+Sofia Kowalczyk | Bride | 6 | Vegetarian | Yes
+Hugo Kowalczyk | Bride | 1 | Beef | Yes
+Elias Larsen | Bride | 8 | Vegetarian | No
+Ava Moreno | Bride | 4 | Vegetarian | Yes
+</span>
+<span class="p">$</span> <span class="c">omni search "rocket lifting off" --kinds video --top-k 1</span>
+<span class="o">1. ~/Movies/Apollo 11 launch.mp4  (video, 68%, 660x500, 1:00)
+   rocket, astronauts, launches, firing, explosion
+</span></pre></div>
+        </div>
+        <dl class="more tools">
+          <div><dt><code>search</code></dt><dd>의미에 따라 파일의 순위를 매깁니다. 필터와 페이지 이동을 지원합니다.</dd></div>
+          <div><dt><code>search_inline</code></dt><dd>지정한 파일이나 폴더 안 구절의 순위를 의미에 따라 매깁니다.</dd></div>
+          <div><dt><code>read_file</code></dt><dd>파일을 페이지, 줄, 오프셋 단위로 읽습니다. 이미지는 그림으로 돌려줍니다.</dd></div>
+          <div><dt><code>file_status</code></dt><dd>파일이 색인되어 있는지, 최신 상태인지 알려 줍니다.</dd></div>
+          <div><dt><code>ocr</code></dt><dd>스캔이나 이미지를 Markdown으로 변환합니다.</dd></div>
+          <div><dt><code>tag_image</code></dt><dd>이미지에 무엇이 있는지 몇 마디로 알려 줍니다.</dd></div>
+          <div><dt><code>decide</code></dt><dd>예/아니요로 답하거나 선택지 하나를 고르거나 텍스트에 점수를 매깁니다. 판단 모델이 필요합니다.</dd></div>
+          <div><dt><code>get_linked_file</code></dt><dd>연결된 Mac에서 파일을 복사해 옵니다.</dd></div>
+          <div><dt><code>list_sources</code></dt><dd>색인된 폴더와 사진 앨범을 나열합니다.</dd></div>
+          <div><dt><code>add_source</code></dt><dd>소스를 하나 추가합니다. 나머지는 <code>pause_source</code>와 <code>remove_source</code>가 합니다.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap">
+        <h2 id="privacy-title">네트워크를 쓰는 경우</h2>
+        <p class="intro">색인 생성, 검색, 태그 지정, OCR은 모두 Mac에서 실행됩니다. 계정도 없고 사용 분석도 없습니다. 네트워크는 아래의 경우에만 씁니다.</p>
+        <table class="rows">
+          <thead><tr><th scope="col">시점</th><th scope="col">내용</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">첫 실행</th><td>검색 모델을 다운로드합니다. 0.4GB이고, 더 큰 모델은 1.3GB입니다. 소리용 구성 요소(0.8GB)는 폴더에 녹음이나 비디오가 생기면 이어서 받습니다. OCR 모델과 판단 모델은 선택 사항입니다.</td></tr>
+            <tr><th scope="row">하루에 한 번</th><td>이 사이트에 더 새로운 버전이 있는지 물어보고, 원하면 다운로드합니다.</td></tr>
+            <tr><th scope="row">Mac을 연결하면</th><td>내 Mac끼리 암호화해서 통신하며, 연결할 때 서로의 키를 고정합니다.</td></tr>
+            <tr><th scope="row">에이전트를 연결하면</th><td>Omni는 이 Mac 안에서 에이전트에 답합니다. 클라우드 에이전트는 읽은 내용을 다른 파일과 마찬가지로 자신의 서비스로 가져갑니다. 에이전트의 검색은 Mac에 있는 Omni의 기록에 남고, 설정 &gt; 일반에서 바꾸지 않는 한 한 달 동안 보관됩니다.</td></tr>
+            <tr><th scope="row">벤치마크를 공유하면</th><td>칩, 메모리, macOS 버전과 함께 소요 시간과 실행 환경을 보냅니다. 기본값은 끔입니다.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" id="speed" aria-labelledby="speed-title">
+      <div class="wrap">
+        <h2 id="speed-title">속도</h2>
+        <!-- build:speed --><p class="intro"><data>5</data>대의 Mac에서 같은 벤치마크로 측정했으며, 색인은 946,568개 구절입니다. Nano는 Omni가 설치하는 모델이고, Small은 더 많이 찾는 대신 시간이 더 걸립니다.</p><table class="speed"><thead><tr><th scope="col">Mac</th><th scope="col" class="meter">초당 색인한 사진 수</th><th scope="col">텍스트로 검색</th><th scope="col" class="opt">이미지로 검색</th><th scope="col" class="opt">편집 하나 저장 후 색인</th></tr></thead><tbody><tr><th scope="row" translate="no">M3 Ultra <small>512 GB, Nano</small></th><td class="meter"><span><i style="--w:100%;--n:0"></i>57</span></td><td><data>6.0</data>ms</td><td class="opt"><data>27</data>ms</td><td class="opt"><data>8.2</data>ms</td></tr><tr><th scope="row" translate="no">M4 Pro <small>48 GB, Nano</small></th><td class="meter"><span><i style="--w:36%;--n:1"></i>21</span></td><td><data>8.9</data>ms</td><td class="opt"><data>58</data>ms</td><td class="opt"><data>16</data>ms</td></tr><tr><th scope="row" translate="no">M3 Pro <small>18 GB, Nano</small></th><td class="meter"><span><i style="--w:23%;--n:2"></i>13</span></td><td><data>12</data>ms</td><td class="opt"><data>90</data>ms</td><td class="opt"><data>19</data>ms</td></tr><tr><th scope="row" translate="no">M4 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:18%;--n:3"></i>10</span></td><td><data>14</data>ms</td><td class="opt"><data>110</data>ms</td><td class="opt"><data>22</data>ms</td></tr><tr><th scope="row" translate="no">M2 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:15%;--n:4"></i>9</span></td><td><data>16</data>ms</td><td class="opt"><data>176</data>ms</td><td class="opt"><data>34</data>ms</td></tr><tr><th scope="row" translate="no">M3 Ultra <small>512 GB, Small</small></th><td class="meter"><span><i style="--w:34%;--n:5"></i>20</span></td><td><data>12</data>ms</td><td class="opt"><data>71</data>ms</td><td class="opt"><data>21</data>ms</td></tr></tbody></table><p class="fine">Omni <data>v0.25.2</data>. <a href="benchmarks/">전체 결과</a></p><!-- /build:speed -->
+      </div>
+    </section>
+
+    <section class="sec" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <h2 id="faq-title">자주 묻는 질문</h2>
+        <div class="qa"><!-- build:faq --><details><summary>내 Mac 밖으로 나가는 데이터가 있나요?</summary><div class="a">색인 생성, 검색, 태그 지정, OCR은 Mac 안에서 실행되므로 아무것도 나가지 않습니다. 네트워크는 모델 다운로드, 하루 한 번 새 버전 확인, 연결한 Mac과의 직접 암호화 통신에만 씁니다. 벤치마크 소요 시간은 ‘결과 공유’를 켰을 때만 전송됩니다. 네트워크를 끄더라도 그 밖의 기능은 모두 그대로 작동합니다.</div></details><details><summary>Omni는 Spotlight와 무엇이 다른가요?</summary><div class="a">Spotlight는 앱 이름, 파일 이름, 정확히 일치하는 단어를 빠르게 찾습니다. Omni는 입력한 말의 의미를 파일 내용과 비교하므로, 보여 주는 내용으로 사진을, 말로 한 내용으로 녹음을, 다른 언어로 쓴 메모까지 찾아내고 페이지, 줄, 지점을 알려 줍니다. 둘은 나란히 함께 쓸 수 있습니다.</div></details><details><summary>어떤 Mac에서 Omni를 쓸 수 있나요?</summary><div class="a">Apple silicon(M1 이상)이 탑재된 Mac이면 macOS 14 이상에서 모두 됩니다. 선택 사항인 판단 모델은 메모리 32GB 이상이 필요합니다.</div></details><details><summary>Omni는 처음 실행할 때 무엇을 다운로드하나요?</summary><div class="a">이 프로젝트의 GitHub 릴리스에서 임베딩 모델을 받으며, 안 되면 Hugging Face에서 받습니다. Nano(0.4GB) 또는 Small(1.3GB)입니다. 소리를 듣는 구성 요소(0.8GB)는 폴더에 녹음이나 비디오가 생기면 이어서 받습니다. OCR 모델(4.5GB)과 판단 모델(16.1GB, 메모리 32GB 이상의 Mac용)은 선택 사항입니다. 중단된 다운로드는 멈춘 곳부터 이어집니다. 모두 ~/Library/Application Support/Omni에 저장됩니다.</div></details><details><summary>첫 색인 생성은 얼마나 걸리나요?</summary><div class="a">Mac과 파일에 따라 다릅니다. 벤치마크에서 M4는 초당 텍스트 파일 약 13개 또는 사진 10장을 읽으므로, 사진 1만 장이면 약 16분 걸립니다. M3 Ultra는 같은 작업을 3분 안에 합니다. 색인을 만드는 동안에도 검색할 수 있고, 이후에는 새로 생기거나 바뀐 파일만 읽습니다.</div></details><details><summary>Claude Code나 다른 MCP 클라이언트는 어떻게 연결하나요?</summary><div class="a">설정 &gt; 서비스에서 MCP를 클릭하면 바로 쓸 수 있는 설정이 나옵니다. 예: claude mcp add --transport http omni <code>http://127.0.0.1:51234/mcp</code>. Claude Desktop은 대신 최신 릴리스의 .mcpb 파일로 Omni를 설치하며, 서버가 필요 없습니다.</div></details><details><summary>Omni는 얼마인가요?</summary><div class="a">비용은 없습니다. 코드는 Apache 2.0 라이선스의 오픈 소스입니다. 모델 가중치는 CC BY-NC 4.0 라이선스로, 비상업적 사용을 다룹니다.</div></details><details><summary>Omni는 어떻게 삭제하나요?</summary><div class="a">Omni를 종료한 다음 응용 프로그램 폴더에서 휴지통으로 드래그하세요. 모델과 색인, 캐시는 ~/Library/Application Support/Omni에 있으니 그 폴더도 삭제하세요. 내 파일은 색인 과정에서 절대 바뀌지 않습니다.</div></details><!-- /build:faq --></div>
+        <!-- build:more-faq --><p class="after"><a href="help/">질문과 답변 <data>83</data>개 전체</a>, 그리고 사진, 장면, 스캔, 스크린샷을 찾는 <a href="../guides/" hreflang="en">가이드</a>.</p><!-- /build:more-faq -->
+      </div>
+    </section>
+
+    <section class="sec" id="paper" aria-labelledby="paper-title">
+      <div class="wrap paper">
+        <div>
+          <h2 id="paper-title">논문</h2>
+          <p><a href="https://arxiv.org/abs/2608.05543">omni-macos: On-Device Omni-Modal Search on Apple Silicon</a></p>
+          <p>Han Xiao. NeurIPS 2026 Workshop on On-Device Intelligence.</p>
+        </div>
+        <div class="cite"><pre>@inproceedings{xiao2026omnimacos,
+  title     = {omni-macos: On-Device Omni-Modal Search on Apple Silicon},
+  author    = {Xiao, Han},
+  booktitle = {NeurIPS 2026 Workshop on On-Device Intelligence},
+  year      = {2026},
+  eprint    = {2608.05543},
+  archivePrefix = {arXiv},
+  url       = {https://arxiv.org/abs/2608.05543}
+}</pre><button data-copy>복사하기</button></div>
+      </div>
+    </section>
+
+    <section class="end" id="download" aria-labelledby="end-title">
+      <div class="wrap">
+        <h2 id="end-title">내 파일로 직접 써 보세요</h2>
+        <p class="intro">디스크 이미지를 열고 Omni를 응용 프로그램 폴더로 드래그한 다음, 폴더를 고르세요. 색인을 만드는 동안에도 검색할 수 있습니다.</p>
+        <div class="actions"><a class="btn go" data-dl href="../Omni-0.23.1.dmg">Mac용 다운로드</a></div>
+        <p class="fine">무료. Apple silicon, macOS 14 이상. Homebrew로 설치하려면: <code>brew install omni</code></p>
+        <img class="mound" src="../assets/mole-mound.webp?v=b1b68845" width="640" height="591" alt="" loading="lazy" />
+      </div>
+    </section>
+  </main>
+
+  <footer class="soil">
+    <div class="wrap cols">
+      <div>
+        <h3>Omni <span class="dl-ver">v0.23.1</span></h3>
+        <p>Apple의 서명과 공증을 받았습니다. MD5 <code class="dl-md5">d090a0a3c1bef3f408d853a5b1b83ce5</code></p>
+        <p>코드는 Apache 2.0입니다. 모델 가중치는 CC BY-NC 4.0입니다. 폴더 지도의 사진은 COCO의 사진이며, <a href="https://github.com/hanxiao/omni-macos/blob/main/Tools/readme/map-photos.tsv">CC BY 2.0</a> 라이선스를 따릅니다.</p>
+      </div>
+      <div>
+        <h3>더 알아보기</h3>
+        <ul>
+          <li><a href="../guides/" hreflang="en">가이드</a></li>
+          <li><a href="help/">도움말</a></li>
+          <li><a href="benchmarks/">벤치마크 전체 결과</a></li>
+          <li><a href="https://jina.ai/news/omni-for-mac-on-device-search-across-text-images-audio-and-video/">블로그 글</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md">명령어 라인</a></li>
+          <li><a href="../llms.txt">에이전트용(llms.txt)</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>프로젝트</h3>
+        <ul>
+          <li><a href="https://github.com/hanxiao/omni-macos">GitHub 소스</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/releases">릴리스</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/issues">문제 신고</a></li>
+          <li><a href="https://arxiv.org/abs/2608.05543">arXiv 논문</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js?v=dde67271" defer></script>
+</body>
+</html>

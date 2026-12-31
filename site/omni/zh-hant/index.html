@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Omni for Mac：依語意搜尋 Mac 上的檔案</title>
+  <meta name="description" content="免費開源：依語意找 Mac 上的文件、程式碼、掃描檔、照片、錄音和影片，不限語言，全在本機執行，也是 AI 代理的 MCP 伺服器。" />
+  <link rel="canonical" href="https://hanxiao.io/omni/zh-hant/" /><!-- build:alt -->
+  <link rel="alternate" hreflang="en" href="https://hanxiao.io/omni/" />
+  <link rel="alternate" hreflang="zh-Hans" href="https://hanxiao.io/omni/zh-hans/" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://hanxiao.io/omni/zh-hant/" />
+  <link rel="alternate" hreflang="ja" href="https://hanxiao.io/omni/ja/" />
+  <link rel="alternate" hreflang="ko" href="https://hanxiao.io/omni/ko/" />
+  <link rel="alternate" hreflang="de" href="https://hanxiao.io/omni/de/" />
+  <link rel="alternate" hreflang="fr" href="https://hanxiao.io/omni/fr/" />
+  <link rel="alternate" hreflang="es" href="https://hanxiao.io/omni/es/" />
+  <link rel="alternate" hreflang="x-default" href="https://hanxiao.io/omni/" /><!-- /build:alt -->
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Omni for Mac" />
+  <meta property="og:title" content="Omni for Mac：依語意搜尋 Mac 上的檔案" />
+  <meta property="og:description" content="用描述找到文件、程式碼、照片、錄音和影片。免費、開源，全部在你的 Mac 上完成。" />
+  <meta property="og:url" content="https://hanxiao.io/omni/zh-hant/" />
+  <meta property="og:image" content="https://hanxiao.io/omni/assets/og-image.jpg?v=1de0dbd2" />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta property="og:image:alt" content="Omni 視窗：搜尋「湖面上的小船」，結果是船隻的照片和畫作" />
+  <meta name="twitter:card" content="summary_large_image" />
+
+  <link rel="icon" type="image/png" href="../assets/favicon.png?v=ff47fa95" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png?v=7b3f6d6e" />
+  <link rel="stylesheet" href="../assets/site.css?v=33b3e542" />
+  <link rel="preload" as="image" href="../assets/clips/boats-light.webp?v=7b19a146" media="(min-width: 760.02px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-dark.webp?v=4e11c138" media="(min-width: 760.02px) and (prefers-color-scheme: dark)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-light-phone.webp?v=24282f9c" media="(max-width: 760px) and (prefers-color-scheme: light)" fetchpriority="high" />
+  <link rel="preload" as="image" href="../assets/clips/boats-dark-phone.webp?v=47208c7f" media="(max-width: 760px) and (prefers-color-scheme: dark)" fetchpriority="high" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://hanxiao.io/omni/#app",
+        "name": "Omni",
+        "alternateName": ["Omni for Mac", "omni-macos"],
+        "description": "用內容找檔案的 Mac App：文件、程式碼、PDF、簡報、試算表、照片、錄音和影片，不限語言。搜尋、製作索引和 OCR 都在 Mac 上執行。AI 代理透過命令列、MCP 或 HTTP 使用同一套搜尋。",
+        "url": "https://hanxiao.io/omni/",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "macOS 14 or later",
+        "processorRequirements": "Apple silicon",
+        "softwareVersion": "0.23.1",
+        "dateModified": "2026-12-23",
+        "downloadUrl": "https://hanxiao.io/omni/Omni-0.23.1.dmg",
+        "releaseNotes": "https://github.com/hanxiao/omni-macos/releases",
+        "isAccessibleForFree": true,
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": ["在 GPU 或神經網路引擎 (ANE) 上執行", "不限語言，依語意搜尋", "結果精確到頁面、行、幻燈片、儲存格範圍或時刻", "用檔案搜尋，找出類似的檔案", "OCR 轉成 Markdown", "跨已連結的 Mac 搜尋", "可搜尋的截圖時間軸", "檔案夾地圖", "命令列、MCP 伺服器和 HTTP API"],
+        "screenshot": "https://hanxiao.io/omni/assets/clips/boats-light.webp",
+        "image": "https://hanxiao.io/omni/assets/icon.png",
+        "author": { "@type": "Person", "name": "Han Xiao", "url": "https://hanxiao.io/" },
+        "sameAs": ["https://github.com/hanxiao/omni-macos", "https://arxiv.org/abs/2608.05543"]
+      }
+    ]
+  }
+  </script>
+  <script type="application/ld+json" id="faq-ld">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "我的資料會離開 Mac 嗎？", "acceptedAnswer": {"@type": "Answer", "text": "不會。製作索引、搜尋、標籤和 OCR 都在 Mac 上執行。網路只用來下載模型、每天檢查一次新版本，以及與你連結的 Mac 直接加密通訊。效能測試的計時結果只有在你開啟「分享結果」時才會送出。關掉網路，除了這幾件事以外的功能都照常運作。"}}, {"@type": "Question", "name": "Omni 和 Spotlight 有什麼不同？", "acceptedAnswer": {"@type": "Answer", "text": "Spotlight 擅長找 App 名稱、檔名和完全相同的字詞。Omni 比對的是你輸入的意思和每個檔案裡的內容，所以能依畫面找到照片、依說過的內容找到錄音、找到用其他語言寫的備忘錄，並指出是哪一頁、哪一行或哪個時刻。兩者可以並用。"}}, {"@type": "Question", "name": "Omni 可以在哪些 Mac 上執行？", "acceptedAnswer": {"@type": "Answer", "text": "任何配備 Apple 晶片（M1 或更新）且執行 macOS 14 或以上版本的 Mac。選用的判斷模型需要 32 GB 或更多的記憶體。"}}, {"@type": "Question", "name": "Omni 首次啟動時會下載什麼？", "acceptedAnswer": {"@type": "Answer", "text": "嵌入模型（Nano 0.4 GB 或 Small 1.3 GB）會從本專案的 GitHub Releases 下載，Hugging Face 作為備援。負責聽聲音的部分（0.8 GB）會在檔案夾裡有錄音或影片後接著下載。OCR 模型（4.5 GB）和判斷模型（16.1 GB，適用於記憶體 32 GB 以上的 Mac）是選用下載。下載中途打斷，會從停下的地方繼續。這些都存放在 ~/Library/Application Support/Omni。"}}, {"@type": "Question", "name": "第一次製作索引要多久？", "acceptedAnswer": {"@type": "Answer", "text": "要看 Mac 和檔案的狀況。效能測試中，M4 每秒約可讀 13 個文字檔或 10 張照片，所以一萬張照片大約要 16 分鐘；M3 Ultra 不到 3 分鐘就能完成。製作索引時就能搜尋，之後每次只會重讀新增或修改的檔案。"}}, {"@type": "Question", "name": "怎麼連接 Claude Code 或其他 MCP 用戶端？", "acceptedAnswer": {"@type": "Answer", "text": "在「設定」>「服務」中按一下 MCP，就能取得現成的設定，例如：claude mcp add --transport http omni http://127.0.0.1:51234/mcp。Claude Desktop 則改用最新版的 .mcpb 檔案安裝 Omni，不需要伺服器。"}}, {"@type": "Question", "name": "Omni 要多少錢？", "acceptedAnswer": {"@type": "Answer", "text": "免費。程式碼以 Apache 2.0 開源。模型權重採用 CC BY-NC 4.0，涵蓋非商業用途。"}}, {"@type": "Question", "name": "怎麼移除 Omni？", "acceptedAnswer": {"@type": "Answer", "text": "結束 Omni，然後把它從「應用程式」拖到垃圾桶。模型、索引和快取都放在 ~/Library/Application Support/Omni，把那個檔案夾也刪掉。製作索引不會更動你自己的檔案。"}}]}</script>
+</head>
+<body data-t-copy="拷貝" data-t-copied="已拷貝" data-t-pause="暫停示範" data-t-play="播放示範" data-t-send="傳送到我的 Mac" data-t-send-short="傳送到 Mac" data-t-link-copied="已拷貝連結。請在 Mac 上打開。" data-t-downloading="正在下載。打開磁碟映像檔，把 Omni 拖進「應用程式」檔案夾。">
+  <a class="skip" href="#main">跳至內容</a>
+  <header class="bar" id="bar">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="../assets/mole-mark.webp?v=c835b253" alt="" width="30" height="28" />Omni</a>
+      <nav aria-label="頁面"><!-- build:menu --><a href="../films/" hreflang="en">影片</a><a href="../guides/" hreflang="en">指南</a><a href="help/">說明</a><a href="https://github.com/hanxiao/omni-macos">GitHub</a><!-- /build:menu --></nav>
+      <!-- build:lang --><details class="lang" translate="no"><summary aria-label="語言" title="語言"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6"/><path d="M1.4 8h13.2M8 1.4c2.1 2 3.1 4.2 3.1 6.6S10.1 12.6 8 14.6C5.9 12.600 4.9 10.4 4.9 8S5.9 3.4 8 1.4z"/></svg><span>繁體中文</span></summary><div class="lang-menu"><a href="../" lang="en" hreflang="en" data-lang="en">English</a><a href="../zh-hans/" lang="zh-Hans" hreflang="zh-Hans" data-lang="zh-hans">简体中文</a><a href="../zh-hant/" lang="zh-Hant" hreflang="zh-Hant" aria-current="true" data-lang="zh-hant">繁體中文</a><a href="../ja/" lang="ja" hreflang="ja" data-lang="ja">日本語</a><a href="../ko/" lang="ko" hreflang="ko" data-lang="ko">한국어</a><a href="../de/" lang="de" hreflang="de" data-lang="de">Deutsch</a><a href="../fr/" lang="fr" hreflang="fr" data-lang="fr">Français</a><a href="../es/" lang="es" hreflang="es" data-lang="es">Español</a></div></details><!-- /build:lang -->
+      <a class="btn go small" data-dl href="../Omni-0.23.1.dmg">下載</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div class="wrap">
+        <div class="hero-text">
+          <h1 id="title">在你的 Mac 上<br />依語意搜尋。</h1>
+          <p class="lede">文件、照片、音訊和影片。<strong>全都在你的 Mac 上，由 GPU 或神經網路引擎 (ANE) 處理。</strong></p>
+          <div class="actions">
+            <a class="btn go" data-dl href="../Omni-0.23.1.dmg">下載 Mac 版</a>
+            <a class="btn plain" href="https://github.com/hanxiao/omni-macos"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub 原始碼</a>
+            <div class="cmd brew"><code>brew install omni</code><button data-copy>拷貝</button></div>
+          </div>
+          <p class="fine" id="dl-note" role="status">免費且開源。<span class="dl-ver">v0.23.1</span> 版適用於 Apple 晶片，需 macOS 14 或以上版本。</p>
+        </div>
+
+        <div class="demo" id="demo">
+          <div class="mole mole-in" aria-hidden="true"><img src="../assets/mole-peek.webp?v=2396e35a" width="520" height="324" alt="" /></div>
+          <div class="mole mole-paws" aria-hidden="true"><img src="../assets/mole-paws.webp?v=bac03f75" width="520" height="52" alt="" /></div>
+          <div class="win" id="win">
+            <picture>
+              <source media="(max-width: 760px) and (prefers-color-scheme: dark)" srcset="../assets/clips/boats-dark-phone.webp?v=47208c7f" width="1024" height="1120" />
+              <source media="(max-width: 760px)" srcset="../assets/clips/boats-light-phone.webp?v=24282f9c" width="1024" height="1120" />
+              <source media="(prefers-color-scheme: dark)" srcset="../assets/clips/boats-dark.webp?v=4e11c138" />
+              <img src="../assets/clips/boats-light.webp?v=7b19a146" width="2240" height="1400" alt="Omni 視窗。搜尋欄寫著「rowing boats on a lake」，結果是船隻的照片和馬內（Manet）的畫作《Boating》，每一項都標出相關性百分比。" fetchpriority="high" />
+            </picture>
+          </div>
+          <div class="asks" role="tablist" aria-label="搜尋示範">
+            <button class="ask" role="tab" aria-selected="true" data-clip="boats"><b translate="no">rowing boats on a lake</b><small>照片</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="ferry" data-left><b translate="no">what time is the ferry</b><small>語音備忘錄</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="table" data-left><b translate="no">who sits at which table</b><small>試算表</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="chinese"><b translate="no" lang="zh">雪山倒映在湖里</b><small>任何語言</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="rocket"><b translate="no">rocket lifting off</b><small>一部影片</small><i></i></button>
+            <button class="ask" role="tab" aria-selected="false" data-clip="attention" data-left><b translate="no">how does attention scale</b><small>一篇論文</small><i></i></button>
+          </div>
+          <div class="says">
+            <p id="says" aria-live="polite"><b>這兩張照片叫 IMG_2047 和 IMG_2052。</b>Omni 比對的是畫面裡的內容，還找到了一幅馬內的畫。</p>
+            <template id="says-all">
+              <p data-clip="boats"><b>這兩張照片叫 IMG_2047 和 IMG_2052。</b>Omni 比對的是畫面裡的內容，還找到了一幅馬內的畫。</p>
+              <p data-clip="ferry"><b>時間只出現在語音備忘錄的口述裡。</b>按空白鍵即可用快速查看打開。</p>
+              <p data-clip="table"><b>Excel 裡的賓客名單。</b>結果會指明工作表和儲存格範圍，並顯示那幾列。</p>
+              <p data-clip="chinese"><b>用中文問「雪山倒映在湖裡」。</b>問題和檔案不必使用同一種語言。</p>
+              <p data-clip="rocket"><b>NASA 的阿波羅 11 號發射影片。</b>靠畫面內容找到。</p>
+              <p data-clip="attention"><b>《Attention Is All You Need》第 6 頁，</b>以及其他能回答問題的段落。</p>
+            </template>
+            <button class="hold" id="hold" aria-label="暫停示範" aria-pressed="false"><svg class="pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zM7 1h3v10H7z"/></svg><svg class="play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1v10l8-5z"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="places" aria-labelledby="places-title">
+      <div class="wrap">
+        <h2 id="places-title">結果直接指出檔案裡的位置</h2>
+        <p class="intro">打開結果就直達位置：在「預覽程式」中停在標出文字的頁面、在編輯器中停在那一行、在 QuickTime Player 中跳到那一秒。</p>
+        <table class="rows">
+          <thead><tr><th scope="col">種類</th><th scope="col">格式</th><th scope="col">結果會顯示</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">文字和程式碼</th><td>Markdown、純文字、LaTeX、JSON、YAML、HTML、CSV、原始碼檔案</td><td class="at"><span class="pin">第 340 行</span></td></tr>
+            <tr><th scope="row">PDF</th><td>有文字層、掃描檔，或兩者在同一份檔案裡</td><td class="at"><span class="pin">第 6 頁</span></td></tr>
+            <tr><th scope="row">簡報</th><td>PowerPoint，依文字和幻燈片的外觀尋找</td><td class="at"><span class="pin">幻燈片 4</span></td></tr>
+            <tr><th scope="row">試算表</th><td>Excel、Numbers</td><td class="at"><span class="pin">Guests A12:E21</span></td></tr>
+            <tr><th scope="row">文件</th><td>Word、Pages、Keynote、RTF、ODT</td><td class="at">符合的段落</td></tr>
+            <tr><th scope="row">影片</th><td>MP4、MOV、M4V、MKV、WebM、AVI、MPEG</td><td class="at"><span class="pin">0:47 處的畫面</span> 或 <span class="pin">1:00 處的語音</span></td></tr>
+            <tr><th scope="row">音訊</th><td>MP3、WAV、M4A、AAC、FLAC、OGG、AIFF、CAF</td><td class="at"><span class="pin">2:10 處的音訊</span></td></tr>
+            <tr><th scope="row">圖片</th><td>PNG、JPEG、HEIC、WebP、GIF、TIFF、BMP，以及你的「照片」圖庫</td><td class="at">圖片本身，加上描述畫面內容的標籤</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">其他功能</h2>
+        <div class="cards">
+          <article class="card">
+            <div class="say"><h3>用檔案搜尋</h3><p>把檔案拖到搜尋欄，或對結果選擇「尋找類似檔案」。一張日落照片，就能找出其他類似的照片。</p></div>
+            <div class="crop" data-loop="similar"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/similar-dark.webp?v=20493637" /><img src="../assets/clips/similar-light.webp?v=7b140cc2" width="2240" height="1400" loading="lazy" alt="類似於 IMG_2054.jpg：十張有水面、船隻和暮色的照片，最接近的相似度 76%" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>把掃描檔轉成 Markdown</h3><p>頁面、Markdown 原始碼和完成後的文字並排顯示，表格和公式也在其中。這一頁在 M3 Ultra 上花了 3 秒。</p></div>
+            <div class="crop wide" data-loop="ocr"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/ocr-dark.webp?v=d723bc64" /><img src="../assets/clips/ocr-light.webp?v=c85bf50c" width="2240" height="1400" loading="lazy" alt="OCR 工作區：掃描的講義、它的 Markdown 原始碼，以及轉寫完成的結果" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>回到螢幕上出現過的內容</h3><p>開啟「截圖」後，Omni 會把你最近 30 天的畫面留在時間軸上，可以拖動翻看，也可以搜尋。在截圖上拖曳框選一部分，就能用那塊畫面搜尋。這項功能預設關閉，要由你開啟。</p></div>
+            <div class="crop" data-loop="timeline"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/timeline-dark.webp?v=53acbbc2" /><img src="../assets/clips/timeline-light.webp?v=3abc5484" width="2240" height="1400" loading="lazy" alt="截圖時間軸：上方是當天的一張截圖，下方是一條軌道，每張截圖對應一個點" /></picture></div>
+          </article>
+          <article class="card">
+            <div class="say"><h3>把檔案夾看成一張地圖</h3><p>談同一件事的檔案會聚成一處地方，並由 Omni 命名。放大可以看到裡面更小的地方，點一下檔案，則能看到最相似的十個檔案。</p></div>
+            <div class="crop"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/clips/map-dark.webp?v=cc6671ed" /><img src="../assets/clips/map-light.webp?v=31b5c650" width="2240" height="1400" loading="lazy" alt="變成地圖的檔案夾：檔案聚成一座座島，島上有標了名稱和圖片的地方" /></picture></div>
+          </article>
+        </div>
+        <dl class="more">
+          <div><dt>篩選條件</dt><dd>在你的描述中加入 <code>type:image</code>、<code>in:Documents</code>、<code>date:month</code> 或 <code>-ext:pdf</code>。</dd></div>
+          <div><dt>隨時保持最新</dt><dd>新增、修改、改名和刪除的檔案，都會即時反映。</dd></div>
+          <div><dt>副本</dt><dd>完全相同和近似重複的檔案會疊放成一筆結果。</dd></div>
+          <div><dt>檔案夾</dt><dd>就像在 Finder 裡一樣，可以瀏覽、排序、快速查看，也能把檔案拖出去。</dd></div>
+          <div><dt>捷徑、Siri</dt><dd>可以從捷徑搜尋、用語音搜尋，或搜尋在任何 App 裡選取的文字。</dd></div>
+          <div><dt>剪貼板</dt><dd>開啟後，你拷貝過的內容會保留下來，隨時可搜尋。</dd></div>
+          <div><dt>神經網路引擎</dt><dd>一個開關，就能把製作索引從 GPU 移到神經網路引擎 (ANE)：文字的耗電是原本的 20 到 45%，GPU 也保持空閒。</dd></div>
+          <div><dt>判斷</dt><dd>選用的模型，可以回答是或否、從選項中挑一個，或替一段文字打分數。</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec" id="films" aria-labelledby="films-title">
+      <div class="wrap">
+        <h2 id="films-title">十部影片，每部一分鐘</h2>
+        <p class="intro">每部都在 App 裡示範 Omni 的一項功能，並說明背後的設計。<span class="in-en"> 影片為英文，附字幕。</span></p>
+        <div class="films"><!-- build:films --><div class="film-box lead"><a class="film" href="../films/search-your-mac-by-meaning/" hreflang="en" data-film="../assets/films/search-your-mac-by-meaning.mp4?v=9863c644" data-vtt="../assets/films/search-your-mac-by-meaning.vtt?v=5edef4cb" aria-label="播放影片：依語意搜尋你的 Mac，57 秒"><img src="../assets/films/search-your-mac-by-meaning.webp?v=4259f1f9" width="1280" height="720" loading="lazy" alt="依語意搜尋你的 Mac：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>0:57</span></a><div><h3><a href="../films/search-your-mac-by-meaning/" hreflang="en">依語意搜尋你的 Mac</a></h3><p>一張照片、一頁文件、一段聲音和一個場景，各自靠描述找到。</p></div></div></div><div class="films nine"><div class="film-box"><a class="film" href="../films/search-inside-videos-and-recordings/" hreflang="en" data-film="../assets/films/search-inside-videos-and-recordings.mp4?v=8558b7e8" data-vtt="../assets/films/search-inside-videos-and-recordings.vtt?v=68b75b75" aria-label="播放影片：搜尋影片和錄音裡的內容，1 分 10 秒"><img src="../assets/films/search-inside-videos-and-recordings.webp?v=8e9dab66" width="1280" height="720" loading="lazy" alt="搜尋影片和錄音裡的內容：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:10</span></a><div><h3><a href="../films/search-inside-videos-and-recordings/" hreflang="en">搜尋影片和錄音裡的內容</a></h3><p>描述一個畫面或一句話，直接跳到它出現的那一幕。</p></div></div><div class="film-box"><a class="film" href="../films/no-vector-database/" hreflang="en" data-film="../assets/films/no-vector-database.mp4?v=9f9da4f1" data-vtt="../assets/films/no-vector-database.vtt?v=e43ed278" aria-label="播放影片：不需要向量資料庫，1 分 9 秒"><img src="../assets/films/no-vector-database.webp?v=9affc6ae" width="1280" height="720" loading="lazy" alt="不需要向量資料庫：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:09</span></a><div><h3><a href="../films/no-vector-database/" hreflang="en">不需要向量資料庫</a></h3><p>每個問題都讀過每個段落，每個數值只用一位元。</p></div></div><div class="film-box"><a class="film" href="../films/an-index-that-keeps-up/" hreflang="en" data-film="../assets/films/an-index-that-keeps-up.mp4?v=3f20771b" data-vtt="../assets/films/an-index-that-keeps-up.vtt?v=bcc7194b" aria-label="播放影片：跟得上變化的索引，1 分 4 秒"><img src="../assets/films/an-index-that-keeps-up.webp?v=1e679dd2" width="1280" height="720" loading="lazy" alt="跟得上變化的索引：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:04</span></a><div><h3><a href="../films/an-index-that-keeps-up/" hreflang="en">跟得上變化的索引</a></h3><p>存好檔案，馬上就能搜尋你剛寫下的那句話。</p></div></div><div class="film-box"><a class="film" href="../films/scans-into-markdown/" hreflang="en" data-film="../assets/films/scans-into-markdown.mp4?v=fa600635" data-vtt="../assets/films/scans-into-markdown.vtt?v=4c22b509" aria-label="播放影片：把掃描檔轉成 Markdown，1 分 7 秒"><img src="../assets/films/scans-into-markdown.webp?v=12acdd29" width="1280" height="720" loading="lazy" alt="把掃描檔轉成 Markdown：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:07</span></a><div><h3><a href="../films/scans-into-markdown/" hreflang="en">把掃描檔轉成 Markdown</a></h3><p>標題、表格和公式，就寫在頁面旁邊。</p></div></div><div class="film-box"><a class="film" href="../films/a-folder-as-a-map/" hreflang="en" data-film="../assets/films/a-folder-as-a-map.mp4?v=f9974b24" data-vtt="../assets/films/a-folder-as-a-map.vtt?v=85b8bfc3" aria-label="播放影片：把檔案夾看成一張地圖，1 分 7 秒"><img src="../assets/films/a-folder-as-a-map.webp?v=0a1e6852" width="1280" height="720" loading="lazy" alt="把檔案夾看成一張地圖：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:07</span></a><div><h3><a href="../films/a-folder-as-a-map/" hreflang="en">把檔案夾看成一張地圖</a></h3><p>談同一件事的檔案會聚成一處地方，還有了名字。</p></div></div><div class="film-box"><a class="film" href="../films/rewind-your-screen/" hreflang="en" data-film="../assets/films/rewind-your-screen.mp4?v=4f5487fc" data-vtt="../assets/films/rewind-your-screen.vtt?v=07891a5a" aria-label="播放影片：倒帶你的螢幕，1 分 1 秒"><img src="../assets/films/rewind-your-screen.webp?v=6f03d486" width="1280" height="720" loading="lazy" alt="倒帶你的螢幕：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:01</span></a><div><h3><a href="../films/rewind-your-screen/" hreflang="en">倒帶你的螢幕</a></h3><p>描述你星期二看到的畫面，直接回到那一刻。</p></div></div><div class="film-box"><a class="film" href="../films/search-for-your-agents/" hreflang="en" data-film="../assets/films/search-for-your-agents.mp4?v=095ad88c" data-vtt="../assets/films/search-for-your-agents.vtt?v=b8e4ae03" aria-label="播放影片：讓 AI 代理也能搜尋，1 分鐘"><img src="../assets/films/search-for-your-agents.webp?v=227deb87" width="1280" height="720" loading="lazy" alt="讓 AI 代理也能搜尋：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:00</span></a><div><h3><a href="../films/search-for-your-agents/" hreflang="en">讓 AI 代理也能搜尋</a></h3><p>Claude Code、Codex 和 Cursor 能拿到頁面與段落。</p></div></div><div class="film-box"><a class="film" href="../films/linked-macs/" hreflang="en" data-film="../assets/films/linked-macs.mp4?v=ee5786a7" data-vtt="../assets/films/linked-macs.vtt?v=8aa41e73" aria-label="播放影片：一次搜尋，每台 Mac，54 秒"><img src="../assets/films/linked-macs.webp?v=958555f8" width="1280" height="720" loading="lazy" alt="一次搜尋，每台 Mac：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>0:54</span></a><div><h3><a href="../films/linked-macs/" hreflang="en">一次搜尋，每台 Mac</a></h3><p>六位數字，連結兩台 Mac。各自保留自己的索引。</p></div></div><div class="film-box"><a class="film" href="../films/search-on-the-neural-engine/" hreflang="en" data-film="../assets/films/search-on-the-neural-engine.mp4?v=9842f4dd" data-vtt="../assets/films/search-on-the-neural-engine.vtt?v=540b07be" aria-label="播放影片：在神經網路引擎上執行，1 分 18 秒"><img src="../assets/films/search-on-the-neural-engine.webp?v=dfe192bc" width="1280" height="720" loading="lazy" alt="在神經網路引擎上執行：剪紙風場景，主角是 Omni 圖示裡的鼴鼠" /><span class="cue"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 .5v11l9-5.5z"/></svg>1:18</span></a><div><h3><a href="../films/search-on-the-neural-engine/" hreflang="en">在神經網路引擎上執行</a></h3><p>耗電不到一半，GPU 也空了出來。</p></div></div><!-- /build:films --></div>
+      </div>
+    </section>
+
+    <section class="sec" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <h2 id="agents-title">你的 AI 代理也能用同一套搜尋</h2>
+        <p class="intro">Claude Code、Codex 或任何其他 AI 代理，都能搜尋你的檔案、讀到某一頁或某一行，也能轉寫掃描檔。</p>
+        <div class="agents">
+          <dl class="ways">
+            <div><dt>請你的 AI 代理幫你設定</dt><dd class="cmd"><code>Read https://hanxiao.io/omni/llms.txt and set up Omni as your local file search.</code><button data-copy>拷貝</button></dd></div>
+            <div><dt>命令列：任何 shell 或 AI 代理都能用</dt><dd class="cmd"><code>omni search "invoice from february" --top-k 5</code><button data-copy>拷貝</button></dd></div>
+            <div><dt>MCP：給 Claude Code 和其他用戶端</dt><dd class="cmd"><code>claude mcp add --transport http omni http://127.0.0.1:51234/mcp</code><button data-copy>拷貝</button></dd></div>
+            <div><dt>HTTP</dt><dd class="cmd"><code>curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february"}'</code><button data-copy>拷貝</button></dd></div>
+            <div><dt>技能檔案：給會讀它的 AI 代理</dt><dd class="cmd"><code>omni skill</code><button data-copy>拷貝</button></dd></div>
+          </dl>
+          <p class="fine ways-note">「設定」>「服務」會把 <code>omni</code> 放進你的 PATH，並開啟 MCP 和 HTTP。HTTP 伺服器也支援 OpenAI、Jina、Cohere 和 Gemini 的嵌入格式。</p>
+          <div class="term" id="term" tabindex="0" aria-label="終端機工作階段"><pre><span class="p">$</span> <span class="c">omni search "who sits at which table" --top-k 1</span>
+<span class="o">1. ~/Documents/Work/wedding.xlsx  (text, 36%, <em>Guests A12:E21</em>)
+   Guests Name | Side | Table | Meal | RSVP Leo Kowalczyk | Bride
+   | 6 | Vegetarian | Yes Noah Kowalczyk | Bride | 6 | Vegetarian
+</span>
+<span class="p">$</span> <span class="c">omni read_file ~/Documents/Work/wedding.xlsx</span>
+<span class="o">Guests
+Name | Side | Table | Meal | RSVP
+Sofia Kowalczyk | Bride | 6 | Vegetarian | Yes
+Hugo Kowalczyk | Bride | 1 | Beef | Yes
+Elias Larsen | Bride | 8 | Vegetarian | No
+Ava Moreno | Bride | 4 | Vegetarian | Yes
+</span>
+<span class="p">$</span> <span class="c">omni search "rocket lifting off" --kinds video --top-k 1</span>
+<span class="o">1. ~/Movies/Apollo 11 launch.mp4  (video, 68%, 660x500, 1:00)
+   rocket, astronauts, launches, firing, explosion
+</span></pre></div>
+        </div>
+        <dl class="more tools">
+          <div><dt><code>search</code></dt><dd>依語意排序檔案，支援篩選條件和分頁。</dd></div>
+          <div><dt><code>search_inline</code></dt><dd>在你指定的檔案或檔案夾裡，為段落排序。</dd></div>
+          <div><dt><code>read_file</code></dt><dd>依頁面、行或位移讀取檔案。圖片會以影像傳回。</dd></div>
+          <div><dt><code>file_status</code></dt><dd>回報檔案是否已製作索引、是否為最新。</dd></div>
+          <div><dt><code>ocr</code></dt><dd>把掃描檔或影像轉寫成 Markdown。</dd></div>
+          <div><dt><code>tag_image</code></dt><dd>用幾個字說明影像裡有什麼。</dd></div>
+          <div><dt><code>decide</code></dt><dd>回答是或否、挑出一個選項，或替文字打分數。需要判斷模型。</dd></div>
+          <div><dt><code>get_linked_file</code></dt><dd>從已連結的 Mac 拷貝檔案。</dd></div>
+          <div><dt><code>list_sources</code></dt><dd>列出已製作索引的檔案夾和「照片」相簿。</dd></div>
+          <div><dt><code>add_source</code></dt><dd>加入一個來源。<code>pause_source</code> 和 <code>remove_source</code> 負責其餘的操作。</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec" id="privacy" aria-labelledby="privacy-title">
+      <div class="wrap">
+        <h2 id="privacy-title">什麼時候會用到網路</h2>
+        <p class="intro">製作索引、搜尋、標籤和 OCR 都在 Mac 上執行。沒有帳號，也沒有任何分析。網路只用於下列情況，別無其他用途。</p>
+        <table class="rows">
+          <thead><tr><th scope="col">時機</th><th scope="col">用途</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">首次啟動</th><td>下載搜尋模型：0.4 GB，較大的模型為 1.3 GB。負責聲音的部分（0.8 GB）會在檔案夾裡有錄音或影片後接著下載。OCR 和判斷模型是選用下載。</td></tr>
+            <tr><th scope="row">每天一次</th><td>向這個網站詢問有沒有新版本，你同意時才會下載。</td></tr>
+            <tr><th scope="row">連結 Mac 時</th><td>你的 Mac 彼此通訊，全程加密，所用的金鑰在連結時就已釘選。</td></tr>
+            <tr><th scope="row">連接 AI 代理時</th><td>Omni 在 Mac 上回答它。雲端 AI 代理讀到的內容，會像你給它的任何檔案一樣，被它帶回自己的服務。代理的搜尋會留在 Mac 上 Omni 的歷史記錄中，保留一個月，除非你在「設定」>「一般」中變更這項設定。</td></tr>
+            <tr><th scope="row">分享效能測試結果時</th><td>送出計時結果和執行狀況，包含你的晶片、記憶體和 macOS 版本。預設為關閉。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sec" id="speed" aria-labelledby="speed-title">
+      <div class="wrap">
+        <h2 id="speed-title">速度</h2>
+        <!-- build:speed --><p class="intro">同一套效能測試，在 <data>5</data> 台 Mac 上以 946,568 個段落的索引測得。Nano 是 Omni 安裝的模型；Small 找得更多，但花費的時間較長。</p><table class="speed"><thead><tr><th scope="col">Mac</th><th scope="col" class="meter">每秒製作索引的照片數</th><th scope="col">用文字搜尋</th><th scope="col" class="opt">用圖片搜尋</th><th scope="col" class="opt">為一次儲存的編輯製作索引</th></tr></thead><tbody><tr><th scope="row" translate="no">M3 Ultra <small>512 GB, Nano</small></th><td class="meter"><span><i style="--w:100%;--n:0"></i>57</span></td><td><data>6.0</data> ms</td><td class="opt"><data>27</data> ms</td><td class="opt"><data>8.2</data> ms</td></tr><tr><th scope="row" translate="no">M4 Pro <small>48 GB, Nano</small></th><td class="meter"><span><i style="--w:36%;--n:1"></i>21</span></td><td><data>8.9</data> ms</td><td class="opt"><data>58</data> ms</td><td class="opt"><data>16</data> ms</td></tr><tr><th scope="row" translate="no">M3 Pro <small>18 GB, Nano</small></th><td class="meter"><span><i style="--w:23%;--n:2"></i>13</span></td><td><data>12</data> ms</td><td class="opt"><data>90</data> ms</td><td class="opt"><data>19</data> ms</td></tr><tr><th scope="row" translate="no">M4 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:18%;--n:3"></i>10</span></td><td><data>14</data> ms</td><td class="opt"><data>110</data> ms</td><td class="opt"><data>22</data> ms</td></tr><tr><th scope="row" translate="no">M2 <small>16 GB, Nano</small></th><td class="meter"><span><i style="--w:15%;--n:4"></i>9</span></td><td><data>16</data> ms</td><td class="opt"><data>176</data> ms</td><td class="opt"><data>34</data> ms</td></tr><tr><th scope="row" translate="no">M3 Ultra <small>512 GB, Small</small></th><td class="meter"><span><i style="--w:34%;--n:5"></i>20</span></td><td><data>12</data> ms</td><td class="opt"><data>71</data> ms</td><td class="opt"><data>21</data> ms</td></tr></tbody></table><p class="fine">Omni <data>v0.25.2</data>。<a href="benchmarks/">所有結果</a></p><!-- /build:speed -->
+      </div>
+    </section>
+
+    <section class="sec" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <h2 id="faq-title">常見問題</h2>
+        <div class="qa"><!-- build:faq --><details><summary>我的資料會離開 Mac 嗎？</summary><div class="a">不會。製作索引、搜尋、標籤和 OCR 都在 Mac 上執行。網路只用來下載模型、每天檢查一次新版本，以及與你連結的 Mac 直接加密通訊。效能測試的計時結果只有在你開啟「分享結果」時才會送出。關掉網路，除了這幾件事以外的功能都照常運作。</div></details><details><summary>Omni 和 Spotlight 有什麼不同？</summary><div class="a">Spotlight 擅長找 App 名稱、檔名和完全相同的字詞。Omni 比對的是你輸入的意思和每個檔案裡的內容，所以能依畫面找到照片、依說過的內容找到錄音、找到用其他語言寫的備忘錄，並指出是哪一頁、哪一行或哪個時刻。兩者可以並用。</div></details><details><summary>Omni 可以在哪些 Mac 上執行？</summary><div class="a">任何配備 Apple 晶片（M1 或更新）且執行 macOS 14 或以上版本的 Mac。選用的判斷模型需要 32 GB 或更多的記憶體。</div></details><details><summary>Omni 首次啟動時會下載什麼？</summary><div class="a">嵌入模型（Nano 0.4 GB 或 Small 1.3 GB）會從本專案的 GitHub Releases 下載，Hugging Face 作為備援。負責聽聲音的部分（0.8 GB）會在檔案夾裡有錄音或影片後接著下載。OCR 模型（4.5 GB）和判斷模型（16.1 GB，適用於記憶體 32 GB 以上的 Mac）是選用下載。下載中途打斷，會從停下的地方繼續。這些都存放在 ~/Library/Application Support/Omni。</div></details><details><summary>第一次製作索引要多久？</summary><div class="a">要看 Mac 和檔案的狀況。效能測試中，M4 每秒約可讀 13 個文字檔或 10 張照片，所以一萬張照片大約要 16 分鐘；M3 Ultra 不到 3 分鐘就能完成。製作索引時就能搜尋，之後每次只會重讀新增或修改的檔案。</div></details><details><summary>怎麼連接 Claude Code 或其他 MCP 用戶端？</summary><div class="a">在「設定」>「服務」中按一下 MCP，就能取得現成的設定，例如：claude mcp add --transport http omni <code>http://127.0.0.1:51234/mcp</code>。Claude Desktop 則改用最新版的 .mcpb 檔案安裝 Omni，不需要伺服器。</div></details><details><summary>Omni 要多少錢？</summary><div class="a">免費。程式碼以 Apache 2.0 開源。模型權重採用 CC BY-NC 4.0，涵蓋非商業用途。</div></details><details><summary>怎麼移除 Omni？</summary><div class="a">結束 Omni，然後把它從「應用程式」拖到垃圾桶。模型、索引和快取都放在 ~/Library/Application Support/Omni，把那個檔案夾也刪掉。製作索引不會更動你自己的檔案。</div></details><!-- /build:faq --></div>
+        <!-- build:more-faq --><p class="after"><a href="help/">全部 <data>83</data> 則問題與解答</a>，以及尋找照片、場景、掃描檔和截圖的<a href="../guides/" hreflang="en">指南</a>。</p><!-- /build:more-faq -->
+      </div>
+    </section>
+
+    <section class="sec" id="paper" aria-labelledby="paper-title">
+      <div class="wrap paper">
+        <div>
+          <h2 id="paper-title">論文</h2>
+          <p><a href="https://arxiv.org/abs/2608.05543">omni-macos: On-Device Omni-Modal Search on Apple Silicon</a></p>
+          <p>Han Xiao，NeurIPS 2026 Workshop on On-Device Intelligence。</p>
+        </div>
+        <div class="cite"><pre>@inproceedings{xiao2026omnimacos,
+  title     = {omni-macos: On-Device Omni-Modal Search on Apple Silicon},
+  author    = {Xiao, Han},
+  booktitle = {NeurIPS 2026 Workshop on On-Device Intelligence},
+  year      = {2026},
+  eprint    = {2608.05543},
+  archivePrefix = {arXiv},
+  url       = {https://arxiv.org/abs/2608.05543}
+}</pre><button data-copy>拷貝</button></div>
+      </div>
+    </section>
+
+    <section class="end" id="download" aria-labelledby="end-title">
+      <div class="wrap">
+        <h2 id="end-title">用自己的檔案試試看</h2>
+        <p class="intro">打開磁碟映像檔，把 Omni 拖到「應用程式」，選好你的檔案夾。製作索引時就能搜尋。</p>
+        <div class="actions"><a class="btn go" data-dl href="../Omni-0.23.1.dmg">下載 Mac 版</a></div>
+        <p class="fine">免費。適用於 Apple 晶片，需 macOS 14 或以上版本。也可用 Homebrew： <code>brew install omni</code></p>
+        <img class="mound" src="../assets/mole-mound.webp?v=b1b68845" width="640" height="591" alt="" loading="lazy" />
+      </div>
+    </section>
+  </main>
+
+  <footer class="soil">
+    <div class="wrap cols">
+      <div>
+        <h3>Omni <span class="dl-ver">v0.23.1</span></h3>
+        <p>經 Apple 簽署並公證。MD5 <code class="dl-md5">d090a0a3c1bef3f408d853a5b1b83ce5</code></p>
+        <p>程式碼採用 Apache 2.0。模型權重採用 CC BY-NC 4.0。檔案夾地圖裡的照片來自 COCO，<a href="https://github.com/hanxiao/omni-macos/blob/main/Tools/readme/map-photos.tsv">CC BY 2.0</a>。</p>
+      </div>
+      <div>
+        <h3>了解更多</h3>
+        <ul>
+          <li><a href="../guides/" hreflang="en">指南</a></li>
+          <li><a href="help/">說明</a></li>
+          <li><a href="benchmarks/">所有效能測試結果</a></li>
+          <li><a href="https://jina.ai/news/omni-for-mac-on-device-search-across-text-images-audio-and-video/">部落格文章</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/blob/main/docs/CLI.md">命令列</a></li>
+          <li><a href="../llms.txt">給 AI 代理（llms.txt）</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>專案</h3>
+        <ul>
+          <li><a href="https://github.com/hanxiao/omni-macos">GitHub 原始碼</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/releases">版本發佈</a></li>
+          <li><a href="https://github.com/hanxiao/omni-macos/issues">回報問題</a></li>
+          <li><a href="https://arxiv.org/abs/2608.05543">arXiv 上的論文</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js?v=dde67271" defer></script>
+</body>
+</html>

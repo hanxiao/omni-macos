@@ -82,7 +82,7 @@ Indexing, search, tagging and OCR run on the Mac. There is no account and no ana
 | First launch | Downloads the search model: 0.4 GB, or 1.3 GB for the larger one. Its part for sound, 0.8 GB, follows once a folder holds a recording or a video. The OCR and decision models are optional downloads. |
 | Once a day | Asks this site whether there is a newer version, and downloads it if you say so. |
 | If you link a Mac | Your Macs talk to each other, encrypted, with keys pinned when you link them. |
-| If you connect an agent | Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it. Its searches stay in Omni's history on the Mac, for a month unless you change that in Settings > History. |
+| If you connect an agent | Omni answers it on the Mac. What a cloud agent reads, it takes to its own service, as with any file you give it. Its searches stay in Omni's history on the Mac, for a month unless you change that in Settings > General. |
 | If you share a benchmark | Sends the timings and running conditions with your chip, memory and macOS version. Off by default. |
 
 ## Speed
@@ -126,15 +126,15 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 ### Searching
 
-**How do I search?** Press ⌘F to focus the search field and describe what you are looking for. Results update as you type; turn off Search as you type in Settings > Performance to search only on ↩.
+**How do I search?** Press ⌘F to focus the search field and describe what you are looking for. Results update as you type; turn off Search as you type in Settings > General to search only on ↩.
 
 **Does Omni also match file names?** Yes. When a query looks like a file name (it has an extension, or is a few uncommon words), matches from a file-name index are merged into the ranking. The filename: qualifier matches names explicitly.
 
-**Can I search with a file or image instead of text?** Yes. Drag a file, image, or text onto the results area, paste one with ⌘V, or choose File > Search by a File... (⇧⌘O). A "Searching by" chip shows the source; its X clears it.
+**Can I search with a file or image instead of text?** Yes. Drag a file, image, or text onto the results area, paste one with ⌘V, or choose File > Search by File... (⇧⌘O). A "Searching by" chip shows the source; its X clears it.
 
-**How do I find files similar to a result?** Select the result and press ⌥⌘F, or right-click and choose Find similar. The chip then reads "Similar to".
+**How do I find files similar to a result?** Select the result and press ⌥⌘F, or right-click and choose Find Similar. The chip then reads "Similar to".
 
-**Why are some results stacked?** Identical copies of a file always collapse into one result, and near-identical files do too by default. Show copies expands a stack; turn off Stack near-identical results in Settings > Performance to stack only identical copies.
+**Why are some results stacked?** Identical copies of a file always collapse into one result, and near-identical files do too by default. Show N Copies expands a stack; turn off Stack near-identical results in Settings > General to stack only identical copies.
 
 ### Filters and query language
 
@@ -142,9 +142,9 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **How do I combine or exclude filters?** Separate values with commas (type:image,video) and prefix a minus to exclude (-type:audio, -in:~/Library). Repeated tag: or in: qualifiers match any of them. Quote values with spaces: in:"~/My Documents".
 
-**How do I search for text that looks like a filter?** A qualifier needs a known key and a value right after the colon, so 12:30, URLs, and "type: theory" stay in the query. When the query does contain a qualifier, As plain query in the filter menu embeds the text exactly as typed.
+**How do I search for text that looks like a filter?** A qualifier needs a known key and a value right after the colon, so 12:30, URLs, and "type: theory" stay in the query. When the query does contain a qualifier, As Plain Query in the filter menu embeds the text exactly as typed.
 
-**What does the filter menu do?** The funnel button next to the results filters by file type, folder, extension, date, and relevance, and writes the result back into the search field as qualifiers. Clear filters resets them.
+**What does the filter menu do?** The funnel button next to the results filters by file type, folder, extension, date, and relevance, and writes the result back into the search field as qualifiers. Clear Filters resets them.
 
 **Why do some searches show "No results above 50%"?** Only when Relevance in the filter menu is set to Only Strong Matches: a 50% floor, scaled per file type. Click Show N Weaker Matches, or set Relevance back to All.
 
@@ -152,9 +152,9 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **How do I open or preview a result?** ↩ or ⌘O opens the selection in its default app. Space or ⌘Y opens Quick Look.
 
-**What is on a result's context menu?** Open, Quick Look, Transcribe, Find similar, Generate Tags, Reveal in Finder (⇧⌘R), Copy path (⌥⌘C), Share, Move to Trash (⌘⌫), and Ignore folder. Most are also in the File menu, where the shortcuts work.
+**What is on a result's context menu?** Open, Quick Look, Transcribe, Find Similar, Generate Tags, Show in Finder (⇧⌘R), Copy Path (⌥⌘C), Share..., Move to Trash (⌘⌫), and Ignore Folder. Most are also in the File menu, where the shortcuts work.
 
-**How do I change the view or sort order?** ⌘1 for gallery, ⌘2 for list. View > Sort by, or the toolbar, sorts by Relevance (default), Name, or Date modified.
+**How do I change the view or sort order?** ⌘1 for gallery, ⌘2 for list. View > Sort By, or the toolbar, sorts by Relevance (default), Name, or Date Modified.
 
 **What do "Page 3" or "Line 1240" on a result mean?** Where the best-matching passage is in the file: a page for PDFs, a slide for decks, a sheet and its cells for workbooks ("Guests A12:E21"), a line for text and code. In list view, a text result expands to show its matching passages. The percentage is cosine similarity, shown as 0-100%.
 
@@ -164,7 +164,7 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **How do I search several folders at once?** Right-click a folder and choose Add to Search Scope, or type several in: qualifiers.
 
-**How do I pause or remove a folder?** Right-click it: Pause this folder stops indexing it and keeps its files searchable; Remove from Omni drops its files from the index. Removing a subfolder adds an ignore rule instead.
+**How do I pause or remove a folder?** Right-click it: Pause Indexing stops indexing it and keeps its files searchable; Remove from Omni drops its files from the index. Removing a subfolder adds an ignore rule instead.
 
 **Can Omni index my Apple Photos library?** Yes. Choose Add... and pick the Photos library, then index the whole library or selected albums. Photos and videos are indexed; items stored only in iCloud are counted in Settings > Storage as Photos in iCloud only.
 
@@ -174,7 +174,7 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **How are long documents and scanned PDFs handled?** Text is read up to 2 MB per file and split into chunks, all of which are indexed. A PDF with no text layer is indexed page by page as images, and so are the pages of a text PDF that its text does not carry, such as a scanned page or a full-page photo. A deck is indexed by each slide's words and picture, a workbook sheet by sheet.
 
-**How do I exclude files or types?** Settings > Files turns whole file types on or off and chooses whether iCloud files that are not downloaded are skipped. Settings > Content has minimum sizes per type and ignore rules in .gitignore syntax. A .omniignore file inside a folder applies its rules to that folder only.
+**How do I exclude files or types?** Settings > Files turns whole file types on or off, chooses whether iCloud files that are not downloaded are skipped, and has minimum sizes per type and ignore rules in .gitignore syntax. A .omniignore file inside a folder applies its rules to that folder only.
 
 ### Linked Macs
 
@@ -204,7 +204,7 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 ### Tags and the folder map
 
-**What are image and video tags?** Short labels such as "cat, couch, crib", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings > Content.
+**What are image and video tags?** Short labels such as "cat, couch, crib", generated on your Mac while images and videos are indexed. Search them with tag:beach or exclude with -tag:beach. Turn tagging off in Settings > Models.
 
 **What is the folder map?** Right-click a folder and choose Show Map to see its indexed files laid out by meaning. Files about the same thing form a place, which Omni names, with the file that fits the name best above it. Scroll or pinch to zoom: a place shows the places inside it, and near enough every file has its name. Click a file for the ten files nearest to it, double-click to open it. The map reads the index and embeds nothing.
 
@@ -218,7 +218,7 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **Can I search inside a transcript?** Yes. ⌘F finds text in the document; ⌘G and ⇧⌘G step through matches. Edit > Search for Selected Text (⌥⌘E) searches your index with the selection.
 
-**Are transcripts cached?** Yes. Pages are saved as Markdown and reused until the file or the model changes. The cache location and switch are in Settings > OCR.
+**Are transcripts cached?** Yes. Pages are saved as Markdown and reused until the file or the model changes. The cache location and switch are in Settings > Models.
 
 ### History and bookmarks
 
@@ -226,7 +226,7 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **How do I bookmark a search?** Press ⌘D or click the star in the toolbar. Bookmarks are pinned at the top of the sidebar and never pruned.
 
-**How do I control what is recorded?** Settings > History: Add searches to history (Automatically, When I press Return, or Only when I bookmark), Save serving history for agent and API searches, and Keep history for 3, 7 or 14 days, 1 month (the default), or forever. Clear... removes all recents and keeps bookmarks.
+**How do I control what is recorded?** Settings > General, under History: Add searches to history (Automatically, When I press Return, or Only when I bookmark), Save serving history for agent and API searches, and Keep history for 3, 7 or 14 days, 1 month (the default), or forever. Clear... removes all recents and keeps bookmarks.
 
 ### Screenshots
 
@@ -234,13 +234,13 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **When is a screenshot taken?** Every 5 seconds while you type, click or scroll, once more when you stop, then at longer intervals while the screen stays as it was. A screen that has not changed stores nothing. Every stored shot is on the timeline; only a shot that differs enough from the recent ones is added to the index.
 
-**What is left out of screenshots?** Omni's own windows, the pointer, and the apps you add under Settings > Files > Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.
+**What is left out of screenshots?** Omni's own windows, the pointer, and the apps you add under Settings > Capture > Screenshots: their windows are not recorded, and no screenshot is taken while one of them is in front. Nothing is taken while the screen is locked, the screen saver runs or the display sleeps. A password field shows dots, and so does its screenshot; add a password manager to the excluded apps to keep its windows out.
 
-**How do I browse and delete screenshots?** Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear on the sidebar row's context menu removes everything.
+**How do I browse and delete screenshots?** Drag the playhead along the day's track or use the arrow keys. Pinch, or press ⌘= and ⌘-, to zoom the track; ⌘0 shows the whole day. Drag a shot out to use it as a file. The Delete menu removes this screenshot, this session or this day, and Clear Screenshots... on the sidebar row's context menu removes everything.
 
 **Can I search by part of a screenshot?** Yes. Drag over the part on the timeline and choose Find Similar from the menu that opens. The same menu transcribes, copies, shares or opens that part as a picture. Drag its edges to change it, or drag from inside it to take it out as a file. With nothing selected, right-click acts on the whole shot, and Option-drag takes the whole shot out.
 
-**How much disk do screenshots use?** Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Files > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.
+**How much disk do screenshots use?** Shots are stored as video and nothing else, so a shot where little changed costs a few kilobytes. Settings > Capture > Screenshots shows the space in use and how long shots are kept: 7, 30 (the default) or 90 days, or forever.
 
 **Can agents use my screenshots?** Yes, when Serving is on. A screenshot result says when it was taken and which apps were in use around then, and search accepts a time range with no query to list the files changed in that stretch. An agent can ask for the picture itself as a JPEG. A search from a linked Mac finds them too.
 
@@ -250,19 +250,21 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 ### Settings, model, and privacy
 
-**How is Settings organized?** Seven tabs: Files, Content, Performance, Storage, OCR, History, and Serving.
+**How is Settings organized?** Eight tabs: General, Files, Capture, Models, Performance, Storage, Linked Macs, and Serving.
+
+**Which languages is Omni in?** English, Simplified Chinese, Traditional Chinese, Japanese, Korean, German, French and Spanish. Omni follows your Mac's language; to choose another, use the menu on the welcome screen or Settings > General > Language. Search is not tied to it: you can ask in any language and find files written in any other.
 
 **How do I trade indexing speed for detail?** Settings > Performance: Max image size (1024-2048 px, default 1568), Max frames per video (6, 16, or 32, default 32), and Characters per chunk (1200-3600, default 1800).
 
-**What does Maximum memory do?** It caps the memory the models and their buffer cache use, not the whole app. The first-launch default is 40% of RAM, between 2 and 6 GB; Off means unlimited. A live breakdown of Omni's memory is shown below it.
+**What does Indexing headroom do?** The memory indexing may use on top of what the model and the index need: from none up to 3 GB, 1 GB by default (1.5 GB with v5.1-omni-small). With less, indexing works in smaller batches and takes longer; none still works. It is in Settings > Performance under Memory, below what Omni is using now.
 
-**Which embedding models are available?** v5.1-omni-nano, the default, and v5.1-omni-small, which finds more and indexes more slowly. Choose on first launch or in Settings > Storage; switching between the two rebuilds the index. If you have v5, the same place offers the upgrade to v5.1, which indexes only pictures, videos and recordings again.
+**Which embedding models are available?** v5.1-omni-nano, the default, and v5.1-omni-small, which finds more and indexes more slowly. Choose on first launch or in Settings > Models; switching between the two rebuilds the index. If you have v5, the same place offers the upgrade to v5.1, which indexes only pictures, videos and recordings again.
 
 **Can I move the index?** Yes. Settings > Storage > Location > Change... copies the index to another folder, such as an external drive, and leaves the old copy for you to delete.
 
 **Does anything leave my Mac?** Not from indexing, search, tagging or OCR: they run on the Mac. The network is used to download models, to check for a new version once a day, and to talk to Macs you link, directly and encrypted. Benchmark timings are sent only if you turn on Share results. With the network off, everything but those keeps working.
 
-**What does Use the Neural Engine (ANE) do?** It moves embedding to the Neural Engine and the index scan to the CPU, so Omni leaves the GPU to other apps. Turn it on in Settings > Performance. The first time, each kind of file moves over as its program is prepared.
+**What does Use the Neural Engine (ANE) do?** It moves embedding to the Neural Engine and the index scan to the CPU, so Omni leaves the GPU to other apps. Turn it on in Settings > Models. The first time, each kind of file moves over as its program is prepared.
 
 **Where is the benchmark?** In developer mode: click the logo in Omni > About Omni five times, then open Settings > Performance. It generates the same data on every Mac (text, images, audio, video and a 946,568-row index) and reports indexing speed, query latency, search during bulk changes, memory, and the GPU against the Neural Engine (ANE). In Terminal it is omni benchmark, and omni benchmark --share sends that one report. Your files and index are not touched, indexing pauses during the run, and results are shared only if Share results is on.
 
@@ -282,7 +284,7 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **Can I use Omni from Shortcuts, Siri, or Spotlight?** Yes. Shortcuts has Search Files by Meaning, which returns files with the passage that matched without opening Omni, plus Search in Omni and Find Similar in Omni, which open the window. Make Find Similar a Quick Action to get it in Finder's context menu. Services > Search in Omni searches for text selected in any app.
 
-**Is there a command line?** Yes. omni search "invoice from february" searches through the running app, starting it if needed, so no model is loaded twice. omni tools lists the tools, omni <tool> --help shows their options, and --json gives raw output. It ships inside Omni.app; Settings > Serving > Install puts it on your PATH. It talks to the app over a private socket, so Serving does not need to be on.
+**Is there a command line?** Yes. omni search "invoice from february" searches through the running app, starting it if needed, so no model is loaded twice. omni tools lists the tools, omni <tool> --help shows their options, and --json gives raw output. It ships inside Omni.app; Settings > Serving > Install... puts it on your PATH. It talks to the app over a private socket, so Serving does not need to be on.
 
 **Which embedding APIs are supported?** OpenAI and Jina (/v1/embeddings), Cohere (/v1/embed, /v2/embed), and Gemini (:embedContent, :batchEmbedContents). Each honors its query or document role, such as input_type or taskType; a missing role means document.
 

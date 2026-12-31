@@ -23,7 +23,7 @@ Omni can also keep a record of your screen. It is off until you turn it on: clic
 
 It takes a picture every five seconds while you type, click or scroll, and stores nothing when the screen has not changed. You can scrub through the day, or search it like any other picture. Drag over a part of a shot to search by that part, copy it or transcribe it.
 
-It all stays on the Mac and is kept for 30 days, unless you choose 7, 90 or forever. If you come from the Rewind app, here is [how the two compare](https://hanxiao.io/omni/guides/rewind-alternative-mac/). Leave apps out under Settings > Files > Screenshots; a password manager is the first to add. Nothing is recorded while the screen is locked.
+It all stays on the Mac and is kept for 30 days, unless you choose 7, 90 or forever. If you come from the Rewind app, here is [how the two compare](https://hanxiao.io/omni/guides/rewind-alternative-mac/). Leave apps out under Settings > Capture > Screenshots; a password manager is the first to add. Nothing is recorded while the screen is locked.
 
 ## How much room it takes
 
@@ -34,4 +34,4 @@ Shots are stored as video, so one where little changed is a few kilobytes. It de
 - Small text is read well enough to find the shot, but letters can be dropped. Read the picture, not the excerpt.
 - If you type only a code, such as an order number, the files that contain it come first. In a sentence it is searched by meaning.
 
-Last changed 2026-12-28. https://hanxiao.io/omni/guides/search-screenshots-mac/
+Last changed 2026-12-30. https://hanxiao.io/omni/guides/search-screenshots-mac/

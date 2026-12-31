@@ -14,6 +14,18 @@ sed -i '' -E \
   -e "s#(\"softwareVersion\": \")[^\"]*\"#\1$V\"#" \
   -e "s#(\"dateModified\": \")[^\"]*\"#\1$DAY\"#" \
   -e "s#(\"downloadUrl\": \"https://hanxiao.io/omni/)Omni-[0-9.]+\.dmg\"#\1Omni-$V.dmg\"#" "$DIR/index.html"
+# The same page in the other languages (Tools/site/i18n.py), one folder down: their link to the disk image climbs.
+for PAGE in "$DIR"/*/index.html; do
+  grep -q 'class="dl-ver"' "$PAGE" || continue
+  sed -i '' -E \
+    -e "s#(class=\"dl-ver\">)v[0-9.]+<#\1v$V<#g" \
+    -e "s#(href=\"\.\./)Omni-[0-9.]+\.dmg\"#\1Omni-$V.dmg\"#g" \
+    -e "s#(class=\"dl-md5\">)[0-9a-f]+<#\1$MD5<#g" \
+    -e "s#(\"softwareVersion\": \")[^\"]*\"#\1$V\"#" \
+    -e "s#(\"dateModified\": \")[^\"]*\"#\1$DAY\"#" \
+    -e "s#(\"downloadUrl\": \"https://hanxiao.io/omni/)Omni-[0-9.]+\.dmg\"#\1Omni-$V.dmg\"#" "$PAGE"
+  grep -qF "href=\"../Omni-$V.dmg\"" "$PAGE" || { echo "stamp.sh: $PAGE has no place for the disk image" >&2; exit 1; }
+done
 sed -i '' -E -e "s#Omni-[0-9.]+\.dmg#Omni-$V.dmg#g" -e "s#v[0-9]+\.[0-9]+\.[0-9]+, for Apple silicon#v$V, for Apple silicon#" "$DIR/index.md" "$DIR/llms.txt"
 for want in "class=\"dl-ver\">v$V<" "href=\"Omni-$V.dmg\"" "class=\"dl-md5\">$MD5<" "\"softwareVersion\": \"$V\""; do
   grep -qF "$want" "$DIR/index.html" || { echo "stamp.sh: the page has no place for $want" >&2; exit 1; }

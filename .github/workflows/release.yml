@@ -191,7 +191,8 @@ jobs:
           # The DMG ships under a VERSIONED filename (Omni-<version>.dmg). Each release is therefore a
           # brand-new URL Cloudflare has never cached, so a download can never serve a stale binary -
           # which the old fixed Omni.dmg name did (CF caches the binary on a long TTL).
-          python3 Tools/site/build.py   # the benchmark as committed: anyone can send a run, so none is published unread
+          python3 Tools/site/build.py --draft   # the benchmark as committed: anyone can send a run, so none is published unread.
+          # --draft: a sentence with no translation yet is published in English there (i18n.py); a deploy never waits for one
           # Self-healing deploy: the page (index.html + all assets) is owned by this repo's site/omni/
           # and pushed in full every release, so a dropped asset or an outside clobber self-repairs.
           rm -rf /tmp/site   # self-hosted runner reuses /tmp; a prior run's clone would block this one
@@ -253,6 +254,13 @@ jobs:
             -H "Authorization: Bearer ${CF_API_TOKEN}" -H "Content-Type: application/json" \
             --data "{\"files\":[\"https://hanxiao.io/omni/\",\"https://hanxiao.io/omni/index.html\",\"https://hanxiao.io/omni/${DMG_NAME}\",\"https://hanxiao.io/omni/latest.json\",\"https://hanxiao.io/omni/faq.json\",\"https://hanxiao.io/omni/llms.txt\",\"https://hanxiao.io/omni/index.md\",\"https://hanxiao.io/omni/SKILL.md\",\"https://hanxiao.io/.well-known/agent-skills/index.json\",\"https://hanxiao.io/omni/sitemap.xml\",\"https://hanxiao.io/omni/guides/\",\"https://hanxiao.io/omni/help/\",\"https://hanxiao.io/omni/benchmarks/\",\"https://hanxiao.io/omni/assets/icon.png\"]}" \
             && echo "purged Cloudflare cache for /omni" || echo "Cloudflare purge failed (non-fatal)"
+          # The home, help and benchmarks pages in each other language (Tools/site/i18n/<code>.json), in a call of
+          # their own: one call takes 30 addresses. A request for one during the Pages build caches its 404 as it does the DMG's.
+          LANG_FILES=$(for f in Tools/site/i18n/*.json; do c=$(basename "$f" .json); for p in "" help/ benchmarks/; do printf '"https://hanxiao.io/omni/%s/%s",' "$c" "$p"; done; done)
+          curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE_ID}/purge_cache" \
+            -H "Authorization: Bearer ${CF_API_TOKEN}" -H "Content-Type: application/json" \
+            --data "{\"files\":[${LANG_FILES%,}]}" >/dev/null \
+            && echo "purged the pages in the other languages" || echo "Cloudflare purge of the language pages failed (non-fatal)"
 
       # Self-hosted hygiene: the cert import adds a temp build.keychain to the user search list -
       # restore it and remove the temp keychain so repeated builds don't pollute the dev machine.
