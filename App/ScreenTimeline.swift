@@ -880,11 +880,13 @@ struct ScreenTimeline: View {
         Group {
             if let state {
                 if state.loaded, state.shots.isEmpty {
-                    CenteredStatus(symbol: CenteredStatus.moleEmpty, title: "No screenshots yet",
-                                   subtitle: peer == nil && model.screenshotsEnabled ? "Omni takes one when you use the Mac." : "")
+                    CenteredStatus(symbol: CenteredStatus.moleEmpty,
+                                   title: String(localized: "No screenshots yet", comment: "Empty state of the screenshot timeline: nothing has been recorded"),
+                                   subtitle: peer == nil && model.screenshotsEnabled
+                                       ? String(localized: "Omni takes one when you use the Mac.", comment: "Under \"No screenshots yet\" on the screenshot timeline: \"one\" is a screenshot") : "")
                 } else if let failure = state.failure {
                     CenteredStatus(symbol: CenteredStatus.moleSad, title: failure, subtitle: "", showSpinner: false,
-                                   action: ("Try Again", { state.reload() }))
+                                   action: (String(localized: "Try Again", comment: "Button under a linked Mac's screenshot timeline that could not be read: asks again"), { state.reload() }))
                 } else {
                     ShotPane(state: state)
                         .safeAreaInset(edge: .bottom, spacing: 0) { TimelineBar(state: state) }
@@ -1040,8 +1042,8 @@ private enum ShotCaption {
     /// `today`: AppModel.calendarDay, so a timeline left open over midnight is worded again.
     static func day(_ day: Date, today: Date) -> String {
         switch SidebarFolds.daysBack(day, from: today) {
-        case 0: return "Today"
-        case 1: return "Yesterday"
+        case 0: return String(localized: "Today", comment: "The day shown on the screenshot timeline, in its day menu and in a delete confirmation")
+        case 1: return String(localized: "Yesterday", comment: "The day shown on the screenshot timeline, in its day menu and in a delete confirmation")
         default: return day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
         }
     }
@@ -1142,7 +1144,7 @@ private struct ShotCount: View {
     var body: some View {
         let _ = UIProbe.count("body.ShotCount")
         if let selected = state.selected {
-            Text("\((selected + 1).formatted()) of \(state.shots.count.formatted())")
+            Text("\((selected + 1).formatted()) of \(state.shots.count.formatted())", comment: "Under the screenshot timeline: the number of the screenshot shown, of the day's screenshots, e.g. \"12 of 340\"")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 150, alignment: .trailing)
@@ -1442,9 +1444,9 @@ enum ModalPrompt {
 enum ScreenshotsClear {
     static func confirm(_ model: AppModel) {
         let alert = NSAlert()
-        alert.messageText = "Clear all screenshots?"
-        alert.addButton(withTitle: "Clear Screenshots")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "Clear all screenshots?", comment: "Title of the confirmation before the whole screenshot history is deleted")
+        alert.addButton(withTitle: String(localized: "Clear Screenshots", comment: "Destructive button of the confirmation: deletes the whole screenshot history"))
+        alert.addButton(withTitle: String(localized: "Cancel", comment: "Button that closes a confirmation and does nothing"))
         alert.buttons.first?.hasDestructiveAction = true
         ModalPrompt.sheet(alert) { if $0 == .alertFirstButtonReturn { model.clearScreenshots() } }
     }
@@ -1461,19 +1463,23 @@ enum ScreenshotsDelete {
             let from = Date(timeIntervalSince1970: d.from), to = Date(timeIntervalSince1970: d.to)
             switch d.scope {
             case .shot:
-                alert.messageText = "Delete this screenshot?"
+                alert.messageText = String(localized: "Delete this screenshot?", comment: "Title of the confirmation before one screenshot of the timeline is deleted")
                 alert.informativeText = from.formatted(date: .omitted, time: .standard)
             case .session:
-                alert.messageText = "Delete this session?"
-                alert.informativeText = d.shots == 1 ? "1 screenshot, \(from.formatted(clock))"
-                    : "\(d.shots.formatted()) screenshots, \(from.formatted(clock)) to \(to.formatted(clock))"
+                alert.messageText = String(localized: "Delete this session?", comment: "Title of the confirmation before a session is deleted: the run of screenshots around the one shown")
+                // One screenshot has a time and no span: a sentence of its own, not a plural of the other.
+                alert.informativeText = d.shots == 1
+                    ? String(localized: "1 screenshot, \(from.formatted(clock))", comment: "Under \"Delete this session?\" when the session is a single screenshot: its time of day")
+                    : String(localized: "\(d.shots) screenshots, \(from.formatted(clock)) to \(to.formatted(clock))",
+                             comment: "Under \"Delete this session?\": how many screenshots (2 or more), then the times of day of the first and the last")
             case .day:
                 let day = ShotCaption.day(from, today: model.calendarDay)
-                alert.messageText = "Delete this day?"
-                alert.informativeText = "\(day), \(d.shots.formatted()) screenshot\(d.shots == 1 ? "" : "s")"
+                alert.messageText = String(localized: "Delete this day?", comment: "Title of the confirmation before a whole day of screenshots is deleted")
+                alert.informativeText = String(localized: "\(day), \(d.shots) screenshots",
+                                               comment: "Plural. One: \"Today, 1 screenshot\". Under \"Delete this day?\": the day (Today, Yesterday or a date) and how many screenshots it has")
             }
-            alert.addButton(withTitle: "Delete")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Delete", comment: "Destructive button (verb) of a confirmation: deletes the screenshot, session or day asked about"))
+            alert.addButton(withTitle: String(localized: "Cancel", comment: "Button that closes a confirmation and does nothing"))
             alert.buttons.first?.hasDestructiveAction = true
             // A session's or a day's span is worked out off the main thread and comes back in a job
             // of the main queue: the prompt is not run inside it (ModalPrompt).

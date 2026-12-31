@@ -51,13 +51,16 @@ enum PhotoActions {
 
     /// The menu wording for `path` - "Show in Photos" reads as a lie for a file, and vice versa.
     static func revealTitle(_ path: String) -> String {
-        if PhotoLibrary.isPhotoPath(path) { return "Show in Photos" }
-        return ResultPath.isShot(path) ? "Show in Screenshots" : "Show in Finder"
+        if PhotoLibrary.isPhotoPath(path) { return String(localized: "Show in Photos", comment: "Menu item and button: shows the selected photo in the Photos app") }
+        return ResultPath.isShot(path) ? String(localized: "Show in Screenshots", comment: "Menu item and button: shows the selected screenshot in Omni's Screenshots timeline")
+                                       : String(localized: "Show in Finder", comment: "Menu item and button: reveals the selected file in the Finder")
     }
 
     /// The wording for a selection: where `reveal(paths:)` takes it. Finder when any of it is a file.
     static func revealTitle(paths: [String]) -> String {
-        guard let first = paths.first, paths.allSatisfy(ResultPath.isVirtual) else { return "Show in Finder" }
+        guard let first = paths.first, paths.allSatisfy(ResultPath.isVirtual) else {
+            return String(localized: "Show in Finder", comment: "Menu item and button: reveals the selected file in the Finder")
+        }
         return revealTitle(first)
     }
 
@@ -85,14 +88,14 @@ enum PhotoActions {
     /// (home-relative) for a file.
     @MainActor static func location(_ path: String, sources: [PhotoLibrary.Source]) -> String {
         if RemotePath.isRemote(path) { return LinkController.shared.location(path) }
-        if ResultPath.isShot(path) { return "Screenshots" }
+        if ResultPath.isShot(path) { return String(localized: "Screenshots", comment: "Where a result is, under its name in the results list: Omni's screenshot history") }
         guard let ref = PhotoLibrary.Ref(path) else {
             let dir = (path as NSString).deletingLastPathComponent
             let home = FileManager.default.homeDirectoryForCurrentUser.path
             return dir.hasPrefix(home) ? "~" + dir.dropFirst(home.count) : dir
         }
         let key = PhotoLibrary.scheme + ref.sourceID
-        let title = sources.first { $0.key == key }?.title ?? "Photos"
-        return "Photos \u{203A} \(title)"
+        let title = sources.first { $0.key == key }?.shownTitle ?? String(localized: "Photos", comment: "The Photos library, as the place a result is in, when its album is not known")
+        return String(localized: "Photos \u{203A} \(title)", comment: "Where a result is, under its name in the results list: the Photos library, then the album's name")
     }
 }

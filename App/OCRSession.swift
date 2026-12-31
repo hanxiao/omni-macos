@@ -145,10 +145,10 @@ final class OCRSession {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .raw: return "Raw Text"
-            case .rendered: return "Markdown"
-            case .split: return "Dual"
-            case .triple: return "Page, Source, Markdown"
+            case .raw: return String(localized: "Raw Text", comment: "OCR toolbar, View picker: show the transcription as its Markdown source")
+            case .rendered: return String(localized: "Markdown", comment: "OCR toolbar, View picker: show the transcription as formatted Markdown")
+            case .split: return String(localized: "Dual", comment: "OCR toolbar, View picker: source and formatted text side by side (two panes)")
+            case .triple: return String(localized: "Page, Source, Markdown", comment: "OCR toolbar, View picker: three panes side by side, the page's picture, the source and the formatted text")
             }
         }
         var symbol: String {
@@ -269,11 +269,11 @@ final class OCRSession {
         }
         selectDocument(id: id)
         let alert = NSAlert()
-        alert.messageText = "Do you want to save the changes you made to \u{201C}\(doc.name)\u{201D}?"
-        alert.informativeText = "Your changes will be lost if you don\u{2019}t save them."
-        alert.addButton(withTitle: "Save\u{2026}")
-        alert.addButton(withTitle: "Cancel")
-        let dontSave = alert.addButton(withTitle: "Don\u{2019}t Save")
+        alert.messageText = String(localized: "Do you want to save the changes you made to \u{201C}\(doc.name)\u{201D}?", comment: "Alert on closing an edited transcription: the system's standard save question. Placeholder: the document's file name")
+        alert.informativeText = String(localized: "Your changes will be lost if you don\u{2019}t save them.", comment: "Alert on closing an edited transcription, second line: the system's standard wording")
+        alert.addButton(withTitle: String(localized: "Save\u{2026}", comment: "Button of the save-changes alert: opens the save panel"))
+        alert.addButton(withTitle: String(localized: "Cancel", comment: "Button of an alert or sheet: leave things as they are"))
+        let dontSave = alert.addButton(withTitle: String(localized: "Don\u{2019}t Save", comment: "Button of the save-changes alert: close and lose the edits (the system's standard wording)"))
         dontSave.keyEquivalent = "d"
         dontSave.keyEquivalentModifierMask = .command
         let answered: @MainActor (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -886,7 +886,7 @@ final class OCRSession {
         guard let installed = Self.installedModel() else {
             // Not over a run: its weights are already up, and the screen this would bring up has no
             // Stop or Pause while the run carries on behind it.
-            guard !isBusy else { return post(notice: "The OCR model is not downloaded.") }
+            guard !isBusy else { return post(notice: String(localized: "The OCR model is not downloaded.", comment: "OCR pane, notice at the top: a file was dropped and the model that reads it is not on this Mac")) }
             if pages.isEmpty { pages = []; texts = [] }
             // Kept for when the model lands. Nothing else remembers them: the screen had no way out
             // once the download finished, and the files that brought it up were gone.
@@ -925,7 +925,7 @@ final class OCRSession {
                 guard let document = PDFDocument(url: url), document.pageCount > 0 else { continue }
                 for index in 0 ..< document.pageCount {
                     enumerated.append(Page(id: firstNewPage + enumerated.count,
-                                           label: "Page \(index + 1)",
+                                           label: String(localized: "Page \(index + 1)", comment: "A page of a PDF being transcribed, by its number: the thumbnail's tooltip and spoken name"),
                                            caption: "\(index + 1)",
                                            source: .pdfPage(url, index),
                                            batch: batch))
@@ -947,7 +947,7 @@ final class OCRSession {
             }
         }
         guard !enumerated.isEmpty else {
-            let message = "Couldn\u{2019}t read any pages from that drop."
+            let message = String(localized: "Couldn\u{2019}t read any pages from that drop.", comment: "OCR pane: the dropped PDF could not be opened or has no pages")
             if adding { post(notice: message) } else { phase = .failed(message) }
             return
         }
@@ -1085,7 +1085,7 @@ final class OCRSession {
         awaitingCache.subtract(ids)
         if restored > 0 {
             if !find.isEmpty { rebuildMatches() }
-            post(notice: restored == 1 ? "Restored 1 page" : "Restored \(restored) pages",
+            post(notice: String(localized: "Restored \(restored) pages", comment: "Plural. One: \"Restored 1 page\". OCR pane, notice at the top: pages transcribed before came back from the cache"),
                  symbol: "clock.arrow.circlepath", seconds: 3)
         }
         // Away from OCR mode nothing runs: coming back starts what is left (resumeAfterStandDown).
@@ -1360,7 +1360,7 @@ final class OCRSession {
             requeued += 1
         }
         if requeued > 0, !paused {
-            post(notice: requeued == 1 ? "Resumed 1 page" : "Resumed \(requeued) pages",
+            post(notice: String(localized: "Resumed \(requeued) pages", comment: "Plural. One: \"Resumed 1 page\". OCR pane, notice at the top: transcribing goes on with the pages left when the pane was last shown"),
                  symbol: "play.circle", seconds: 3)
         }
         // With what a cache lookup released while this was away. One still out starts it when it lands.
@@ -1745,9 +1745,9 @@ final class OCRSession {
                     self.discardQueue()
                     self.phase = .finished
                     self.scheduleReadoutDismissal()
-                    self.post(notice: "Couldn\u{2019}t load the OCR model.")
+                    self.post(notice: String(localized: "Couldn\u{2019}t load the OCR model.", comment: "OCR pane, notice at the top: the model's files could not be loaded into memory"))
                 } else {
-                    self.phase = .failed("Loading \(modelDir.lastPathComponent): \(error)")
+                    self.phase = .failed(String(localized: "Loading \(modelDir.lastPathComponent): \(String(describing: error))", comment: "OCR pane, the details under \"Couldn\u{2019}t transcribe that document\". First placeholder: the model folder's name. Second: the error as the system gives it"))
                 }
             }
         }
@@ -2057,7 +2057,7 @@ final class OCRSession {
         case .image(let img):
             guard let tiff = img.tiffRepresentation,
                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
-            else { return reject("That image couldn\u{2019}t be read.") }
+            else { return reject(String(localized: "That image couldn\u{2019}t be read.", comment: "OCR pane: a pasted or dropped picture could not be decoded")) }
             openImage(data: png, ext: "png")
         case .text:
             break   // not requested: wantsText is false on every call above
@@ -2069,12 +2069,13 @@ final class OCRSession {
         // pastes colliding on it.
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("omni-paste-\(UUID().uuidString)", isDirectory: true)
-        let url = dir.appendingPathComponent("Pasted image.\(ext)")
+        let name = String(localized: "Pasted image", comment: "Name of the OCR tab for a picture pasted from the clipboard. It is used as a file name: no slash and no colon")
+        let url = dir.appendingPathComponent("\(name).\(ext)")
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try data.write(to: url)
         } catch {
-            return reject("Couldn\u{2019}t save the pasted image: \(error.localizedDescription)")
+            return reject(String(localized: "Couldn\u{2019}t save the pasted image: \(error.localizedDescription)", comment: "OCR pane: a pasted picture could not be written to a temporary file. Placeholder: the system's reason"))
         }
         open(urls: [url])
     }
@@ -2086,7 +2087,7 @@ final class OCRSession {
 
     func copyMarkdownToPasteboard() {
         OmniPasteboard.copy(documentMarkdown)
-        post(notice: "Copied", symbol: "checkmark.circle.fill", seconds: 1.6)
+        post(notice: String(localized: "Copied", comment: "OCR pane, notice at the top after Copy Markdown: the transcription is on the clipboard"), symbol: "checkmark.circle.fill", seconds: 1.6)
     }
 
     func exportMarkdown() { saveVisibleDocument { _ in } }
@@ -2103,7 +2104,7 @@ final class OCRSession {
                 if let id = self.visibleDocument?.id, let text = self.edits[id]?.text { self.edits[id]?.saved = text }
                 done(true)
             } catch {
-                self.post(notice: "Couldn\u{2019}t save: \(error.localizedDescription)")
+                self.post(notice: String(localized: "Couldn\u{2019}t save: \(error.localizedDescription)", comment: "OCR pane, notice at the top: the Markdown file could not be written. Placeholder: the system's reason"))
                 done(false)
             }
         }
@@ -2235,11 +2236,18 @@ final class OCRSession {
     static func rejection(for urls: [URL]) -> String {
         let text = urls.filter { isAlreadyText($0) }
         if !text.isEmpty {
-            let name = text.count == 1 ? "\(text[0].lastPathComponent) is" : "Those files are"
-            return "\(name) already text."
+            let message = text.count == 1
+                ? String(localized: "\(text[0].lastPathComponent) is already text.", comment: "OCR pane, under \"Nothing to transcribe\": the dropped file needs no transcription. Placeholder: its file name")
+                : String(localized: "Those files are already text.", comment: "OCR pane, under \"Nothing to transcribe\": the dropped files need no transcription")
+            alreadyTextRejection = message
+            return message
         }
-        return "Unsupported file type."
+        return String(localized: "Unsupported file type.", comment: "OCR pane: what was dropped is not a PDF or an image it can transcribe")
     }
+
+    /// The last refusal of files that are text already. The pane asks by this and not by the words, which are in the
+    /// app's language (OCRView's Failure).
+    private(set) static var alreadyTextRejection: String?
 }
 
 /// Stop and pause signals the decode loop can read from its own thread. `Task.isCancelled` cannot

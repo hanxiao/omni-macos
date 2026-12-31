@@ -18,13 +18,15 @@ public enum FileKind: String, Sendable, CaseIterable {
     /// extraction), the Text enable-toggle governs it, and `type:text` keeps matching it.
     case scan
 
+    // THE WORDS SOMEONE READS ARE LOOKED UP IN THE APP'S CATALOG (`bundle: .main`, App/Localizable.xcstrings): a tool or a
+    // test has no catalog and gets the English here. What an agent is told names a kind by its `rawValue`, never by these.
     public var title: String {
         switch self {
-        case .image: return "Images"
-        case .video: return "Videos"
-        case .audio: return "Audio"
-        case .text: return "Text"
-        case .scan: return "Scans"
+        case .image: return String(localized: "Images", bundle: .main, comment: "File kind, plural, as a heading or a menu item")
+        case .video: return String(localized: "Videos", bundle: .main, comment: "File kind, plural, as a heading or a menu item")
+        case .audio: return String(localized: "Audio", bundle: .main, comment: "File kind (sound recordings), as a heading or a menu item")
+        case .text: return String(localized: "Text", bundle: .main, comment: "File kind (documents and code), as a heading or a menu item")
+        case .scan: return String(localized: "Scans", bundle: .main, comment: "File kind (scanned pages), plural, as a heading or a menu item")
         }
     }
 
@@ -32,11 +34,23 @@ public enum FileKind: String, Sendable, CaseIterable {
     /// category `title` names, in Settings and the filter menu).
     public var singular: String {
         switch self {
-        case .image: return "Image"
-        case .video: return "Video"
-        case .audio: return "Audio"
-        case .text: return "Text"
-        case .scan: return "Scan"
+        case .image: return String(localized: "Image", bundle: .main, comment: "The kind of one file, in a Kind column")
+        case .video: return String(localized: "Video", bundle: .main, comment: "The kind of one file, in a Kind column")
+        case .audio: return String(localized: "Audio", bundle: .main, comment: "The kind of one file (a sound recording), in a Kind column")
+        case .text: return String(localized: "Text", bundle: .main, comment: "The kind of one file (a document), in a Kind column")
+        case .scan: return String(localized: "Scan", bundle: .main, comment: "The kind of one file (a scanned page), in a Kind column")
+        }
+    }
+
+    /// The kind inside a sentence ("Stop indexing images?"): lower case in English, as each language writes a noun
+    /// in running text. Never `title.lowercased()`: German keeps its capital and Chinese has none.
+    public var nameInSentence: String {
+        switch self {
+        case .image: return String(localized: "images", bundle: .main, comment: "File kind inside a sentence, e.g. \"Stop indexing images?\"")
+        case .video: return String(localized: "videos", bundle: .main, comment: "File kind inside a sentence, e.g. \"Stop indexing videos?\"")
+        case .audio: return String(localized: "audio", bundle: .main, comment: "File kind inside a sentence, e.g. \"Stop indexing audio?\"")
+        case .text: return String(localized: "text", bundle: .main, comment: "File kind inside a sentence, e.g. \"Stop indexing text?\"")
+        case .scan: return String(localized: "scans", bundle: .main, comment: "File kind inside a sentence, e.g. \"Stop indexing scans?\"")
         }
     }
 

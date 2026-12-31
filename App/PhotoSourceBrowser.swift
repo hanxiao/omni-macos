@@ -59,7 +59,9 @@ struct PhotoSourceBrowser: View {
                 Spacer(); ProgressView().controlSize(.small); Spacer()
             } else if hits.isEmpty {
                 Spacer()
-                CenteredStatus(symbol: CenteredStatus.moleEmpty, title: "Nothing indexed here", subtitle: "")
+                CenteredStatus(symbol: CenteredStatus.moleEmpty,
+                               title: String(localized: "Nothing indexed here", comment: "Empty state, as a title: this Photos album or library has no indexed items"),
+                               subtitle: "")
                 Spacer()
             } else if model.viewMode == .grid {
                 gridBody
@@ -212,7 +214,7 @@ struct PhotoSourceBrowser: View {
         case .kind: Text(FileKind(rawValue: hit.fileKind)?.singular ?? "--")
         case .dateModified: Text(Date(timeIntervalSince1970: hit.modified).formatted(date: .abbreviated, time: .shortened))
         case .size: Text(hit.size > 0 ? ByteSize.file(hit.size) : "--")
-        default: Text("--")
+        default: Text(verbatim: "--")
         }
     }
 }

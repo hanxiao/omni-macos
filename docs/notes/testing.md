@@ -1118,3 +1118,35 @@ the guest's window server draws it; no Screen Recording grant is involved, the a
   (io.hanxiao.omni.chaos), 25 from this round's hundred or so deaths.
 - THE RELEASE IS PROBED AS IT IS DOWNLOADED: the notarized DMG's app, renamed (`Scripts/chaos-app.sh`), through the three
   probes. 0.25.4: `died: 0` in each.
+
+## The windows in eight languages, and the pages (2026-12-30)
+
+- `Tools/i18n/shots.sh <renamed app> <new scratch> [language...]`: an isolated copy per language (`-AppleLanguages "(de)"`, the
+  argument domain, so nothing is kept anywhere), 21 pictures each through `shotwin`: the welcome screen, the main window idle,
+  with results as a list and as a grid, a folder's browser and its map, Recents, Clipboard, Screenshots, the OCR workspace, the
+  Link a Mac sheet, About, Keyboard Shortcuts and the eight Settings panes. About a minute a language; each instance comes to
+  the front for its pictures. `ONLY=settings` and `PANES="general models"` take less.
+- THE WELCOME SCREEN IS NEVER READY. The perf script waits for `phase == .ready` before its first step, and the welcome
+  screen (`-omni.forceOnboarding YES`) is the phase before a model: no step ran and no picture came. `OMNI_PERF_SCRIPT_PHASE=any`
+  runs the steps whatever the phase.
+- A WINDOW IS NOT FOUND BY ITS TITLE. `shotwin:shortcuts` looked for the window titled "Keyboard Shortcuts", which is its
+  English title only. The window is `ShortcutsWindow.window`, and the step `shortcuts` opens it (the menu item's title is
+  translated too, so `menu:Omni Keyboard Shortcuts` finds it in English alone).
+- THE PICKER THROUGH A REAL INSTANCE: `Tools/i18n/switch.sh <renamed app> <new scratch> [language]`. Started with no
+  `-AppleLanguages`, so the copy runs in what its own defaults say (io.hanxiao.omni.chaos, never Omni's): `language:<code>`
+  is what the menu does, the app ends and its helper opens it again with the same arguments AND the `OMNI_` variables it was
+  started under (`Updater.relaunch`: without them the second life had no script to read and nothing could look at it). A new
+  life reads its steps from the first, so the harness empties the folder between lives. The choice is removed at the end.
+  Run on the final build: English, `language:ja` (kept: `(ja)`, the window and Settings in Japanese), `language:en` (nothing
+  kept: it follows the system again). Two faults were the harness's own. Each life begins `-omni.stderrFile` anew, so
+  counting index passes in one log found one whatever the life: the log is moved aside per life. And the Mac's first
+  language is "en-US", which the menu does not offer: the step is given what the menu would offer for it ("en").
+- THE README'S PICTURES SHOW AN INSTALL'S PATHS. Settings > Models has two Location rows, and the demo instance drew the
+  scratch folder's path in both. The model and the transcripts are reached through links under the demo home's
+  `Library/Application Support/Omni` (`Tools/readme/demo-app.sh`), named WITHOUT `/private`: under `CFFIXED_USER_HOME`
+  Foundation's home is `/tmp/...`, and `abbreviatingWithTildeInPath` leaves a path that begins `/private/tmp` in full.
+- THE SITE IN A BROWSER WITH NO PROFILE OF ITS OWN IS SOMEBODY ELSE'S PAGE. Headless Chrome started without
+  `--user-data-dir=<scratch>` joined the Chrome already running and photographed what that one had open. And its window is
+  never narrower than about 500 points: a "390 px" picture is a crop of a wider page, not a phone's layout (520 was used).
+- A BUILD COMMAND THAT ENDS IN `tail` EXITS 0 WHATEVER THE BUILD DID. One failed build read as passed for one step (a private
+  type named from another file). The log's own `exit N` line is the result.

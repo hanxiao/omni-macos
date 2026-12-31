@@ -52,29 +52,29 @@ public enum IndexRelocation {
     public static func refusal(from src: URL, to dst: URL, payload: Int64,
                                freeBytes: ((URL) -> Int64?)? = nil) -> String? {
         let s = src.standardizedFileURL.path, d = dst.standardizedFileURL.path
-        if s == d { return "That is already the index folder." }
+        if s == d { return String(localized: "That is already the index folder.", bundle: .main, comment: "Alert when moving the index (Settings > Storage > Location): the chosen folder is where the index already is") }
         // Nesting either way is refused: copying a folder into itself duplicates forever, and
         // putting the index in a parent of its current home makes the old copy a child of the new
         // one, where a later cleanup would take both.
-        if d.hasPrefix(s + "/") { return "That folder is inside the current index folder. Choose one outside it." }
-        if s.hasPrefix(d + "/") { return "That folder contains the current index folder. Choose a different one." }
+        if d.hasPrefix(s + "/") { return String(localized: "That folder is inside the current index folder. Choose one outside it.", bundle: .main, comment: "Alert when moving the index: the chosen folder lies inside the index's present folder") }
+        if s.hasPrefix(d + "/") { return String(localized: "That folder contains the current index folder. Choose a different one.", bundle: .main, comment: "Alert when moving the index: the index's present folder lies inside the chosen one") }
 
         let fm = FileManager.default
         do { try fm.createDirectory(at: dst, withIntermediateDirectories: true) }
-        catch { return "That folder could not be created: \(error.localizedDescription)" }
+        catch { return String(localized: "That folder could not be created: \(error.localizedDescription)", bundle: .main, comment: "Alert when moving the index. %@ is macOS's own description of what went wrong") }
 
         // Writability proved BY WRITING. `isWritableFile(atPath:)` answers from the POSIX bits and
         // says yes on volumes that then refuse the write - a read-only mount, a full disk, a
         // sandbox denial - which is exactly the case this check exists to catch.
         let probe = dst.appendingPathComponent(".omni-write-probe")
         do { try Data([0]).write(to: probe); try? fm.removeItem(at: probe) }
-        catch { return "Omni cannot write to that folder: \(error.localizedDescription)" }
+        catch { return String(localized: "Omni cannot write to that folder: \(error.localizedDescription)", bundle: .main, comment: "Alert when moving the index. %@ is macOS's own description of what went wrong") }
 
         let free = freeBytes?(dst)
             ?? (try? fm.attributesOfFileSystem(forPath: dst.path)[.systemFreeSize] as? NSNumber)??.int64Value
         if let free, free < payload + payload / 20 {          // payload plus 5% headroom
-            return "That volume has \(bytes(free)) free, and the index needs \(bytes(payload)). "
-                 + "Free some space or choose another disk."
+            return String(localized: "That volume has \(bytes(free)) free, and the index needs \(bytes(payload)). Free some space or choose another disk.", bundle: .main,
+                          comment: "Alert when moving the index: the chosen disk is too full. The placeholders are sizes, e.g. 12 GB and 19 GB")
         }
         return nil
     }

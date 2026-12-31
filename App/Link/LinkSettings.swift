@@ -67,7 +67,7 @@ struct LinkedMacsTab: View {
             HStack(spacing: 0) {
                 Text("Allowed to").foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                who(LinkMapView.outward, "This Mac")
+                who(LinkMapView.outward, String(localized: "This Mac", comment: "Settings > Linked Macs: heading of the column of what this Mac may do on the selected Mac"))
                 who(LinkMapView.inward, p.name)
             }
             row("Search the other Mac", p.theyAllowSearch || p.theyAllowHereOnly == true, p, p.allowSearch, always: true) { link.setAllowSearch(id, $0) }
@@ -116,7 +116,7 @@ struct LinkedMacsTab: View {
     }
 
     /// `theirs`: what this Mac may do there, nil when that Mac has not said. Off everywhere without Search.
-    private func row(_ title: String, _ theirs: Bool?, _ p: LinkPeer, _ mine: Bool, always: Bool = false, _ set: @escaping (Bool) -> Void) -> some View {
+    private func row(_ title: LocalizedStringKey, _ theirs: Bool?, _ p: LinkPeer, _ mine: Bool, always: Bool = false, _ set: @escaping (Bool) -> Void) -> some View {
         HStack(spacing: 0) {
             Text(title)
             Spacer(minLength: 8)
@@ -124,7 +124,7 @@ struct LinkedMacsTab: View {
                 if let theirs {
                     Image(systemName: theirs ? "checkmark" : "minus")
                         .foregroundStyle(theirs ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
-                        .accessibilityLabel("This Mac: \(theirs ? "yes" : "no")")
+                        .accessibilityLabel(theirs ? "This Mac: yes" : "This Mac: no")
                 } else {
                     Color.clear
                 }
@@ -140,16 +140,20 @@ struct LinkedMacsTab: View {
     // MARK: - The map
 
     private var map: LinkMap {
-        let me = link.thisID ?? "", here = "This Mac"
+        let me = link.thisID ?? "", here = String(localized: "This Mac", comment: "Settings > Linked Macs, the map: the line under this Mac's own picture")
         var m = LinkMap()
         m.macs = [.init(id: me, name: link.name, model: link.model, note: here, state: .here, column: 0)]
         for p in link.peers {
             let state = link.state(p.id), way = link.ways[p.id], via: String? = if case .through(let v) = way { v } else { nil }
             let note = switch state {
-            case .online: via.map { "Through \(link.name(of: $0))" } ?? (link.relays[p.id] != nil ? "Relay" : way == .wifi ? "Direct Wi-Fi" : "Connected")
-            case .connecting: "Connecting\u{2026}"
-            case .offline: "Offline"
-            case .unlinked: "Unlinked"
+            case .online:
+                via.map { String(localized: "Through \(link.name(of: $0))", comment: "Linked Macs map, under a Mac's picture: it is reached through another Mac. Placeholder: that Mac's name") }
+                    ?? (link.relays[p.id] != nil ? String(localized: "Relay", comment: "Linked Macs map, under a Mac's picture: this Mac carries connections for others (a noun)")
+                        : way == .wifi ? String(localized: "Direct Wi-Fi", comment: "Linked Macs map, under a Mac's picture: connected over a direct Wi-Fi link between the two Macs")
+                        : String(localized: "Connected", comment: "Linked Macs map, under a Mac's picture: connected over the local network"))
+            case .connecting: String(localized: "Connecting\u{2026}", comment: "Linked Macs map, under a Mac's picture: this Mac is reaching it")
+            case .offline: String(localized: "Offline", comment: "Linked Macs map, under a Mac's picture: that Mac cannot be reached now")
+            case .unlinked: String(localized: "Unlinked", comment: "Linked Macs map, under a Mac's picture: that Mac removed its link with this one")
             }
             m.macs.append(.init(id: p.id, name: p.name, model: p.model, note: note, state: state == .online ? .online : .offline,
                                 column: via == nil ? 1 : 2, beside: via))
@@ -158,7 +162,9 @@ struct LinkedMacsTab: View {
             }
         }
         for o in link.offers {
-            m.macs.append(.init(id: o.id, name: o.name, model: o.model, note: "Not linked", state: .offered, column: 2, beside: o.via))
+            m.macs.append(.init(id: o.id, name: o.name, model: o.model,
+                                note: String(localized: "Not linked", comment: "Linked Macs map, under a Mac's picture: a Mac that a linked Mac could connect this one with, not linked yet"),
+                                state: .offered, column: 2, beside: o.via))
         }
         // The connections of the relays, as they tell them.
         for (relay, macs) in link.relays.sorted(by: { $0.key < $1.key }) {

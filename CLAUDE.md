@@ -2,7 +2,7 @@
 
 Native macOS app for semantic search over local files, powered by an in-process
 MLX-Swift port of jina-embeddings-v5.1-omni (Nano by default, Small by choice; an install on v5
-keeps v5 until it upgrades in Settings > Storage > Model: index.md, "v5.1").
+keeps v5 until it upgrades in Settings > Models: index.md, "v5.1").
 
 This file is the rules and the current state. The dated findings behind them - every measurement,
 every rejected option, every trap and how it was found - are in `docs/notes/` (index at the end).
@@ -64,7 +64,7 @@ codebase were already measured there, and many were rejected.
   - A CSV or TSV stays text, cut a line at a time: a sheet's cut found its rows only at a quarter of
     a chunk, 3.6x the index time of a new CSV, and a full chunk cost 43% and found nothing more
     (index.md, "PDF pages as pictures": CSV AS TABLES).
-  - Neural Engine mode (Settings > Performance > Use the Neural Engine (ANE); every install starts on
+  - Neural Engine mode (Settings > Models > Use the Neural Engine (ANE); every install starts on
     the GPU), all or nothing - nothing of Omni's on the GPU: the store's scans and the folder map on
     the CPU (`OmniCompute`), each kind moving over as its functions compile (text, then images and
     audio, then video: `NeuralEnginePhase`; a pass defers the kinds not in yet, `deferredKinds`): `ANETextBackend` /
@@ -121,7 +121,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports; EngineReleaseTests with `OMNI_MAPPED_MODEL_DIR=<installed v5.1 folder>`, on the internal disk) (1,382 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports; EngineReleaseTests with `OMNI_MAPPED_MODEL_DIR=<installed v5.1 folder>`, on the internal disk) (1,384 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -287,6 +287,13 @@ codebase were already measured there, and many were rejected.
   UI text and hints are plain: no mannered prose. The UI writes the Neural Engine as "Neural Engine
   (ANE)", or "ANE" once it has been named (Han, 2026-10-23), and an embedding model by its short name,
   "v5.1-omni-nano", never "jina-embeddings-..." (Han, 2026-12-21).
+- EIGHT LANGUAGES (Han, 2026-12-30): English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, in the app and on
+  the site's home, help and benchmarks pages; Omni follows the Mac's language or the one chosen in Settings > General. A string
+  someone reads is a key of `App/Localizable.xcstrings` with a comment for its translator (the rules: `App/L10n.swift`); what an
+  agent, the command line or a log gets stays English in a fixed format (`Served`), and what the index stores is translated where
+  it is drawn. After a change of wording: build, `Tools/i18n/catalog.py sync`, translate what `status` lists (`export`, a JDH
+  session with `Tools/i18n/GLOSSARY.md`, `import`), `check` to zero, and look at that window in each language
+  (`Tools/i18n/shots.sh`; the picker itself: `switch.sh`). Never identify a window, a menu or a row by its English title in code.
 - WHAT IS ON THE SAME LEVEL STAYS ON ONE LINE, in Settings and everywhere else (Han, 2026-12-23): a label, its
   value, its bar and its buttons are one row, no text wraps, and vertical space is saved. What does not fit gives
   way: a path truncates in its middle and is whole in its tooltip (`PathRow`), code scrolls sideways.
@@ -294,7 +301,7 @@ codebase were already measured there, and many were rejected.
   stay as they are: gate the fix `#unavailable(macOS 26.0)` where it can be, and compare the Tahoe
   window against the last release, side by side, before it ships.
 - SEARCH HISTORY HAS NO COUNT CAP (Han, 2026-10-25). The sidebar keeps every search, typed or
-  served, for as long as Settings > History says, "Forever" included; past 30 days it folds by month
+  served, for as long as Settings > General > History says, "Forever" included; past 30 days it folds by month
   (Han, 2026-10-26). Anything that walks the
   history is measured at that size (`historybench:N` perf-script step), never bounded by a cap.
 - DEDUP IS PART OF THE DESIGN; NEVER DISABLE IT (Han, 2026-10-14). Content dedup and chunk reuse
@@ -619,7 +626,11 @@ codebase were already measured there, and many were rejected.
 ## Style
 - Site (site/omni): the hero is one short line, on the homepage and in the README (Han, 2026-12-23). Keep the
   homepage Features section lean - exactly 4 cards. After an edit run
-  `python3 Tools/site/build.py`, commit, push, `gh workflow run site.yml`. Its recordings of the app come from
+  `python3 Tools/site/build.py`, commit, push, `gh workflow run site.yml`. The home, help and benchmarks pages are built in
+  seven more languages at `/omni/<code>/` from `Tools/site/i18n/<code>.json` (a page is the English page with its units
+  exchanged: `Tools/site/i18n.py`). After an English edit: `build.py --missing <code> <out.json>`, translate, `--validate`,
+  `--merge`, and `build.py` must exit 0 (it fails while a unit lacks a translation). The workflows pass `--draft`: a release
+  never waits for a translation, and such a sentence is English on those pages until it has one. Its recordings of the app come from
   `Tools/readme/clips.sh`, never from a real index (ui.md, "hanxiao.io/omni"). The films: `Tools/video/series/README.md`,
   their pages from `Tools/site/films.json`; a number a film says changes in the film, the README and the site together.
 - No emojis, no em dashes. Lean commits and docs. License is Apache 2.0.

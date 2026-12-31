@@ -293,7 +293,7 @@ struct OmniApp: App {
     @State private var showGoToFolder = false
 
     var body: some Scene {
-        Window("Omni", id: "main") {
+        Window(Text(verbatim: "Omni"), id: "main") {
             ContentView()
                 .environment(model)
                 .environment(ocr)
@@ -396,6 +396,27 @@ struct OmniApp: App {
 /// (the selection's `menuSelection` on each arrow press, the bookmark state, Back and Forward) re-ran
 /// the App's body, and with it the window's root view and the toolbar: one whole-window render per
 /// selection change (counted per perf-script step, 2026-10-26). Here they re-run the menus alone.
+/// Discoverability surface for the keyboard interactions (Help > Cmd-/). A small native SwiftUI
+/// window with an aligned action/keycap grid - reused (not re-created) on repeat invocations.
+/// Its own type, so that the perf script reaches the window too: it cannot know it by a title that is translated.
+@MainActor enum ShortcutsWindow {
+    private(set) static var window: NSWindow?
+
+    static func show() {
+        if let w = window {
+            w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return
+        }
+        let win = NSWindow(contentViewController: NSHostingController(rootView: ShortcutsView()))
+        win.title = String(localized: "Keyboard Shortcuts", comment: "Title of the window that lists Omni's keyboard shortcuts (Help > Omni Keyboard Shortcuts)")
+        win.styleMask = [.titled, .closable]
+        win.isReleasedWhenClosed = false      // keep the retained instance so reopening is instant
+        win.center()
+        window = win
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
 private struct OmniCommands: Commands {
     let model: AppModel
     let ocr: OCRSession
@@ -580,7 +601,8 @@ private struct OmniCommands: Commands {
             //
             // Cmd-Shift-I, not Cmd-R: in a file browser Cmd-R reads as Finder's Show Original /
             // Reload, so it is reserved (Reveal uses Cmd-Shift-R above).
-            Button(model.isPaused ? "Resume Indexing" : (!model.hasIndexedFiles ? "Index" : "Update Index")) { model.resumeIndexing() }
+            Button(model.isPaused ? String(localized: "Resume Indexing", comment: "File menu: indexing was paused; carry on")
+                   : (!model.hasIndexedFiles ? Verb.index : String(localized: "Update Index", comment: "File menu: bring the index up to date with the files now"))) { model.resumeIndexing() }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(model.isIndexing || !model.canIndex)
             Button("Pause Indexing") { model.userPauseIndexing() }
@@ -648,7 +670,7 @@ private struct OmniCommands: Commands {
             if !model.photoSources.isEmpty {
                 Divider()
                 ForEach(model.photoSources) { source in
-                    Button(source.title) { model.enterPhotoSource(source) }
+                    Button(source.shownTitle) { model.enterPhotoSource(source) }
                 }
             }
             Divider()
@@ -683,22 +705,19 @@ private struct OmniCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Omni Website") { NSWorkspace.shared.open(URL(string: "https://hanxiao.io/omni")!) }
-            Button("Omni Keyboard Shortcuts") { showShortcuts() }
+            Button("Omni Keyboard Shortcuts") { ShortcutsWindow.show() }
                 .keyboardShortcut("/", modifiers: .command)
         }
     }
 
-    /// Discoverability surface for the keyboard interactions (Help > Cmd-/). A small native SwiftUI
-    /// window with an aligned action/keycap grid - reused (not re-created) on repeat invocations.
-    private static var shortcutsWindow: NSWindow?
     /// Names the folder it would exclude, the way the context menu does, so the menu bar item is
     /// not a vague "Ignore folder" with no indication of which.
     private var ignoreFolderTitle: String {
         guard let folder = model.menuSelection.enclosingFolder, model.canIgnoreFolder(folder) else {
-            return "Ignore Enclosing Folder"
+            return String(localized: "Ignore Enclosing Folder", comment: "File menu item, shown disabled when the selected file's folder cannot be excluded: stop indexing the folder that holds the selected file")
         }
         let name = folder.components(separatedBy: "/").last ?? ""
-        return "Ignore Folder \u{201C}\(name)\u{201D}"
+        return String(localized: "Ignore Folder \u{201C}\(name)\u{201D}", comment: "Menu item: stop indexing the folder that holds the selected file; the placeholder is that folder's name, in quotation marks")
     }
 
     /// The transcript pane's selection, searched. Reads the FIRST RESPONDER rather than any state
@@ -712,20 +731,6 @@ private struct OmniCommands: Commands {
             NSSound.beep(); return
         }
         model.searchForText(selected)
-    }
-
-    private func showShortcuts() {
-        if let w = OmniCommands.shortcutsWindow {
-            w.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); return
-        }
-        let win = NSWindow(contentViewController: NSHostingController(rootView: ShortcutsView()))
-        win.title = "Keyboard Shortcuts"
-        win.styleMask = [.titled, .closable]
-        win.isReleasedWhenClosed = false      // keep the retained instance so reopening is instant
-        win.center()
-        OmniCommands.shortcutsWindow = win
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Name, version, a link: what the system's About panel showed, in Omni's own window, whose
@@ -807,60 +812,60 @@ private struct ShortcutsView: View {
 
     private let columns: [[Group]] = [
         [
-            ("Search", [
-                ("Find", ["\u{2318}F"]),
-                ("Clear Search", ["esc"]),
-                ("Search by File", ["\u{21E7}\u{2318}O"]),
-                ("Search by Clipboard", ["\u{2318}V"]),
-                ("Find Similar", ["\u{2325}\u{2318}F"]),
-                ("Bookmark Search", ["\u{2318}D"]),
+            (String(localized: "Search", comment: "Keyboard Shortcuts window, heading (noun) of the group of search commands"), [
+                (String(localized: "Find", comment: "Keyboard Shortcuts window: puts the caret in the search field (the Edit menu's Find, a verb)"), ["\u{2318}F"]),
+                (String(localized: "Clear Search", comment: "Keyboard Shortcuts window: empties the search field and its filters"), ["esc"]),
+                (String(localized: "Search by File", comment: "Keyboard Shortcuts window: picks a file to use as the query"), ["\u{21E7}\u{2318}O"]),
+                (String(localized: "Search by Clipboard", comment: "Keyboard Shortcuts window: searches by the file, image or text on the clipboard"), ["\u{2318}V"]),
+                (String(localized: "Find Similar", comment: "Keyboard Shortcuts window: searches for files like the selected one"), ["\u{2325}\u{2318}F"]),
+                (String(localized: "Bookmark Search", comment: "Keyboard Shortcuts window: saves the current search to the sidebar"), ["\u{2318}D"]),
             ]),
-            ("Results", [
-                ("Open", ["\u{21A9}", "\u{2318}O"]),
-                ("Quick Look", ["Space", "\u{2318}Y"]),
-                ("Show in Finder", ["\u{21E7}\u{2318}R"]),
-                ("Copy", ["\u{2318}C"]),
-                ("Copy Path", ["\u{2325}\u{2318}C"]),
-                ("Select All", ["\u{2318}A"]),
-                ("Move to Trash", ["\u{2318}\u{232B}"]),
-                ("Move Selection", ["\u{2191}\u{2193}\u{2190}\u{2192}"]),
-                ("Extend Selection", ["\u{21E7}\u{2191}", "\u{21E7}\u{2193}"]),
-                ("First / Last", ["\u{2325}\u{2191}", "\u{2325}\u{2193}"]),
-                ("Select by Name", ["Type"]),
+            (String(localized: "Results", comment: "Keyboard Shortcuts window, heading of the group of commands on the results list"), [
+                (String(localized: "Open", comment: "Keyboard Shortcuts window: opens the selected result (verb)"), ["\u{21A9}", "\u{2318}O"]),
+                (String(localized: "Quick Look", comment: "Keyboard Shortcuts window: previews the selected result, as the Finder names it"), [String(localized: "Space", comment: "Key cap in the Keyboard Shortcuts window: the Space bar"), "\u{2318}Y"]),
+                (String(localized: "Show in Finder", comment: "Keyboard Shortcuts window: reveals the selected file in the Finder"), ["\u{21E7}\u{2318}R"]),
+                (String(localized: "Copy", comment: "Keyboard Shortcuts window: copies the selected files (verb)"), ["\u{2318}C"]),
+                (String(localized: "Copy Path", comment: "Keyboard Shortcuts window: copies the selected file's path"), ["\u{2325}\u{2318}C"]),
+                (String(localized: "Select All", comment: "Keyboard Shortcuts window: selects every result"), ["\u{2318}A"]),
+                (String(localized: "Move to Trash", comment: "Keyboard Shortcuts window: moves the selected files to the Trash"), ["\u{2318}\u{232B}"]),
+                (String(localized: "Move Selection", comment: "Keyboard Shortcuts window: the arrow keys move the selection in the results"), ["\u{2191}\u{2193}\u{2190}\u{2192}"]),
+                (String(localized: "Extend Selection", comment: "Keyboard Shortcuts window: Shift with an arrow key selects more results"), ["\u{21E7}\u{2191}", "\u{21E7}\u{2193}"]),
+                (String(localized: "First / Last", comment: "Keyboard Shortcuts window: jumps to the first or the last result"), ["\u{2325}\u{2191}", "\u{2325}\u{2193}"]),
+                (String(localized: "Select by Name", comment: "Keyboard Shortcuts window: typing letters selects the result whose name starts with them"), [String(localized: "Type", comment: "Shown as a key cap in the Keyboard Shortcuts window, beside Select by Name: start typing letters (verb)")]),
             ]),
         ],
         [
-            ("Go and View", [
-                ("Back / Forward", ["\u{2318}[", "\u{2318}]"]),
-                ("Enclosing Folder", ["\u{2318}\u{2191}"]),
-                ("Go to Folder", ["\u{21E7}\u{2318}G"]),
-                ("Indexed Folders", ["\u{2303}\u{2318}1\u{2013}9"]),
-                ("Gallery / List", ["\u{2318}1", "\u{2318}2"]),
-                ("Show Sidebar", ["\u{2303}\u{2318}S"]),
-                ("Update Index", ["\u{21E7}\u{2318}I"]),
+            (String(localized: "Go and View", comment: "Keyboard Shortcuts window, heading of the group of commands from the Go and View menus"), [
+                (String(localized: "Back / Forward", comment: "Keyboard Shortcuts window: goes back or forward in the trail of searches and folders"), ["\u{2318}[", "\u{2318}]"]),
+                (String(localized: "Enclosing Folder", comment: "Keyboard Shortcuts window: goes up to the folder that holds the one shown, as the Finder's Go menu names it"), ["\u{2318}\u{2191}"]),
+                (String(localized: "Go to Folder", comment: "Keyboard Shortcuts window: opens the sheet that takes a typed path"), ["\u{21E7}\u{2318}G"]),
+                (String(localized: "Indexed Folders", comment: "Keyboard Shortcuts window: Control-Command-1 to 9 open the folders Omni indexes"), ["\u{2303}\u{2318}1\u{2013}9"]),
+                (String(localized: "Gallery / List", comment: "Keyboard Shortcuts window: switches the results between gallery view and list view"), ["\u{2318}1", "\u{2318}2"]),
+                (String(localized: "Show Sidebar", comment: "Keyboard Shortcuts window: shows or hides the sidebar"), ["\u{2303}\u{2318}S"]),
+                (String(localized: "Update Index", comment: "Keyboard Shortcuts window: starts an indexing pass over the folders"), ["\u{21E7}\u{2318}I"]),
             ]),
             // The screenshot timeline's keys (TimelineKeys), which the window left out.
-            ("Screenshots", [
-                ("Previous / Next Shot", ["\u{2190}", "\u{2192}"]),
-                ("Previous / Next Indexed Shot", ["\u{2325}\u{2190}", "\u{2325}\u{2192}"]),
-                ("Start / End of Day", ["\u{2318}\u{2190}", "\u{2318}\u{2192}"]),
-                ("Zoom In / Out", ["\u{2318}+", "\u{2318}-"]),
-                ("Show Whole Day", ["\u{2318}0"]),
-                ("Delete Shot", ["\u{2318}\u{232B}"]),
+            (String(localized: "Screenshots", comment: "Keyboard Shortcuts window, heading of the group of keys in the Screenshots timeline"), [
+                (String(localized: "Previous / Next Shot", comment: "Keyboard Shortcuts window: steps one screenshot back or forward on the timeline"), ["\u{2190}", "\u{2192}"]),
+                (String(localized: "Previous / Next Indexed Shot", comment: "Keyboard Shortcuts window: steps to the nearest screenshot that is in the index"), ["\u{2325}\u{2190}", "\u{2325}\u{2192}"]),
+                (String(localized: "Start / End of Day", comment: "Keyboard Shortcuts window: jumps to the day's first or last screenshot"), ["\u{2318}\u{2190}", "\u{2318}\u{2192}"]),
+                (String(localized: "Zoom In / Out", comment: "Keyboard Shortcuts window: zooms the screenshot timeline"), ["\u{2318}+", "\u{2318}-"]),
+                (String(localized: "Show Whole Day", comment: "Keyboard Shortcuts window: fits the whole day into the screenshot timeline"), ["\u{2318}0"]),
+                (String(localized: "Delete Shot", comment: "Keyboard Shortcuts window: deletes the screenshot shown"), ["\u{2318}\u{232B}"]),
             ]),
         ],
         [
-            ("Transcribe", [
-                ("Transcribe Selection", ["\u{2325}\u{2318}T"]),
-                ("Transcribe a Document", ["\u{2325}\u{2318}O"]),
-                ("Open Document", ["\u{2318}O"]),
-                ("Find Next / Previous", ["\u{2318}G", "\u{21E7}\u{2318}G"]),
-                ("Search for Selection", ["\u{2325}\u{2318}E"]),
-                ("Copy Markdown", ["\u{21E7}\u{2318}C"]),
-                ("Save Markdown", ["\u{2318}S"]),
-                ("Pause", ["\u{2325}\u{2318}."]),
-                ("Stop", ["esc", "\u{2318}."]),
-                ("Close Document", ["\u{21E7}\u{2318}W"]),
+            (String(localized: "Transcribe", comment: "Keyboard Shortcuts window, heading of the group of commands of the OCR workspace"), [
+                (String(localized: "Transcribe Selection", comment: "Keyboard Shortcuts window: sends the selected files to the OCR workspace"), ["\u{2325}\u{2318}T"]),
+                (String(localized: "Transcribe a Document", comment: "Keyboard Shortcuts window: opens the OCR workspace"), ["\u{2325}\u{2318}O"]),
+                (String(localized: "Open Document", comment: "Keyboard Shortcuts window: opens a PDF or image in the OCR workspace"), ["\u{2318}O"]),
+                (String(localized: "Find Next / Previous", comment: "Keyboard Shortcuts window: steps through the matches in the transcript"), ["\u{2318}G", "\u{21E7}\u{2318}G"]),
+                (String(localized: "Search for Selection", comment: "Keyboard Shortcuts window: searches Omni for the text selected in the transcript"), ["\u{2325}\u{2318}E"]),
+                (String(localized: "Copy Markdown", comment: "Keyboard Shortcuts window: copies the transcript as Markdown"), ["\u{21E7}\u{2318}C"]),
+                (String(localized: "Save Markdown", comment: "Keyboard Shortcuts window: saves the transcript as a Markdown file"), ["\u{2318}S"]),
+                (String(localized: "Pause", comment: "Keyboard Shortcuts window: pauses the transcription that is running (verb)"), ["\u{2325}\u{2318}."]),
+                (String(localized: "Stop", comment: "Keyboard Shortcuts window: stops the transcription that is running (verb)"), ["esc", "\u{2318}."]),
+                (String(localized: "Close Document", comment: "Keyboard Shortcuts window: closes the document open in the OCR workspace"), ["\u{21E7}\u{2318}W"]),
             ]),
         ],
     ]
@@ -877,7 +882,7 @@ private struct ShortcutsView: View {
                         }
                         ForEach(group.rows, id: \.action) { row in
                             GridRow {
-                                Text(row.action).foregroundStyle(.primary)
+                                Text(row.action).foregroundStyle(.primary).lineLimit(1).fixedSize()
                                 HStack(spacing: 6) {
                                     ForEach(Array(row.keys.enumerated()), id: \.offset) { _, key in
                                         Text(key)
@@ -893,7 +898,9 @@ private struct ShortcutsView: View {
                         }
                     }
                 }
-                .frame(width: 320)
+                // 320 where a column's longest row fits it (English), and as wide as that row where it does not: the
+                // French for "Find Similar" and for the indexed shot took two lines at 320.
+                .frame(minWidth: 320)
             }
         }
         .padding(24)

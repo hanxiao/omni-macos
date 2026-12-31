@@ -15,7 +15,7 @@ That is the chain an agent follows: query -> a screenshot -> its time -> the fil
 
 ## Decisions
 
-- Opt-in, like the clipboard. Off until turned on from the sidebar row or Settings > Files; macOS
+- Opt-in, like the clipboard. Off until turned on from the sidebar row or Settings > Capture; macOS
   then asks for Screen & System Audio Recording, which only the user can grant.
 - A shot follows input, not a clock (`ScreenRecorder`): one every 5 s while there is input (keys,
   pointer, scroll: `CGEventSource.secondsSinceLastEventType`, no permission needed), one more when
@@ -44,7 +44,7 @@ That is the chain an agent follows: query -> a screenshot -> its time -> the fil
   copy, Share, Quick Look, a linked Mac's fetch). "Reveal" opens the timeline at that moment. The
   update deletes 0.20.2's picture files. The video stays as it was: HEVC, a key frame every 30
   shots; quality 0.7, 0.6 from 0.20.6 for new segments ("Storage" below).
-- Apps left out (Settings > Files > Screenshots, "Excluded apps", the group's last row): their windows are not in a
+- Apps left out (Settings > Capture > Screenshots, "Excluded apps", the group's last row): their windows are not in a
   shot, and no shot is taken while one of them is in front. Omni is in the list from the start and
   shown there (Han, 2026-11-16); through 0.20.5 its windows were cut out by a rule of their own and
   shots went on while it was in front. A list saved before gains it once
@@ -506,7 +506,7 @@ Now:
   dropped by number (`look`), the display list asked for again.
 - A segment whose frame could not be encoded or written is closed, so the next shot starts a new
   one with a new encoder and a key frame.
-- Shown: Settings > Files > Screenshots, a row "Not recording" with the reason, and a yellow
+- Shown: Settings > Capture > Screenshots, a row "Not recording" with the reason, and a yellow
   triangle on the sidebar row (its tooltip the reason). Turning recording off clears it.
 
 Through the app, isolated (`-omni.screenshots.capture YES`, the real screen, to scratch):

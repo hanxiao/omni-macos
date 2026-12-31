@@ -86,7 +86,7 @@ struct LinkSheet: View {
         }
         HStack(spacing: 8) {
             if !link.aboutOffers {
-                Text(link.port.map { "\(link.name) \u{00B7} port \(String($0))" } ?? link.name)
+                Text(link.port.map { String(localized: "\(link.name) \u{00B7} port \(String($0))", comment: "Link a Mac sheet, bottom left: this Mac's name and the port it listens on. First placeholder: this Mac's name. Second: the port number") } ?? link.name)
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
@@ -120,7 +120,7 @@ struct LinkSheet: View {
     @ViewBuilder private var nobody: some View {
         VStack(spacing: 8) {
             if let issue = link.discoveryIssue {
-                Text(issue).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(EngineText.shown(issue)).foregroundStyle(.secondary).multilineTextAlignment(.center)
             } else {
                 ProgressView().controlSize(.small)
                 Text("Open Link a Mac on the other Mac").foregroundStyle(.secondary)
@@ -132,10 +132,10 @@ struct LinkSheet: View {
 
     private func caption(_ p: LinkController.Pairing) -> (String, Bool)? {
         switch p.state {
-        case .connecting: ("Connecting\u{2026}", false)
-        case .code: ("Enter this code on that Mac", false)
-        case .typing: typedError[p.id].map { ($0, true) } ?? ("Enter the code it shows", false)
-        case .linked: ("Linked", false)
+        case .connecting: (String(localized: "Connecting\u{2026}", comment: "Link a Mac sheet, under a Mac's name in the list: this Mac is reaching it"), false)
+        case .code: (String(localized: "Enter this code on that Mac", comment: "Link a Mac sheet, under a Mac's name in the list, beside six digits this Mac shows"), false)
+        case .typing: typedError[p.id].map { ($0, true) } ?? (String(localized: "Enter the code it shows", comment: "Link a Mac sheet, under a Mac's name in the list, beside a field for the six digits that Mac shows"), false)
+        case .linked: (String(localized: "Linked", comment: "Link a Mac sheet, under a Mac's name in the list: the two Macs are now linked (a state, not a button)"), false)
         case .failed(let why): (why, true)
         }
     }

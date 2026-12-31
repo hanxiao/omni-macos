@@ -65,7 +65,7 @@ struct SourcesSnapshot: Sendable {
     /// nothing is paused. list_sources leads with it; search only says it when indexing is held.
     var waitingLine: String? {
         let since = waitingSince.map { " since " + Self.clock($0) } ?? ""
-        let changes = "\(waitingChanges.formatted()) file change\(waitingChanges == 1 ? "" : "s")\(since)"
+        let changes = "\(waitingChanges.served) file change\(waitingChanges == 1 ? "" : "s")\(since)"
         if paused {
             return waitingChanges > 0
                 ? "Indexing is PAUSED in Omni: \(changes) are not indexed or searchable yet. The user resumes it in the app (File > Resume Indexing)."
@@ -76,11 +76,11 @@ struct SourcesSnapshot: Sendable {
         return "\(changes) queued for indexing, not searchable yet."
     }
 
-    /// "17:53 (2h 4m ago)": the clock time a user would recognise, and the age an agent can act on.
+    /// "5:53 PM (2h 4m ago)": the clock time a user would recognise, and the age an agent can act on.
     static func clock(_ d: Date) -> String {
         let s = Int(max(0, -d.timeIntervalSinceNow))
         let age = s < 60 ? "\(s)s" : s < 3600 ? "\(s / 60)m" : "\(s / 3600)h \(s % 3600 / 60)m"
-        return d.formatted(date: .omitted, time: .shortened) + " (\(age) ago)"
+        return Served.time(d) + " (\(age) ago)"
     }
 }
 

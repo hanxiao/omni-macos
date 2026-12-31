@@ -268,7 +268,10 @@ enum PerfScript {
             if parts.count == 3, parts[1] == "off", let k = FileKind(rawValue: parts[0]) { model.applyKind(k, on: false, purge: parts[2] == "purge") }
         case "bsort":     // a column-header click in the folder browser
             NotificationCenter.default.post(name: .omniPerfBrowseSort, object: arg)
-        case "settings":  // open Settings on a tab: files, content, performance, storage, ocr, history, serving
+        case "shortcuts": ShortcutsWindow.show()   // Help > Omni Keyboard Shortcuts, in whatever language its title is
+        case "language":  // language:<code>: what the welcome screen's pop-up does (keeps it, and Omni starts again)
+            AppLanguage.switchTo(arg)
+        case "settings":  // open Settings on a tab: general, files, capture, models, performance, storage, macs, serving
             NSApp.activate(ignoringOtherApps: true)
             // The app menu's own item: a launch from the shell has no key window for the
             // responder-chain action to reach.
@@ -551,7 +554,7 @@ enum PerfScript {
             }
             let w: NSWindow? = switch parts[0] {
             case "about": AboutWindow.window
-            case "shortcuts": NSApp.windows.first { $0.isVisible && $0.title == "Keyboard Shortcuts" }
+            case "shortcuts": ShortcutsWindow.window.flatMap { $0.isVisible ? $0 : nil }   // not by its title: that is translated
             case "settings": settingsWindow
             default: NSApp.windows.first { $0.isVisible && ($0.identifier?.rawValue.hasPrefix("main") ?? false) }
             }
@@ -562,6 +565,11 @@ enum PerfScript {
             rep.size = NSSize(width: CGFloat(image.width) / w.backingScaleFactor, height: CGFloat(image.height) / w.backingScaleFactor)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
             omniPerfLog("shotwin \(parts[0]) \(image.width)x\(image.height) -> \(parts[1])")
+            // The Settings tabs that are drawn, of those there are: a strip too narrow for a language's names folds the
+            // last ones into a menu, and a picture of one pane does not say which language did (Tools/i18n/shots.sh).
+            if parts[0] == "settings", let bar = w.toolbar {
+                omniPerfLog("settings-tabs \(bar.visibleItems?.count ?? -1)/\(bar.items.count) width=\(Int(w.frame.width))")
+            }
         case "bench":       // Settings > Performance > Benchmark > Run Benchmark (returns at once; the run goes on)
             Task { await model.runPaperBenchmark(fresh: arg == "fresh") }
         case "benchresult": // Settings > Performance > Benchmark > Show Results
@@ -600,7 +608,7 @@ enum PerfScript {
                 }
                 omniPerfLog("sheettest \(arg) attached=\(w.attachedSheet != nil)")
             }
-        case "modelupgrade": if let to = model.modelUpgrade { model.chooseModel(to, on: settingsWindow) }   // Settings > Storage > Model's "Upgrade to ..." button (a background instance has no key window)
+        case "modelupgrade": if let to = model.modelUpgrade { model.chooseModel(to, on: settingsWindow) }   // Settings > Models' "Upgrade to ..." button (a background instance has no key window)
         case "choosemodel": if let v = ModelVariant(rawValue: arg) { model.chooseModel(EmbeddingModel(v, .current), on: settingsWindow) }   // its picker: choosemodel:nano | small
         case "embeddownload": if arg == "off" { model.embeddingDownload.cancel() } else if let v = ModelVariant(rawValue: arg) { model.downloadModel(v) }   // the download itself: nano | small | off
         case "return":      // Return in the main window: its default button (the first run's download)

@@ -32,7 +32,7 @@ struct OCRView: View {
         Group {
             switch session.phase {
             case .empty:
-                SearchWaysPrompt(title: "Drop a PDF or images",
+                SearchWaysPrompt(title: String(localized: "Drop a PDF or images", comment: "OCR pane, empty: the headline inviting a file to transcribe"),
                                  symbol: CenteredStatus.moleOCR,
                                  ways: SearchWaysPrompt.transcribeWays,
                                  // Something to click. The rows describe ways in, but an empty
@@ -127,7 +127,8 @@ struct OCRView: View {
 
     @ViewBuilder private var content: some View {
         if visibleDocumentUnreadable {
-            CenteredHint(symbol: "exclamationmark.triangle", title: "Couldn\u{2019}t read this file", detail: "")
+            CenteredHint(symbol: "exclamationmark.triangle",
+                         title: String(localized: "Couldn\u{2019}t read this file", comment: "OCR pane, in place of the text: every page of this document failed"), detail: "")
         } else if !session.hasSections {
             // Say which of the two waits this is. "Queued" was shown for both, and for the first
             // run of a session it was simply wrong: nothing is queued behind anything, the app is
@@ -136,7 +137,8 @@ struct OCRView: View {
             // and later alias this one to it.
             CenteredHint(symbol: session.phase == .loading ? "gearshape.arrow.triangle.2.circlepath" : "text.viewfinder",
                          title: waitingTitle,
-                         detail: !session.isBusy && session.isVisibleDocumentStopped ? "Click a page to transcribe it." : "",
+                         detail: !session.isBusy && session.isVisibleDocumentStopped
+                             ? String(localized: "Click a page to transcribe it.", comment: "OCR pane, under \"Not transcribed\": the pages are the thumbnails in the side column") : "",
                          spinner: session.isBusy,
                          progress: session.phase == .loading ? session.loadProgress : nil)
         } else {
@@ -192,15 +194,17 @@ struct OCRView: View {
     /// weights load, and nothing is queued while this document's own first page is being read -
     /// at a wide batch that alone is twenty seconds of prefill before a single token lands.
     private var waitingTitle: String {
-        if session.phase == .loading { return "Loading the model" }
+        if session.phase == .loading { return String(localized: "Loading the model", comment: "OCR pane, in place of the text while the OCR model's weights load, over a progress bar") }
         if session.prefillTarget > 1 {
             // A wide group prefills every page before any of them can produce a word, so this is
             // the whole wait and it needs a number that moves.
-            return "Reading \(session.prefilled) of \(session.prefillTarget) pages"
+            return String(localized: "Reading \(session.prefilled) of \(session.prefillTarget) pages", comment: "OCR pane, in place of the text before the first word arrives. First number: pages read so far. Second: pages being read together, always 2 or more")
         }
-        if session.isDecodingVisibleDocument { return "Reading the page" }
-        if session.isBusy { return "Queued" }
-        return session.isVisibleDocumentStopped ? "Not transcribed" : "Preparing"
+        if session.isDecodingVisibleDocument { return String(localized: "Reading the page", comment: "OCR pane, in place of the text: the model is looking at this page and has written nothing yet") }
+        if session.isBusy { return String(localized: "Queued", comment: "OCR pane, in place of the text: this document waits behind another being transcribed") }
+        return session.isVisibleDocumentStopped
+            ? String(localized: "Not transcribed", comment: "OCR pane, in place of the text: transcription of this document was stopped before any page was done")
+            : String(localized: "Preparing", comment: "OCR pane, in place of the text: the document was just opened and nothing has started yet")
     }
 
     /// Space toggles; an arrow inside an open preview replaces it with the next page.
@@ -484,13 +488,16 @@ private struct PageThumb: View, Equatable {
         switch page.state {
         // A restored page has no counters - nothing decoded it this time - so it says what it
         // is rather than "0 tokens".
-        case .done where page.truncatedByStop: return "stopped part way"
-        case .done: return page.restored ? "cached" : "\(page.tokens) tokens"
-        case .running: return "transcribing"
-        case .failed: return "couldn\u{2019}t be transcribed"
-        case .pending: return "not transcribed yet"
-        case .stopped: return "not transcribed"
-        case .closed: return "closed"
+        case .done where page.truncatedByStop: return String(localized: "stopped part way", comment: "State of an OCR page, after its name in a tooltip (\"Page 3 - stopped part way\") and as its spoken value: a Stop cut its transcription")
+        case .done:
+            return page.restored
+                ? String(localized: "cached", comment: "State of an OCR page, after its name in a tooltip (\"Page 3 - cached\"): its text came back from an earlier transcription")
+                : String(localized: "\(page.tokens) tokens", comment: "Plural. One: \"1 token\". State of an OCR page, after its name in a tooltip (\"Page 3 - 812 tokens\"): how many tokens the model wrote for it")
+        case .running: return String(localized: "transcribing", comment: "State of an OCR page, after its name in a tooltip (\"Page 3 - transcribing\")")
+        case .failed: return String(localized: "couldn\u{2019}t be transcribed", comment: "State of an OCR page, after its name in a tooltip (\"Page 3 - couldn\u{2019}t be transcribed\")")
+        case .pending: return String(localized: "not transcribed yet", comment: "State of an OCR page, after its name in a tooltip (\"Page 3 - not transcribed yet\"): it waits in the queue")
+        case .stopped: return String(localized: "not transcribed", comment: "State of an OCR page, after its name in a tooltip (\"Page 3 - not transcribed\"): a Stop left it out")
+        case .closed: return String(localized: "closed", comment: "State of an OCR page whose document tab was closed (spoken value; rarely seen)")
         }
     }
 }
@@ -796,7 +803,7 @@ final class OCRSourceTextView: NSTextView {
         let selected = (string as NSString).substring(with: selectedRange())
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !selected.isEmpty else { return menu }
-        let item = NSMenuItem(title: "Search for \u{201C}\(Self.elided(selected))\u{201D}",
+        let item = NSMenuItem(title: String(localized: "Search for \u{201C}\(Self.elided(selected))\u{201D}", comment: "Context menu of selected text in a transcription: search Omni's index for it. Placeholder: the selected words, shortened"),
                               action: #selector(searchForSelection(_:)), keyEquivalent: "")
         item.target = self
         menu.insertItem(item, at: 0)
@@ -1482,7 +1489,7 @@ private struct ProgressReadout: View {
         // Pages FINISHED over pages queued, running or not. A group decodes several pages at once,
         // so there is no single page being worked on, and naming the group's range answered a
         // question nobody asked - how far along is this - with the width of the batch.
-        "\(session.queueCompleted) of \(session.queueTotal) pages"
+        String(localized: "\(session.queueCompleted) of \(session.queueTotal) pages", comment: "OCR progress chip, first line. First number: pages finished. Second: pages in this run; the word for pages follows the SECOND number (one: \"1 of 1 page\")")
     }
 
     /// What the detail line's numeric transition should follow: the rate once there is one, and
@@ -1494,7 +1501,11 @@ private struct ProgressReadout: View {
     private var detail: String {
         // A pause takes effect at the next page boundary, so say which of the two states this is
         // rather than claiming the run has stopped while a page is still decoding.
-        if session.isPaused { return session.isHolding ? "Paused" : "Finishing this page" }
+        if session.isPaused {
+            return session.isHolding
+                ? String(localized: "Paused", comment: "OCR progress chip, second line: transcription is held (a state)")
+                : String(localized: "Finishing this page", comment: "OCR progress chip, second line: Pause was pressed and takes effect when the page being read is done")
+        }
         var parts: [String] = []
         // WHILE THE BATCH FILLS, SAY SO INSTEAD OF QUOTING THE RATE. Admitting a page runs its
         // vision tower and LM prefill, and the batch widens by one row per decode step, so until
@@ -1507,9 +1518,9 @@ private struct ProgressReadout: View {
         // than it tells - the state is what matters, and the state is one short phrase that does
         // not change until it stops being true.
         if session.isWarmingUp {
-            parts.append("Warming up")
+            parts.append(String(localized: "Warming up", comment: "OCR progress chip, second line: the first pages are being read and no text has come yet"))
         } else if session.currentTokensPerSecond > 0 {
-            parts.append(String(format: "%.0f tok/s", session.currentTokensPerSecond))
+            parts.append(String(localized: "\(Amount.number(session.currentTokensPerSecond, digits: 0)) tok/s", comment: "OCR progress chip, second line: the speed of transcription in tokens a second. %@ is the number"))
         }
         if session.elapsed > 0 { parts.append(session.elapsedText) }
         return parts.joined(separator: "  \u{b7}  ")
@@ -1524,7 +1535,7 @@ private struct ProgressReadout: View {
 /// the control morphs rather than blinking.
 private struct ChipButton: View {
     let symbol: String
-    let help: String
+    let help: LocalizedStringKey
     var tint: Color?
     let action: () -> Void
     @State private var hovered = false
@@ -1661,7 +1672,7 @@ private struct Failure: View {
 
     /// A file that is already text is not a failure, it is a file that does not need this pane.
     /// Saying "could not transcribe" over it reads as a defect in the app or the document.
-    private var isNothingToDo: Bool { message.contains("already text") }
+    private var isNothingToDo: Bool { message == OCRSession.alreadyTextRejection }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -1717,7 +1728,9 @@ struct OCRDownloadAction: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        ModelDownloadButton(title: "OCR Model", detail: "", bytes: OCRModelCatalog.downloadBytes,
+        ModelDownloadButton(title: String(localized: "OCR Model", comment: "Beside the progress bar of a download: the model that reads scanned pages (a noun)"),
+                            label: String(localized: "Download OCR Model", comment: "Button, on the welcome screen and in the empty OCR pane: downloads the model that reads scanned pages"),
+                            detail: "", bytes: OCRModelCatalog.downloadBytes,
                             download: model.ocrDownload, prominent: true) { model.downloadOCRModel() }
             // Alone, the button is as wide as its words; its progress as wide as the first run's.
             .frame(width: model.ocrDownload.running ? ModelDownloadButton.width : nil)

@@ -2531,3 +2531,125 @@ Omni icon in about dialog multiple times will show some cool animated effects".
   wait to the last step, whose grid is 18,000 cells a side. As arrays the 23 steps of ANY folder's map were 0.6 to 2.5 GB held
   for a moment (3,000 pictures: 637 MB; with two at one place 2,513). Past a million cells a grid is kept by cell: 15 MB, the
   same steps for every file (digests equal at 300, 3,000 and 40,000 files), 0.30 -> 0.13 s and 0.75 -> 0.14 s.
+
+## Eight languages (2026-12-30)
+
+Han: "simplified, traditional chinese, japanese, korean, german, french, spanish that's basically cover my users. also locale
+... by default follow system language ... a language selector in the settings tab ... in the onboarding, a dropdown in the first
+welcome screen ... professional & warm & real-person like translation, fit to local culture."
+
+- THE LANGUAGES: en (the development language), zh-Hans, zh-Hant, ja, ko, de, fr, es. Omni follows the Mac's language; a choice
+  in Settings > General or on the welcome screen is `AppleLanguages` in Omni's own defaults, the key System Settings > Language
+  & Region > Applications writes for an app, so the two never disagree (`AppLanguage`). It is read when the process starts:
+  a change starts Omni again (`Updater.relaunch`, an isolated instance with its arguments). The Mac's own first language is
+  kept as no choice at all, so a later change in System Settings is still followed. A second mechanism that swaps strings in a
+  running app was not built: the system's own menus and panels and every formatter made earlier would stay behind. Dates,
+  numbers and units follow the Mac's REGION, which is not chosen here.
+- ONE CATALOG. `App/Localizable.xcstrings` (884 keys, 28 of them plurals, 3,040 English words), `InfoPlist.xcstrings` (what
+  macOS asks in Omni's name), `ServicesMenu.xcstrings`, `AppShortcuts.xcstrings` (what someone says to Siri: each phrase
+  names the app). A literal handed to a SwiftUI text initializer is a key by itself; anything else is `String(localized:
+  comment:)`, one whole sentence a key. The compiler writes what it met to `.stringsdata` (`SWIFT_EMIT_LOC_STRINGS`, for the
+  packages too: `Scripts/build-app.sh` passes it to the whole build), and `Tools/i18n/catalog.py sync` brings the catalog up to
+  them. No package and no service: Apple's String Catalog, and the tool is 300 lines of Python over its JSON.
+- THE RULES (`App/L10n.swift`). A plural is the catalog's variation, never `n == 1 ? "" : "s"`: the plural is written with the
+  Int interpolated and its comment begins `Plural. One: "1 file".`, from which `sync` writes the English forms. English spells
+  some verbs as it spells a noun, and a key has ONE translation: the verb gets a key of its own (`Verb.index`: "Index (verb)"
+  with the default value "Index"). Two numbers in one sentence cannot both be plural in a catalog: such a sentence is written
+  so that neither needs to be. What the ENGINE says in a window is either a key at its source with `bundle: .main` (OmniKit has
+  no catalog; a tool or a test gets English) or looked up by its English where it is drawn (`EngineText.shown`, with the
+  sentences listed once so the catalog has them).
+- WHAT IS NOT TRANSLATED, by decision. What an agent, the command line or a log gets: a tool's answer is read by a model and
+  compared by the evals, so it is English in a fixed format whatever the Mac's language and region (`Served.time`, `.served`
+  for a number: "66,158", never "66.158"). The search qualifiers (`kind:`, `in:`, `after:`): a grammar. What the index STORES:
+  a locator is kept as the engine wrote it ("Page 3") and translated where it is drawn (`Locator.display`), which reads back
+  three patterns the engine itself wrote and nothing else. Names: Omni, Nano, Small, MCP, a model's short name. The developer
+  benchmark's case names, report fields and phase lines (its sheet's chrome is translated).
+- SETTINGS, REGROUPED (Han chose "Regroup, still 8 tabs"): General (Language, Search as you type, Stack near-identical,
+  History) | Files (Folders, Photos, File types, iCloud, what to skip, ignore rules) | Capture (Clipboard, Screenshots) |
+  Models (embedding and its size, GPU or Neural Engine (ANE), tagging, OCR, decision) | Performance (throughput, when to index,
+  memory, the benchmark) | Storage | Linked Macs | Serving. Content, OCR and History are no tabs any more. A tab is the thing
+  the user is thinking about (their files, what Omni records, the models), not the engine's part that implements it; the
+  README, the FAQ, the guides and these notes name the new places.
+- THE TRANSLATIONS. `Tools/i18n/GLOSSARY.md` first: the voice (plain, as Apple's own apps; de "du", fr "vous", es "tú", ja
+  です/ます, ko 합니다), what macOS itself calls a thing in each language (binding), and Omni's own words. Each language by a
+  translator that reads every string with its comment and its place in the source, then by a second reader who did not write
+  it and returns only what it changes with a reason. A translation is taken in only through `catalog.py import`, which
+  refuses one whose placeholders are not the English ones (`%@` where the code passes an Int ends the app in that language
+  only), a plural without the forms its language has, or a Siri phrase without the app's name. `LocalizationCatalogTests`
+  fails the suite on a key that lacks a language.
+- EVERY WINDOW IN EVERY LANGUAGE: `Tools/i18n/shots.sh <renamed app> <new scratch> [language...]` starts an isolated copy per
+  language with `-AppleLanguages "(de)"` (the argument domain: that process only) and photographs the welcome screen, the main
+  window in its modes, the OCR workspace, the Link a Mac sheet, About, the Keyboard Shortcuts window and the eight Settings
+  panes through `shotwin`. The welcome screen is never "ready": its steps run with `OMNI_PERF_SCRIPT_PHASE=any`. The perf
+  script finds no window by its title any more (a title is translated): the shortcuts window is `ShortcutsWindow.window`.
+  The picker itself through a real instance, both ways: `Tools/i18n/switch.sh`.
+- WHAT THE PICTURES FOUND. Every layout here was fitted to English by eye, and a width in points is a sentence about
+  English. Seven places gave way in another language, and each now takes its width from the words it draws, with the old
+  number as its least, so English is drawn as before (checked: the English pictures before and after).
+  (1) THE SETTINGS TABS. Eight names fit 540 points in English and Chinese; in Spanish ("Almacenamiento", "Mac enlazados")
+  and German the strip folded Linked Macs and Serving into a ">>" menu, with no warning anywhere. `SettingsView.width` is the
+  names at the toolbar's label size plus what AppKit puts round each, never under 540; `shotwin` logs `settings-tabs 8/8`
+  (the toolbar's visible items of its items) and `shots.sh` prints FOLDED beside a language whose strip did.
+  (2) A value with a width of its own beside a slider ("1 GB · por omis…" at 104 points): `headroomValueWidth`.
+  (3) The first-run cards: the French for "Faster indexing" is 9 points over half the welcome column and took two lines, on
+  one card of two (`ChoiceCard.width`, and the buttons under the cards are as wide as both).
+  (4) The Keyboard Shortcuts window's columns were 320 points; a column is now at least that and as wide as its longest row.
+  (5) A list column narrower than its own title ("Archivos indexad…"): `BrowserColumn.width` is Finder's width or the
+  title's, whichever is more; of twelve columns in seven languages only Files Indexed grows, in de, fr and es.
+  (6) A SENTENCE GLUED IN CODE. "Download \(title)" with the model's name put in came out as "Télécharger le Modèle
+  d'embedding", "Descargar Modelo de embeddings" and "下載「嵌入模型」": a capital, a missing article and quotation marks
+  that no translator of either half could have prevented. Each button is a whole key now. A placeholder is for a name, a
+  number or a path, never for a noun phrase of the language.
+  (7) A unit after a number field, 40 points wide for "px", "sec" and "chars": "Zeichen" took two lines and "caracteres"
+  three (`MinimumField.unitWidth`, found only when German was photographed, the last of the seven).
+- ONE WORD FOR ONE THING, CHECKED BY COUNTING. The second readers took macOS's 画像 for the Image kind in Japanese and left
+  イメージ in 22 sentences, one of which named the two switches in Settings > Files by names they no longer had; and one
+  Traditional Chinese header said 這部Mac where fifteen sentences said 這台 Mac. Both were found by counting each language's
+  words for image, video and this Mac over the catalog, and by reading every sentence whose English names another key for
+  that key's translation (17 hits, 16 of them grammar: "Linked Macs" holds "Linked Mac"). macOS 27's own tables say 画像 145
+  times and イメージ never, outside ディスクイメージ.
+- macOS'S OWN WORDS ARE MEASURED. A second reader "corrected" the Privacy pane's Chinese name to the one macOS 14 had.
+  `Tools/i18n/systerms.py build` reads this Mac's string tables (Finder, AppKit, System Settings, Photos, Preview,
+  Shortcuts, the privacy pane: 5,829 English strings with what the system says in each of the seven), and `check` lists the
+  keys of Omni whose English is one of them and whose translation is not the system's (94 after the first translation, 72
+  after the second readers had the list; most
+  are another sense of the word, which a reader decides, and the list is not a gate). German writes a NO-BREAK space
+  before an ellipsis, which no translator typed.
+- THE STORE'S ONE SENTENCE SOMEONE CAN ACT ON ("Needs 19 GB free to upgrade the index; 4 GB available.") was built in
+  OmniKit with the sizes inside it, so no lookup by its English could find it: it is a key at its source with `bundle:
+  .main`, and the log line beside it says the same in bytes, in English.
+- THE HELP PAGE NAMED CONTROLS THE APP DOES NOT HAVE, and nobody had seen it in English: "Reveal in Finder" (the app says
+  Show in Finder), "Pause this folder" (Pause Indexing), "Search by a File..." (Search by File...), "Show copies", five in
+  the wrong capitals, and a whole answer about "Maximum memory" (40% of RAM, 2 to 6 GB, Off) for a control that has been
+  Indexing headroom since issue #27. Seven translators had to render each name, and four languages translated the wrong
+  English word for word while three wrote the app's own: that disagreement is what showed it. `site/omni/faq.json` names a
+  control as the catalog's key does; the fourteen changed units went back to the translators with the app's name for every
+  control beside them, and each sentence was then checked to hold that name. The films' spoken lengths said "1 minute 1
+  seconds" (`said` in `Tools/site/build.py`).
+- THE SITE'S TWO FINDINGS. A unit ended before its full stop when the sentence ended in a date the build writes ("...as of
+  {1}" and then "."), so French and Japanese, which end a sentence their own way, got two stops: a gap of sentence
+  punctuation directly after a unit belongs to the unit (`Tools/site/i18n.py`). And the benchmarks table kept a row's name
+  on one line: at 1,280 points the French and Spanish names pushed two of the six Macs out of the sheet, and at 520 no
+  language showed a number at all, English included. A name takes a second line before a column leaves (`.sheet` in
+  site.css; the English page at 1,280 is the same picture as before).
+- WHO TRANSLATED. A JDH session with a translator and a second reader per language (Han, 2026-12-30: not subagents of this
+  one): 884 app strings and 462 site units in seven languages, 320 app entries and 194 site rows changed by the second
+  readers, then two small sessions for what the pictures and the readers' own notes turned up. A reader's list of "English
+  that reads wrong" is worth as much as its corrections: the help page's control names came from it.
+- A READER'S REASON IS CHECKED LIKE ANY OTHER CLAIM. The site's films were 映画 in Japanese (a cinema release). The session
+  asked to settle it chose フィルム, "as Apple's Japanese site calls its own short films". Fetched: apple.com/airpods-pro
+  says "Watch the film" twice, apple.com/jp/airpods-pro says ビデオを見る twice and フィルム nowhere, and four more Japanese
+  product pages have no フィルム either. The films are ビデオ, the word the app already has for a video; 映像 stays the
+  footage inside one.
+- THE README'S PICTURES ARE ENGLISH ON ANY MAC. Their tools start the app with `-AppleLanguages "(en)"` and
+  `-AppleLocale en_US` (`Tools/readme/demo-app.sh`, `DEMO_LANGUAGE` for another; `linkmap.sh`, whose recorder finds the
+  window by its English title): a picture taken on a Mac set to German would otherwise be a German picture. The Linked
+  Macs picture was recorded again for the new tab strip (720 frames each, 0 broken).
+- A KEY THE CODE NO LONGER HAS IS REMOVED by `catalog.py sync` (Xcode would keep it as "stale", and a reviewer would read it
+  again every time).
+- TRAPS. A new Swift file is in the Xcode project only once `project.yml` is touched (`build-app.sh` regenerates then). A
+  build command that ends in `tail` exits 0 whatever the build did: the log's own `exit N` line is the result.
+  `IntegerFormatStyle<Self>.number` does not exist for a generic integer; `IntegerFormatStyle<Self>(locale:)` does. The
+  compiled English has no `Localizable.strings` at all: a key with a default value is drawn from the value compiled into the
+  binary, and a plural's variation binds to the argument it names even with a `%@` before it (`%2$#@value@`: checked in the
+  built `.stringsdict`).

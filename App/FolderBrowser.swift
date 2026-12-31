@@ -134,7 +134,9 @@ struct FolderBrowser: View {
                 Spacer()
                 // "Empty folder" would be a lie: the folder on disk may be full, and what is
                 // missing is an INDEX entry for anything in it. Say which.
-                CenteredStatus(symbol: CenteredStatus.moleEmpty, title: "Nothing indexed here", subtitle: "")
+                CenteredStatus(symbol: CenteredStatus.moleEmpty,
+                               title: String(localized: "Nothing indexed here", comment: "Empty state of the folder browser: the index holds no file of this folder"),
+                               subtitle: "")
                 Spacer()
             } else if model.viewMode == .grid {
                 gridBody
@@ -333,7 +335,7 @@ struct FolderBrowser: View {
     @ViewBuilder private func cell(_ col: BrowserColumn, _ e: Entry) -> some View {
         switch col {
         case .kind:
-            Text(e.isDirectory ? "Folder" : (FileKind(rawValue: e.kind)?.singular ?? "--"))
+            Text(e.isDirectory ? String(localized: "Folder", comment: "Kind column of the folder browser: this row is a folder") : (FileKind(rawValue: e.kind)?.singular ?? "--"))
         case .dateModified:
             Text(e.isDirectory ? "--" : e.modified.formatted(date: .abbreviated, time: .shortened))
         case .dateAdded:
@@ -349,7 +351,7 @@ struct FolderBrowser: View {
         case .folder:
             Text(folder.lastPathComponent)
         case .match, .excerpt, .dimensions, .duration, .relevance:   // search-only, never offered here
-            Text("--")
+            Text(verbatim: "--")
         }
     }
 

@@ -269,12 +269,14 @@ private struct NavTitleItem: View {
             // The View menu owns Cmd-[ / Cmd-] (single owner, avoids a duplicate-shortcut
             // conflict); these buttons are click targets that name the same chords.
             navButton("chevron.backward", enabled: model.canGoBack,
-                      help: "Back  \u{2318}[", label: "Back") { model.goBack() }
+                      help: String(localized: "Back  \u{2318}[", comment: "Tooltip of the toolbar's back chevron: go back to the search or folder shown before, with its shortcut"),
+                      label: String(localized: "Back", comment: "Toolbar button and accessibility label: go back to the search or folder shown before, as in Finder and Safari")) { model.goBack() }
             // The capsule's hairline. Before Tahoe there is no capsule (NavPill) and Finder's pair
             // has no rule between its chevrons.
             if #available(macOS 26.0, *) { Divider().frame(height: 15) }
             navButton("chevron.forward", enabled: model.canGoForward,
-                      help: "Forward  \u{2318}]", label: "Forward") { model.goForward() }
+                      help: String(localized: "Forward  \u{2318}]", comment: "Tooltip of the toolbar's forward chevron: go forward again in the trail of searches and folders, with its shortcut"),
+                      label: String(localized: "Forward", comment: "Toolbar button and accessibility label: go forward again in the trail of searches and folders, as in Finder and Safari")) { model.goForward() }
         }
         .fixedSize()
     }
@@ -313,11 +315,20 @@ private struct NavTitleItem: View {
         if model.ocrMode {
             return ocr.documentName.isEmpty ? nil : (ocr.documentName, ocr.documentName)
         }
-        if browse == .recents { return ("Recents", "Recents") }
-        if browse == .clipboardOff { return ("Clipboard", "Clipboard") }
-        if browse == .screenshots { return ("Screenshots", "Screenshots") }
+        if browse == .recents {
+            let name = String(localized: "Recents", comment: "Toolbar title while the Recents list is shown: recently changed files, named as the sidebar row and Finder name it")
+            return (name, name)
+        }
+        if browse == .clipboardOff {
+            let name = String(localized: "Clipboard", comment: "Toolbar title while the Clipboard pane is shown: Omni's clipboard history, named as its sidebar row")
+            return (name, name)
+        }
+        if browse == .screenshots {
+            let name = String(localized: "Screenshots", comment: "Toolbar title while the Screenshots timeline is shown: Omni's screen history, named as its sidebar row")
+            return (name, name)
+        }
         if browse == .photos, let source = model.browsedPhotoSource {
-            return (source.title, source.title)
+            return (source.shownTitle, source.shownTitle)
         }
         if browse == .folder, let folder = model.filterFolder {
             // The folder whose rows are ON SCREEN, falling back to the requested one only before
@@ -363,7 +374,8 @@ private struct OCRModeItem: View {
         // and animating the swap made the whole pane slide in from the window's leading edge.
         ToolbarToggle(isOn: Binding(get: { model.ocrMode }, set: { model.ocrMode = $0 }),
                       symbol: "text.viewfinder",
-                      title: model.ocrMode ? "Back to Search" : "Transcribe a Document")
+                      title: model.ocrMode ? String(localized: "Back to Search", comment: "Toolbar toggle's title while the OCR workspace is shown: leaves it for search")
+                                           : String(localized: "Transcribe a Document", comment: "Toolbar toggle's title: opens the OCR workspace, where a PDF or image is turned into text"))
             .help(model.ocrMode ? "Back to search  \u{2325}\u{2318}O" : "Transcribe a document  \u{2325}\u{2318}O")
             .accessibilityLabel(model.ocrMode ? "Back to search" : "Transcribe a document")
             .accessibilityIdentifier("ocr.toggle")
@@ -377,7 +389,7 @@ private struct ServeItem: View {
         ToolbarToggle(isOn: Binding(get: { model.serving.isOn },
                                     set: { model.serving.enabled = $0 }),
                       symbol: "network",
-                      title: "Serve over HTTP")
+                      title: String(localized: "Serve over HTTP", comment: "Toolbar toggle's title and tooltip: turns Omni's local server for agents and apps on or off"))
             .disabled(model.serving.pausedForBenchmark)
             .help(servingHelp)
             .accessibilityLabel("Serve over HTTP")
@@ -386,8 +398,9 @@ private struct ServeItem: View {
     /// Names the port when it is actually listening, because that is what a reader needs next. No
     /// "click to stop": it is a toggle, and its filled state already says which way it is.
     private var servingHelp: String {
-        model.serving.pausedForBenchmark ? "Off while the benchmark runs"
-            : model.serving.state == .running ? "Serving on port \(model.serving.port)" : "Serve over HTTP"
+        model.serving.pausedForBenchmark ? String(localized: "Off while the benchmark runs", comment: "Tooltip of the toolbar's serving toggle: the local server is stopped for as long as the benchmark runs")
+            : model.serving.state == .running ? String(localized: "Serving on port \(String(model.serving.port))", comment: "Tooltip of the toolbar's serving toggle while the local server is on; the placeholder is its TCP port number, such as 51299")
+            : String(localized: "Serve over HTTP", comment: "Toolbar toggle's title and tooltip: turns Omni's local server for agents and apps on or off")
     }
 }
 
@@ -553,7 +566,7 @@ private struct FilterItem: View {
             }
             Picker("Extension", selection: Binding(get: { model.filterExt }, set: { model.filterExt = $0 })) {
                 Text("Any Extension").tag("")
-                ForEach(model.indexedExts, id: \.self) { Text(".\($0)").tag($0) }
+                ForEach(model.indexedExts, id: \.self) { Text(verbatim: ".\($0)").tag($0) }
             }
             Picker("Date", selection: Binding(get: { model.dateRange }, set: { model.dateRange = $0 })) {
                 ForEach(DateRange.presets) { Text($0.title).tag($0) }

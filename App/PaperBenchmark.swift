@@ -132,8 +132,8 @@ extension AppModel {
         isPaperRunning = true
         var failure: String? = "cancelled"
         defer { benchmarkEnded = (benchmarkEnded.count + 1, failure) }
-        if let (what, why) = paperPreflightRefusal() {
-            failure = why
+        if let (what, why, said) = paperPreflightRefusal() {
+            failure = said
             if attended { paperAlert(what, why) }
             isPaperRunning = false
             // The window was short but not empty: an Update/Reindex arriving while the modal was up
@@ -222,7 +222,10 @@ extension AppModel {
         if cancel.on { return }
         guard let runEngine else {
             failure = "the model could not be loaded"
-            if attended { paperAlert("The benchmark could not start", "The model could not be loaded. Try again.") }
+            if attended {
+                paperAlert(String(localized: "The benchmark could not start", comment: "Alert title (developer mode): the benchmark did not begin; the reason follows"),
+                           String(localized: "The model could not be loaded. Try again.", comment: "Alert text under \"The benchmark could not start\""))
+            }
             return
         }
 
@@ -234,7 +237,10 @@ extension AppModel {
                              protectedIndexURLs: paperProtectedIndexURLs)
         } catch {
             failure = "Its scratch directory could not be created: \(error.localizedDescription)"
-            if attended { paperAlert("The benchmark could not start", failure ?? "") }
+            if attended {
+                paperAlert(String(localized: "The benchmark could not start", comment: "Alert title (developer mode): the benchmark did not begin; the reason follows"),
+                           String(localized: "Its scratch directory could not be created: \(error.localizedDescription)", comment: "Alert text under \"The benchmark could not start\": the folder for the run's temporary files. %@ is the system's own reason"))
+            }
             return
         }
 
@@ -332,7 +338,9 @@ extension AppModel {
                                        : "\(p.caseId) \(p.caseTitle)  \u{00B7}  \(p.detail)"
         paperFraction = p.fraction
         var env: [String] = []
-        if p.thermal != "nominal" { env.append("thermal: \(p.thermal)") }
+        if p.thermal != "nominal" {
+            env.append(String(localized: "thermal: \(p.thermal)", comment: "Benchmark progress sheet (developer mode): the Mac is running hot. %@ is the system's thermal state, in English (\"fair\", \"serious\", \"critical\")"))
+        }
         if p.swapDeltaMB > 0 { env.append(String(format: "swap +%.0f MB", p.swapDeltaMB)) }
         paperEnvLine = env.joined(separator: "  \u{00B7}  ")
     }
@@ -340,8 +348,8 @@ extension AppModel {
     // MARK: - Preflight
 
     /// What makes a run impossible, checked BEFORE anything is paused, pinned or created: a title and
-    /// the reason, or nil.
-    private func paperPreflightRefusal() -> (String, String)? {
+    /// the reason as an alert says them, and the reason in English for `omni benchmark`, or nil.
+    private func paperPreflightRefusal() -> (String, String, String)? {
         // The paper's reference checkpoint is Nano (Table 1). A mixed-variant table is worthless,
         // and Nano is also the only variant that leaves headroom at 8 GB. Never switched here:
         // switchVariant reloads the engine and can mark the real index obsolete.
@@ -353,9 +361,10 @@ extension AppModel {
         let freeBytes = SystemProbe.statics().diskFreeBytes ?? Int.max
         // 6.5 GB at the most, measured over a whole run in the app (2026-12-27).
         guard freeBytes >= 8_000_000_000 else {
-            return ("Not enough free disk",
-                    String(format: "The run needs about 7 GB of scratch space and there is %.1f GB free.",
-                           Double(freeBytes) / 1_000_000_000))
+            let free = String(format: "%.1f GB", Double(freeBytes) / 1_000_000_000)
+            return (String(localized: "Not enough free disk", comment: "Alert title (developer mode): the benchmark cannot begin for lack of disk space"),
+                    String(localized: "The run needs about 7 GB of scratch space and there is \(free) free.", comment: "Alert text under \"Not enough free disk\". %@ is the free space (\"3.2 GB\")"),
+                    "The run needs about 7 GB of scratch space and there is \(free) free.")
         }
         return nil
     }
@@ -364,7 +373,7 @@ extension AppModel {
         let a = NSAlert()
         a.messageText = message
         a.informativeText = detail
-        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: String(localized: "OK", comment: "Alert button"))
         a.runModal()
     }
 }
@@ -404,5 +413,5 @@ private func renderPaperOutcome(result: PaperSuiteResult, engine: OmniEngine, fs
 /// Ultra (2026-12-27), and about half of that is time a Mac of any speed takes: the pause before each search, the power
 /// readings, the other app's frames.
 enum BenchmarkDuration {
-    static let minutesLabel = "15 min or more"
+    static let minutesLabel = String(localized: "15 min or more", comment: "Settings > Performance > Benchmark (developer mode), beside \"Benchmark this Mac\": how long a run takes")
 }

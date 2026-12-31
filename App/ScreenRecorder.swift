@@ -230,7 +230,7 @@ final class ScreenRecorder: @unchecked Sendable {
         if inFlight {
             guard ProcessInfo.processInfo.systemUptime - inFlightSince >= Self.patience else { return }
             look += 1; inFlight = false; targets = nil
-            ended(failure: "macOS did not answer.")
+            ended(failure: Self.noAnswer)
         }
         if let after = scriptDecline { scriptDecline = nil; noteDeclined(retryAfter: after) }
         if let text = scriptFailure { scriptFailure = nil; ended(failure: text); ended(failure: text) }
@@ -304,7 +304,22 @@ final class ScreenRecorder: @unchecked Sendable {
         if let failure { omniPerfLog("screen-look failed n=\(health.failed + 1): \(failure)") }
         guard let tell = health.ended(failure: failure) else { return }
         omniPerfLog("screen-recording \(tell.map { "failing: " + $0 } ?? "working")")
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.onFailure(tell) } }
+        let shown = tell.map(Self.shown)
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onFailure(shown) } }
+    }
+
+    /// The failures in this file's own words, as the log and ScreenLookHealth have them.
+    private static let noAnswer = "macOS did not answer.", noDisplays = "macOS listed no displays.", noFrame = "macOS returned no frame."
+
+    /// What the window says for one: these three in the user's language, anything else (macOS's own
+    /// description, the history's) as it came.
+    private static func shown(_ failure: String) -> String {
+        switch failure {
+        case noAnswer: return String(localized: "macOS did not answer.", comment: "Settings > Capture, beside \"Not recording\": a screenshot was asked of macOS and nothing came back")
+        case noDisplays: return String(localized: "macOS listed no displays.", comment: "Settings > Capture, beside \"Not recording\": macOS reported no screen to take a screenshot of")
+        case noFrame: return String(localized: "macOS returned no frame.", comment: "Settings > Capture, beside \"Not recording\": macOS answered a screenshot request with no picture")
+        default: return EngineText.shown(failure)
+        }
     }
 
     /// `done` runs on `queue` with the shots stored, unless the look was given up meanwhile.
@@ -320,7 +335,7 @@ final class ScreenRecorder: @unchecked Sendable {
             guard let targets = found.targets else {
                 inFlight = false
                 // Declined is no access, which `onAccess` tells.
-                if !declined { ended(failure: found.failure ?? "macOS listed no displays.") }
+                if !declined { ended(failure: found.failure ?? Self.noDisplays) }
                 done([]); return
             }
             let awake = targets.filter { CGDisplayIsAsleep($0.display) == 0 }
@@ -358,7 +373,7 @@ final class ScreenRecorder: @unchecked Sendable {
                             // A display that went away, or a grant withdrawn: look them up again.
                             self.targets = nil
                             if refused { noteDeclined() }
-                            pending.failure = error.map { $0.localizedDescription } ?? "macOS returned no frame."
+                            pending.failure = error.map { $0.localizedDescription } ?? Self.noFrame
                             omniPerfLog("screen-shot failed display=\(target.display) error=\(failure ?? "no frame")")
                             return
                         }

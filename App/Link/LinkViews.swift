@@ -59,11 +59,15 @@ struct RemoteBrowser: View {
     var body: some View {
         VStack(spacing: 0) {
             if link.state(scope.peer) == .unlinked {
-                CenteredStatus(symbol: CenteredStatus.moleSad, title: "Unlinked on \(macName)", subtitle: "",
-                               showSpinner: false, action: ("Try Again", { link.retry(scope.peer) }))
+                CenteredStatus(symbol: CenteredStatus.moleSad,
+                               title: String(localized: "Unlinked on \(macName)", comment: "Main window, in place of a linked Mac's files: that Mac removed its link with this one. Placeholder: that Mac's name"),
+                               subtitle: "", showSpinner: false,
+                               action: (String(localized: "Try Again", comment: "Button under a message that a linked Mac could not be reached"), { link.retry(scope.peer) }))
             } else if !link.isOnline(scope.peer) {
-                CenteredStatus(symbol: CenteredStatus.moleSleep, title: "\(macName) is offline", subtitle: "",
-                               showSpinner: false, action: ("Try Again", { link.retry(scope.peer) }))
+                CenteredStatus(symbol: CenteredStatus.moleSleep,
+                               title: String(localized: "\(macName) is offline", comment: "Main window, in place of a linked Mac's files: that Mac cannot be reached now. Placeholder: that Mac's name"),
+                               subtitle: "", showSpinner: false,
+                               action: (String(localized: "Try Again", comment: "Button under a message that a linked Mac could not be reached"), { link.retry(scope.peer) }))
             } else if let p = link.peer(scope.peer), !p.theyAllowSearch {
                 CenteredStatus(symbol: CenteredStatus.moleSad, title: LinkedMacIcon.notSharing(link, p).title,
                                subtitle: LinkedMacIcon.notSharing(link, p).detail, showSpinner: false)
@@ -74,7 +78,9 @@ struct RemoteBrowser: View {
             } else if loading && children.isEmpty {
                 Spacer(); ProgressView().controlSize(.small); Spacer()
             } else if children.isEmpty {
-                CenteredStatus(symbol: CenteredStatus.moleEmpty, title: "Nothing indexed here", subtitle: "", showSpinner: false)
+                CenteredStatus(symbol: CenteredStatus.moleEmpty,
+                               title: String(localized: "Nothing indexed here", comment: "Main window, in place of a list: a linked Mac's folder holds no indexed file"),
+                               subtitle: "", showSpinner: false)
             } else {
                 // The shared header, as a safe-area bar, exactly as over a folder on this Mac.
                 list.columnHeader {
@@ -117,7 +123,7 @@ struct RemoteBrowser: View {
                 // The user moved on: this load's end is not news. It landed after the new load had
                 // cleared `failure`, and left the title "cancelled" over the folder they went to.
                 guard !Task.isCancelled, !quiet else { return }
-                failure = LinkController.describe(error)
+                failure = LinkController.describe(error, localized: true)
             }
         } else {
             await link.reloadSources(scope.peer)
@@ -139,7 +145,7 @@ struct RemoteBrowser: View {
     /// size, a file no file count.
     @ViewBuilder private func cell(_ col: BrowserColumn, _ c: LinkWire.Child) -> some View {
         switch col {
-        case .kind: Text(place(c) != nil ? "--" : c.folder ? "Folder" : (FileKind(rawValue: c.kind)?.singular ?? "--"))
+        case .kind: Text(place(c) != nil ? "--" : c.folder ? String(localized: "Folder", comment: "Kind column of a file list: the row is a folder") : (FileKind(rawValue: c.kind)?.singular ?? "--"))
         case .dateModified:
             Text(c.modified > 0 ? Date(timeIntervalSince1970: c.modified).formatted(date: .abbreviated, time: .shortened) : "--")
         case .size: Text(!c.folder && c.size > 0 ? ByteSize.file(c.size) : "--")
@@ -325,27 +331,29 @@ enum LinkedMacIcon {
 
     /// Why a connected Mac shows nothing, and what turns it on there.
     @MainActor static func notSharing(_ link: LinkController, _ p: LinkPeer) -> (title: String, detail: String) {
-        guard p.theyAllowHereOnly == true else { return ("\(p.name) isn\u{2019}t sharing with this Mac", "") }
-        return ("\(p.name) shares only on the same network",
-                "On \(p.name), right-click \(link.name) and choose Allow from Other Networks.")
+        guard p.theyAllowHereOnly == true else {
+            return (String(localized: "\(p.name) isn\u{2019}t sharing with this Mac", comment: "Main window, in place of a linked Mac's files: it is connected but does not let this Mac search it. Placeholder: that Mac's name"), "")
+        }
+        return (String(localized: "\(p.name) shares only on the same network", comment: "Main window, in place of a linked Mac's files: it lets this Mac search it only when both are on one network. Placeholder: that Mac's name"),
+                String(localized: "On \(p.name), right-click \(link.name) and choose Allow from Other Networks.", comment: "Under \"… shares only on the same network\": what to do on the other Mac. First placeholder: the other Mac's name. Second: this Mac's name. \"Allow from Other Networks\" is a menu item of Omni's sidebar and must match its translation"))
     }
 
     /// "Connected through Studio".
     @MainActor private static func connected(_ link: LinkController, _ id: String) -> String {
         switch link.ways[id] {
-        case .wifi: "Connected over direct Wi-Fi"
-        case .elsewhere: "Connected over another network"
-        case .through(let v): "Connected through \(link.name(of: v))"
-        case .network, nil: "Connected"
+        case .wifi: String(localized: "Connected over direct Wi-Fi", comment: "A linked Mac's status, in Settings > Linked Macs and the sidebar's tooltip")
+        case .elsewhere: String(localized: "Connected over another network", comment: "A linked Mac's status: the two Macs are not on the same network")
+        case .through(let v): String(localized: "Connected through \(link.name(of: v))", comment: "A linked Mac's status: another Mac carries the connection. Placeholder: that Mac's name")
+        case .network, nil: String(localized: "Connected", comment: "A linked Mac's status: connected over the local network")
         }
     }
 
     /// The same, for a Mac not linked yet.
     @MainActor static func way(_ link: LinkController, _ w: LinkWay) -> String {
         switch w {
-        case .network, .elsewhere: "Nearby"
-        case .wifi: "Direct Wi-Fi"
-        case .through(let v): "Through \(link.name(of: v))"
+        case .network, .elsewhere: String(localized: "Nearby", comment: "Link a Mac sheet, at the end of a Mac's row: how it would be reached, here on the same network")
+        case .wifi: String(localized: "Direct Wi-Fi", comment: "Link a Mac sheet, at the end of a Mac's row: it would be reached over a direct Wi-Fi link")
+        case .through(let v): String(localized: "Through \(link.name(of: v))", comment: "Link a Mac sheet, at the end of a Mac's row: a linked Mac would connect the two. Placeholder: that Mac's name")
         }
     }
 
@@ -353,10 +361,12 @@ enum LinkedMacIcon {
         switch link.state(p.id) {
         case .online:
             guard !p.theyAllowSearch else { return connected(link, p.id) }
-            return p.theyAllowHereOnly == true ? "Shares only on the same network" : "Not sharing with this Mac"
-        case .connecting: return "Connecting\u{2026}"
-        case .offline: return "Offline"
-        case .unlinked: return "Unlinked on \(p.name)"
+            return p.theyAllowHereOnly == true
+                ? String(localized: "Shares only on the same network", comment: "A linked Mac's status: it lets this Mac search it only when both are on one network")
+                : String(localized: "Not sharing with this Mac", comment: "A linked Mac's status: connected, but it does not let this Mac search it")
+        case .connecting: return String(localized: "Connecting\u{2026}", comment: "A linked Mac's status: this Mac is reaching it")
+        case .offline: return String(localized: "Offline", comment: "A linked Mac's status: it cannot be reached now")
+        case .unlinked: return String(localized: "Unlinked on \(p.name)", comment: "A linked Mac's status: that Mac removed its link with this one. Placeholder: that Mac's name")
         }
     }
 }

@@ -181,7 +181,7 @@ final class LinkController {
     private func start(force: Bool) {
         guard node == nil else { return }
         guard let dir = Self.linkDirectory() else {
-            startFailure = "The index folder is not available."
+            startFailure = String(localized: "The index folder is not available.", comment: "Link a Mac sheet: why linking cannot start (the disk holding Omni's index is not there)")
             return
         }
         // An index moved before moves carried this folder left the key and the peers behind, and the
@@ -220,7 +220,7 @@ final class LinkController {
             if open { n.setPairingWindow(true) }
             refresh()
         } catch {
-            startFailure = LinkController.describe(error)
+            startFailure = LinkController.describe(error, localized: true)
             omniPerfLog("link: identity failed: \(error)")
         }
     }
@@ -304,7 +304,7 @@ final class LinkController {
     func state(_ id: String) -> LinkNode.PeerState { states[id] ?? .offline }
     func isOnline(_ id: String) -> Bool { states[id] == .online }
     func peer(_ id: String) -> LinkPeer? { peers.first { $0.id == id } }
-    func name(of id: String) -> String { peer(id)?.name ?? "Linked Mac" }
+    func name(of id: String) -> String { peer(id)?.name ?? String(localized: "Linked Mac", comment: "Stands in for a linked Mac's name when it is not known (a Mac that was just unlinked)") }
     /// Its model identifier, for its icon (LinkedMacIcon).
     func model(of id: String) -> String { peer(id)?.model ?? "" }
 
@@ -518,7 +518,7 @@ final class LinkController {
 
     func link(address: String) {
         guard let ep = LinkNode.endpoint(forAddress: address) else {
-            put(Pairing(id: address, name: address, model: "", state: .failed("Not an address.")))
+            put(Pairing(id: address, name: address, model: "", state: .failed(String(localized: "Not an address.", comment: "Link a Mac sheet: what was typed in \"Name or address\" cannot be read as one"))))
             return
         }
         let share = alsoShare
@@ -553,7 +553,8 @@ final class LinkController {
                        _ start: @escaping @Sendable (LinkNode, @escaping @Sendable (String, String) -> Void) async throws -> LinkPeer) {
         remove(id)
         guard let node else {
-            put(Pairing(id: id, name: name, model: model, state: .failed(startFailure ?? "Linked Macs could not start.")))
+            put(Pairing(id: id, name: name, model: model,
+                        state: .failed(startFailure ?? String(localized: "Linked Macs could not start.", comment: "Link a Mac sheet: linking failed before it began. \"Linked Macs\" is the feature's name"))))
             return
         }
         put(Pairing(id: id, name: name, model: model, state: .connecting))
@@ -571,7 +572,7 @@ final class LinkController {
                 guard !Task.isCancelled, let self else { return }
                 self.tasks[id] = nil
                 // That Mac asks this one meanwhile, or did and is linked.
-                self.change(id) { if !$0.came { $0.state = .failed(Self.describe(error)) } }
+                self.change(id) { if !$0.came { $0.state = .failed(Self.describe(error, localized: true)) } }
             }
         }
     }
@@ -598,7 +599,7 @@ final class LinkController {
                 self.requests[id] = nil
                 switch outcome {
                 case .linked: self.change(id) { $0.state = .linked }
-                case .wrong: self.change(id) { $0.state = .failed("Wrong code.") }
+                case .wrong: self.change(id) { $0.state = .failed(String(localized: "Wrong code.", comment: "Link a Mac sheet: the six digits typed did not match, and no try is left")) }
                 case .cancelled: self.pairings.removeAll { $0.id == id }
                 }
                 self.refresh()
@@ -611,8 +612,8 @@ final class LinkController {
         guard let req = requests[id] else { return nil }
         switch req.submit(typed) {
         case .linked: return nil
-        case .wrong(let left): return "Wrong code. \(left) \(left == 1 ? "try" : "tries") left."
-        case .over: return "Wrong code."
+        case .wrong(let left): return String(localized: "Wrong code. \(left) tries left.", comment: "Plural. One: \"Wrong code. 1 try left.\". Link a Mac sheet, under the code field. Placeholder: how many more times the code may be typed")
+        case .over: return String(localized: "Wrong code.", comment: "Link a Mac sheet: the six digits typed did not match, and no try is left")
         }
     }
 
@@ -623,20 +624,24 @@ final class LinkController {
         remove(id)
     }
 
-    nonisolated static func describe(_ error: Error) -> String {
+    /// `localized`: for a window on this Mac, in the app's language. Without it the English, which is what an agent, the
+    /// command line and a log are told (AppModel.servedLinkedSearch, servedFetch).
+    nonisolated static func describe(_ error: Error, localized: Bool = false) -> String {
         switch error {
         case let e as LinkError:
             switch e {
             case .refused(let s), .remote(let s), .storage(let s), .identity(let s): return s
-            case .timeout: return "No answer."
-            case .closed: return "Connection closed."
+            case .timeout: return localized ? String(localized: "No answer.", comment: "Linked Macs: the other Mac did not answer in time") : "No answer."
+            case .closed: return localized ? String(localized: "Connection closed.", comment: "Linked Macs: the connection to the other Mac ended before it answered") : "Connection closed."
             default: return e.description
             }
         case let e as NWError:
             switch e {
-            case .posix(let code) where code == .ECONNREFUSED: return "Open Link a Mac on that Mac first."
-            case .posix(let code) where code == .ETIMEDOUT: return "No answer."
-            case .dns: return "Not found."
+            case .posix(let code) where code == .ECONNREFUSED:
+                return localized ? String(localized: "Open Link a Mac on that Mac first.", comment: "Link a Mac sheet: the other Mac refused the connection. \"Link a Mac\" is the name of Omni's window for linking and must match its translation")
+                                 : "Open Link a Mac on that Mac first."
+            case .posix(let code) where code == .ETIMEDOUT: return localized ? String(localized: "No answer.", comment: "Linked Macs: the other Mac did not answer in time") : "No answer."
+            case .dns: return localized ? String(localized: "Not found.", comment: "Link a Mac sheet: no Mac has the name or address that was typed") : "Not found."
             default: return e.localizedDescription
             }
         default:
@@ -711,7 +716,7 @@ final class LinkController {
 
     private func saveFailed(_ why: String) {
         omniPerfLog("link: \(why)")
-        AppModel.shared?.remoteError = "Linked Macs could not be saved. This change lasts until Omni quits. \(why)"
+        AppModel.shared?.remoteError = String(localized: "Linked Macs could not be saved. This change lasts until Omni quits. \(why)", comment: "Alert: the list of linked Macs could not be written to disk. Placeholder: the system's reason, a sentence of its own")
     }
 
     func retry(_ id: String) { node?.retry(id) }
@@ -750,7 +755,7 @@ final class LinkController {
         if let place = LinkedPlaces.of(remote) { return "\(name(of: peer)) \u{203A} \(place.name)" }
         var dir = (path as NSString).deletingLastPathComponent
         if PhotoLibrary.isPhotoPath(path) {
-            dir = "Photos"
+            dir = String(localized: "Photos", comment: "Where a linked Mac's photo lives, in a result row after that Mac's name: its Photos library")
         } else {
             let parts = dir.split(separator: "/", omittingEmptySubsequences: false)
             if parts.count >= 3, parts[1] == "Users" {

@@ -1,0 +1,330 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSAppleEventsUsageDescription" : {
+      "comment" : "macOS's permission prompt when Omni first tells QuickTime Player where to start playing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni bittet QuickTime Player, eine Aufnahme an der Stelle zu öffnen, die deiner Suche entsprochen hat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni asks QuickTime Player to open a recording at the moment that matched your search."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni pide a QuickTime Player que abra una grabación en el momento que coincide con tu búsqueda."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni demande à QuickTime Player d’ouvrir un enregistrement à l’instant qui correspond à votre recherche."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omniは、検索で一致した箇所から再生できるよう、QuickTime Playerで録音やビデオを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni가 QuickTime Player에 요청하여 검색과 일치한 지점에서 녹음을 엽니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 会让 QuickTime Player 打开录音，并定位到与你的搜索匹配的时刻。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 會請 QuickTime Player 打開錄音，並從符合你搜尋內容的時間點開始播放。"
+          }
+        }
+      }
+    },
+    "NSDesktopFolderUsageDescription" : {
+      "comment" : "macOS's permission prompt when Omni first reads the Desktop folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexiert deinen Schreibtisch, damit du ihn nach Bedeutung durchsuchen kannst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexes your Desktop so you can search them by meaning."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexa la carpeta Escritorio para que puedas buscar en ella por significado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexe les fichiers de votre Bureau pour que vous puissiez les rechercher par le sens."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omniは“デスクトップ”フォルダのインデックスを作成し、ファイルを意味で検索できるようにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni가 데스크탑 폴더의 색인을 생성하여 의미로 검색할 수 있도록 합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 会为“桌面”文件夹建立索引，以便你按含义搜索其中的文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 會為你的「桌面」製作索引，讓你可以依語意搜尋其中的檔案。"
+          }
+        }
+      }
+    },
+    "NSDocumentsFolderUsageDescription" : {
+      "comment" : "macOS's permission prompt when Omni first reads the Documents folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexiert deine Dokumente, damit du sie nach Bedeutung durchsuchen kannst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexes your Documents so you can search them by meaning."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexa la carpeta Documentos para que puedas buscar en ella por significado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexe les fichiers de votre dossier Documents pour que vous puissiez les rechercher par le sens."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omniは“書類”フォルダのインデックスを作成し、ファイルを意味で検索できるようにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni가 문서 폴더의 색인을 생성하여 의미로 검색할 수 있도록 합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 会为“文稿”文件夹建立索引，以便你按含义搜索其中的文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 會為你的「文件」製作索引，讓你可以依語意搜尋其中的檔案。"
+          }
+        }
+      }
+    },
+    "NSDownloadsFolderUsageDescription" : {
+      "comment" : "macOS's permission prompt when Omni first reads the Downloads folder",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexiert deine Downloads, damit du sie nach Bedeutung durchsuchen kannst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexes your Downloads so you can search them by meaning."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexa la carpeta Descargas para que puedas buscar en ella por significado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexe les fichiers de votre dossier Téléchargements pour que vous puissiez les rechercher par le sens."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omniは“ダウンロード”フォルダのインデックスを作成し、ファイルを意味で検索できるようにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni가 다운로드 폴더의 색인을 생성하여 의미로 검색할 수 있도록 합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 会为“下载”文件夹建立索引，以便你按含义搜索其中的文件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 會為你的「下載項目」製作索引，讓你可以依語意搜尋其中的檔案。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "macOS's Local Network permission prompt, shown when the user links another Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni findet deine anderen Macs mit Omni und verbindet sich mit ihnen, damit du sie von hier aus durchsuchen kannst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni finds and connects to your other Macs running Omni, so you can search them from here."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni busca tus otros Mac con Omni y se conecta a ellos para que puedas buscar en ellos desde aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni détecte vos autres Mac qui exécutent Omni et s’y connecte, pour que vous puissiez y effectuer des recherches depuis ce Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omniは、Omniを実行しているほかのMacを見つけて接続し、このMacから検索できるようにします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni가 Omni를 실행 중인 다른 Mac을 찾아 연결하여, 이 Mac에서 그 Mac을 검색할 수 있도록 합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 会查找并连接你其他运行 Omni 的 Mac，以便你从这台 Mac 搜索它们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 會尋找並連接你其他執行 Omni 的 Mac，讓你可以從這裡搜尋它們。"
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "comment" : "macOS's permission prompt when Omni first reads the Photos library",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexiert deine Fotomediathek auf diesem Mac, damit du deine Fotos und Videos nach Bedeutung durchsuchen kannst. Nichts verlässt deinen Mac."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexes your Photos library on this Mac so you can search your photos and videos by meaning. Nothing leaves your Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexa la fototeca de este Mac para que puedas buscar tus fotos y vídeos por significado. Nada sale de tu Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni indexe votre photothèque sur ce Mac pour que vous puissiez rechercher vos photos et vidéos par le sens. Rien ne quitte votre Mac."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OmniはこのMacの写真ライブラリのインデックスを作成し、写真やビデオを意味で検索できるようにします。データがMacの外に出ることはありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni가 이 Mac에 있는 사진 보관함의 색인을 생성하여 사진과 비디오를 의미로 검색할 수 있도록 합니다. 어떤 데이터도 Mac 밖으로 나가지 않습니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 会为这台 Mac 上的照片图库建立索引，以便你按含义搜索照片和视频。任何内容都不会离开你的 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omni 會在這台 Mac 上為你的「照片」圖庫製作索引，讓你可以依語意搜尋照片和影片。所有資料都不會離開你的 Mac。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -41,7 +41,7 @@ enum MarkdownBlock {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("•").foregroundStyle(.secondary)
+                        Text(verbatim: "•").foregroundStyle(.secondary)
                         Text(inline(item, find)).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -51,7 +51,7 @@ enum MarkdownBlock {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(index + 1).").foregroundStyle(.secondary).monospacedDigit()
+                        Text(verbatim: "\(index + 1).").foregroundStyle(.secondary).monospacedDigit()
                         Text(inline(item, find)).fixedSize(horizontal: false, vertical: true)
                     }
                 }

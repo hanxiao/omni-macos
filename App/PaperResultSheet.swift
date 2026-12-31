@@ -187,8 +187,10 @@ struct PaperResultSheet: View {
         let memory = String(format: "%.0f GB", Double(s.memoryBytes) / 1_073_741_824)
         let r = report.result
         return [s.chip + cores, memory, r.capClass.rawValue, report.app.modelVariant,
-                "suite " + r.suite, duration(r.wallSeconds),
-                "\(r.casesOK) of \(r.casesTotal) cases ok"].joined(separator: "  \u{00B7}  ")
+                String(localized: "suite \(r.suite)", comment: "Benchmark results sheet (developer mode), in the line under the title. %@ is the test suite's name (\"bench-v12\")"),
+                duration(r.wallSeconds),
+                String(localized: "\(r.casesOK) of \(r.casesTotal) cases ok", comment: "Benchmark results sheet (developer mode), in the line under the title: test cases that ran well, of all cases")]
+            .joined(separator: "  \u{00B7}  ")
     }
 
     /// What makes this run suspect. Derived from the result, never from the rendered text: the

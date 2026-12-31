@@ -36,7 +36,8 @@ can search the same index. [How it compares with similar apps](https://hanxiao.i
 
 `brew install omni`, or download the DMG from [hanxiao.io/omni](https://hanxiao.io/omni) or from
 [Releases](https://github.com/hanxiao/omni-macos/releases) and drag Omni to Applications. Omni runs
-on Apple silicon with macOS 14 or later, and updates itself.
+on Apple silicon with macOS 14 or later, and updates itself. The app is in English, 简体中文, 繁體中文, 日本語,
+한국어, Deutsch, Français and Español: it follows the Mac's language, or the one chosen in Settings > General.
 
 On first launch Omni downloads the embedding model (Nano, 0.4 GB, or Small, 1.3 GB; its part for sound, 0.8 GB, once a
 folder holds a recording or a video) and, optionally, the OCR model (4.5 GB) and the decision model (16.1 GB) from the
@@ -207,7 +208,7 @@ at pairing. Settings > Linked Macs draws the Macs and the way to each, and what 
 
 ### Neural Engine (ANE)
 
-Omni runs on the GPU by default. Settings > Performance > Use the Neural Engine (ANE) moves
+Omni runs on the GPU by default. Settings > Models > Use the Neural Engine (ANE) moves
 embedding to the Neural Engine and the index scan to the CPU, which leaves the GPU to other
 applications. Indexing text then takes 20 to 45% of the energy. An M4 reads 23,400 tokens a second
 instead of 12,800; an M3 Ultra, whose GPU is much larger, 41,900 instead of 80,600, and the whole Mac
@@ -216,8 +217,8 @@ draws 39 W above idle instead of 180 W. Images are slower than on the GPU of a P
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/performance-dark.webp">
-  <img src="docs/assets/readme/performance-light.webp" width="400" alt="Settings, Performance, with the Neural Engine (ANE) switch">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/models-dark.webp">
+  <img src="docs/assets/readme/models-light.webp" width="400" alt="Settings, Models: the embedding model and the Neural Engine (ANE) switch above tagging, OCR and the decision model">
 </picture>
 </p>
 

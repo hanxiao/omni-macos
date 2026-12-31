@@ -106,10 +106,21 @@ extension PowerHold {
     /// What the Settings status line says.
     var reason: String {
         switch self {
-        case .lowPower: return "Waiting while Low Power Mode is on"
-        case .hot: return "Waiting for the Mac to cool down"
-        case .battery: return "Waiting for power"
-        case .outsideHours(let until): return "Waiting until \(until.formatted(date: .omitted, time: .shortened))"
+        case .lowPower: return String(localized: "Waiting while Low Power Mode is on", comment: "Settings > Performance status line: why indexing is on hold")
+        case .hot: return String(localized: "Waiting for the Mac to cool down", comment: "Settings > Performance status line: indexing is on hold because the Mac is hot")
+        case .battery: return String(localized: "Waiting for power", comment: "Settings > Performance status line: indexing is on hold until the Mac is plugged in")
+        case .outsideHours(let until):
+            return String(localized: "Waiting until \(until.formatted(date: .omitted, time: .shortened))",
+                          comment: "Settings > Performance status line: indexing is on hold until the hours the user set; the placeholder is a time of day, e.g. 1:00 AM")
+        }
+    }
+    /// The same for an agent (list_sources, file_status), which is told in English whatever the app's language is.
+    var servedReason: String {
+        switch self {
+        case .lowPower: return "waiting while Low Power Mode is on"
+        case .hot: return "waiting for the Mac to cool down"
+        case .battery: return "waiting for power"
+        case .outsideHours(let until): return "waiting until \(until.formatted(date: .omitted, time: .shortened))"
         }
     }
 }

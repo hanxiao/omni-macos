@@ -60,6 +60,12 @@ targets:
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The app's words in eight languages: App/Localizable.xcstrings (and InfoPlist.xcstrings for what macOS shows
+        # of Omni: the permission prompts, the Services menu). The compiler writes every localizable literal it meets
+        # to .stringsdata; `Tools/i18n/catalog.py sync` brings the catalog up to them, and `catalog.py check` (and
+        # LocalizationCatalogTests) refuses a key that lacks a language (docs/notes/ui.md, "Eight languages").
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         # Sign with a stable Apple Development identity (not ad-hoc) so the code signature is
         # consistent across rebuilds. TCC then remembers the Documents/Downloads/Desktop grant
         # instead of re-prompting on every build.

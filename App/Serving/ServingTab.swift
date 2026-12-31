@@ -30,6 +30,15 @@ struct ServingTab: View {
     private enum ExampleKind: String, CaseIterable, Identifiable {
         case search = "Search", embed = "Embed", tags = "Tags", ocr = "OCR", decide = "Decide"
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .search: String(localized: "Search", comment: "Settings > Serving > Example: tab for the search endpoint's example request (a noun)")
+            case .embed: String(localized: "Embed", comment: "Settings > Serving > Example: tab for the embedding endpoints' example request (a verb, as developers say it)")
+            case .tags: String(localized: "Tags", comment: "Settings > Serving > Example: tab for the endpoint that returns a file's tags")
+            case .ocr: String(localized: "OCR", comment: "Settings > Serving > Example: tab for the text recognition endpoint's example request")
+            case .decide: String(localized: "Decide", comment: "Settings > Serving > Example: tab for the decision endpoint's example request (a verb)")
+            }
+        }
     }
     /// The embedding API schema styles the server speaks (all served at once).
     private enum EmbedSchema: String, CaseIterable, Identifiable {
@@ -198,7 +207,7 @@ struct ServingTab: View {
                 if !cliError.isEmpty {
                     Text(cliError).foregroundStyle(.red)
                 } else if case .stale(let other) = cliState {
-                    Text("\(CommandLineTool.linkPath) \u{2192} \(other)")
+                    Text(verbatim: "\(CommandLineTool.linkPath) \u{2192} \(other)")
                 } else if cliState == .occupied {
                     Text("\(CommandLineTool.linkPath) is another file")
                 }
@@ -217,11 +226,11 @@ struct ServingTab: View {
 
     private var statusText: String {
         switch model.serving.state {
-        case .running: return "Running"
-        case .starting: return "Starting"
-        case .stopped: return "Stopped"
-        case .portInUse: return "Port in use"
-        case .failed(let m): return m.isEmpty ? "Failed" : m
+        case .running: return String(localized: "Running", comment: "Settings > Serving: the server's state, beside a green dot")
+        case .starting: return String(localized: "Starting", comment: "Settings > Serving: the server's state, while it comes up")
+        case .stopped: return String(localized: "Stopped", comment: "Settings > Serving: the server's state, when it is off")
+        case .portInUse: return String(localized: "Port in use", comment: "Settings > Serving: the server could not start because another program has its port")
+        case .failed(let m): return m.isEmpty ? String(localized: "Failed", comment: "Settings > Serving: the server could not start, with no reason known") : m
         }
     }
 
@@ -230,7 +239,7 @@ struct ServingTab: View {
     @ViewBuilder private var exampleSection: some View {
         Section {
             Picker("Example", selection: $exampleKind) {
-                ForEach(ExampleKind.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(ExampleKind.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -349,7 +358,7 @@ struct ServingTab: View {
             Section("Logs") {
                 LogTextView()
                     .frame(height: 200)
-                PathRow(title: "Log file", path: ServingLogFile.url.path) {
+                PathRow(title: String(localized: "Log file", comment: "Settings > Serving > Logs: label before the path of the server's log file"), path: ServingLogFile.url.path) {
                     Button { OmniPasteboard.copy(ServingLogFile.url.path) } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
                         .help("Copy Path").accessibilityLabel("Copy Path")

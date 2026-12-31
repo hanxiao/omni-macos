@@ -5505,3 +5505,29 @@ left alone.
   (ui.md, "A map held from the folder before").
 - `OutsideNumbersTests` has each of the library's; the app's are in the probes (`numbers-probe.py`, `shotdrag-probe.sh`,
   `mapswitch-probe.sh`).
+
+## What is served stays English (2026-12-30)
+
+The app is in eight languages now (ui.md, "Eight languages"); what it serves is not, by decision.
+
+- A TOOL'S ANSWER IS READ BY A MODEL AND COMPARED BY THE EVALS. An MCP tool's text, the command line's output, a REST body, a
+  log line and `serving.log` are English in one format whatever language Omni runs in and whatever the Mac's region is. The
+  words were English already (nothing served goes through the catalog); the NUMBERS were not: `.formatted()` takes the Mac's
+  format, and a tool said "66.158 indexed" of 66,158 files on a Mac set to German, which a model reads as sixty-six.
+  `Served.locale` is en_US: `.served` for a count ("66,158"), `Served.time` for a time of day ("5:53 PM")
+  (App/Serving/ServedText.swift). A number someone reads in a window goes through `Amount` or `.formatted()` and follows the
+  region.
+- WHAT THE INDEX STORES IS NOT TRANSLATED EITHER. A locator is kept as the engine wrote it ("Page 3", "Slide 3", "Guests
+  A12:E21") and a served hit carries it as stored; a window translates it where it is drawn (`Locator.display`). An index is
+  the same bytes in every language, and a change of language re-reads nothing. No migration.
+- THE ENGINE'S SENTENCES FOR A WINDOW (the waiting screen's reasons, a screenshot that could not be written) are English in
+  OmniKit, which has no catalog, and are looked up by their English where they are drawn (`EngineText.shown`), or are a key at
+  their source with `bundle: .main` where they carry a value. A tool, a test and stderr get the English.
+- THE CHECK: `Tools/i18n/served-probe.sh <renamed app> <new scratch> [control app]`. An isolated instance in English with
+  the region en_US indexes 1,200 notes and answers ten things through MCP over HTTP (initialize, the tools' list, the
+  sources, four searches, a file's status, a file read, a refused argument); a second one in German with de_DE opens a clone
+  of that index and answers the same. 0 of 10 answers differ, and the German launch's pass embedded 0 of the 1,200 (an
+  index is the same in every language). The control, a renamed copy of 0.25.4 run the same way: 1 of 10 differs, "(1.200
+  indexed)" for "(1,200 indexed)" in `list_sources`, so 0.25.4 already served a German Mac's format to agents and the
+  probe sees it. Two indexes written apart rank near-ties apart (a first version of the probe read that as a difference):
+  both arms read one index.

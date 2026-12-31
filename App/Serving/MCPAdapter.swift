@@ -46,7 +46,7 @@ enum MCPAdapter {
     /// A listing counts the screenshots it left out up to this many.
     static let shotsLeftOutCap = 1000
     static func shotsLeftOutLine(_ n: Int) -> String {
-        let count = n >= shotsLeftOutCap ? "\(shotsLeftOutCap.formatted())+" : n.formatted()
+        let count = n >= shotsLeftOutCap ? "\(shotsLeftOutCap.served)+" : n.served
         return "\(count) screenshot\(n == 1 ? " was" : "s were") taken then, left out of the listing: folder omni://screenshots lists them."
     }
     /// Longest edge of the picture `read_file` returns unless asked otherwise: the size a vision
@@ -766,7 +766,7 @@ enum MCPAdapter {
         if ranked.tooBroad {
             // Refused, and said: it came back as "no passages matched", which is the one thing a
             // scope too wide to rank is not.
-            return toolError(id: id, "search_inline failed: those paths hold more than \(VectorStore.inlineScopeLimit.formatted()) indexed passages, too many to rank in one call. Name narrower folders or the files themselves, or use search with 'folder' to find the files first.")
+            return toolError(id: id, "search_inline failed: those paths hold more than \(VectorStore.inlineScopeLimit.served) indexed passages, too many to rank in one call. Name narrower folders or the files themselves, or use search with 'folder' to find the files first.")
         }
         var hits = ranked.hits
         // Each passage is the chunk's own text now, not its stored 220-character opening: the
@@ -881,7 +881,7 @@ enum MCPAdapter {
         // served it from its own index.
         let linkedCopy = path.hasPrefix(RemoteFiles.shared.root.path + "/")
         if ScreenShots.isLink(path) {
-            return toolError(id: id, "read_file failed: no screenshot at \(path) in Omni's screen history (deleted, or older than Settings > Screenshots keeps).")
+            return toolError(id: id, "read_file failed: no screenshot at \(path) in Omni's screen history (deleted, or older than Settings > Capture > Screenshots keeps).")
         }
         guard photo || path.hasPrefix("/"), path != clip, !path.hasPrefix(clip + "/"),
               linkedCopy && FileManager.default.fileExists(atPath: path) || backend.fileStatus(paths: [path])[path] != nil else {
@@ -926,7 +926,7 @@ enum MCPAdapter {
             if let cut = s.cut {
                 // NEVER A SILENT CUT: `next` names the unit after this one, so the rest of a page or
                 // a line longer than max_chars was skipped by an agent that read on.
-                head += "; \(s.unit) \(s.end) is cut at \(s.text.count.formatted())" + (cut.length.map { " of \($0.formatted())" } ?? "") + " characters"
+                head += "; \(s.unit) \(s.end) is cut at \(s.text.count.served)" + (cut.length.map { " of \($0.served)" } ?? "") + " characters"
                 if let resume = cut.resume { head += " (offset=\(resume) reads on from the cut)" }
                 else if s.text.count < 20000 { head += " (max_chars up to 20000 reads more of it)" }
             }
@@ -1213,7 +1213,7 @@ enum MCPAdapter {
         }
         // Ahead of "queued" and "indexing now": what a rule leaves out never comes, however long the wait.
         if snap.ignore.isIgnoredIncludingAncestors(RootScope.covers(source.key, real) ? real : path, isDir: false, root: source.key) {
-            return "NOT indexed: an ignore rule leaves it out (the user's .omniignore, in Omni's Settings > Content)"
+            return "NOT indexed: an ignore rule leaves it out (the user's .omniignore, in Omni's Settings > Files)"
         }
         // Queued by a file event: the file itself, or a folder it arrived in.
         var queued = false
@@ -1232,7 +1232,7 @@ enum MCPAdapter {
             return "NOT indexed yet: queued for indexing\(since)"
         }
         if source.indexing {
-            let progress = source.total > 0 ? " (\(source.done.formatted()) of \(source.total.formatted()))" : ""
+            let progress = source.total > 0 ? " (\(source.done.served) of \(source.total.served))" : ""
             return "NOT indexed yet: Omni is indexing \(source.name) now\(progress)"
         }
         let ext = (path as NSString).pathExtension
@@ -2089,13 +2089,13 @@ enum MCPAdapter {
             lines.append("Omni is not indexing anything yet.")
         } else {
             for s in snap.sources {
-                var state: [String] = ["\(s.indexedFiles.formatted()) indexed"]
+                var state: [String] = ["\(s.indexedFiles.served) indexed"]
                 if s.paused { state.append("PAUSED") }
                 else if s.queued { state.append("waiting to be indexed") }
                 // Progress is kept when a pass stops, and read as "indexing" it said work was going
                 // on in a paused index.
                 else if s.total > 0, s.done < s.total {
-                    state.append("\(s.indexing ? "indexing" : "stopped at") \(s.done.formatted())/\(s.total.formatted())")
+                    state.append("\(s.indexing ? "indexing" : "stopped at") \(s.done.served)/\(s.total.served)")
                 }
                 lines.append("- [\(s.kind)] \(s.name)  \(s.key)  (\(state.joined(separator: ", ")))")
             }

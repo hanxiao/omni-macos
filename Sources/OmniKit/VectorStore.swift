@@ -19241,8 +19241,8 @@ public final class VectorStore: @unchecked Sendable {
         let free = (try? FileManager.default.attributesOfFileSystem(forPath: dbURL.path)[.systemFreeSize] as? Int64) as? Int64 ?? .max
         guard free > dbBytes else {
             migrationBlockedForSpace = true
-            migrationBlockedReason = "Needs \(ByteCountFormatter.string(fromByteCount: dbBytes, countStyle: .file)) free to upgrade the index; \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) available."
-            FileHandle.standardError.write(Data("[omni] index upgrade postponed: \(migrationBlockedReason ?? "")\n".utf8))
+            migrationBlockedReason = Self.needsSpace(dbBytes, free: free)
+            FileHandle.standardError.write(Data("[omni] index upgrade postponed: needs \(dbBytes) bytes free, \(free) available\n".utf8))
             return
         }
 
@@ -19452,6 +19452,15 @@ public final class VectorStore: @unchecked Sendable {
     /// resumable, and deleting it would throw away work the next launch can use. The store refuses
     /// to open on a non-v4 layout, so this surfaces as a real message with Repair and Reindex
     /// rather than as an index that silently answers nothing.
+    /// What the waiting screen says when the disk has no room for the upgrade: the one sentence of the store that
+    /// someone can act on, so it is in the app's catalog (`bundle: .main`; a tool or a test reads English). The log
+    /// line beside it stays English and counts bytes.
+    private static func needsSpace(_ needed: Int64, free: Int64) -> String {
+        let size = { (n: Int64) in ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+        return String(localized: "Needs \(size(needed)) free to upgrade the index; \(size(free)) available.", bundle: .main,
+                      comment: "Waiting screen at launch: a one-time upgrade of the index needs free disk space. The first placeholder is the space needed (\"19 GB\"), the second what the disk has free")
+    }
+
     private func failV4(_ why: String) {
         migrationBlockedReason = "The index could not be upgraded to the new format: \(why)."
         FileHandle.standardError.write(Data("[omni] v4 upgrade failed: \(why)\n".utf8))
@@ -19478,8 +19487,8 @@ public final class VectorStore: @unchecked Sendable {
         let free = (try? FileManager.default.attributesOfFileSystem(forPath: dbURL.path)[.systemFreeSize] as? Int64) as? Int64 ?? .max
         guard free > needed else {
             migrationBlockedForSpace = true
-            migrationBlockedReason = "Needs \(ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)) free to upgrade the index; \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) available."
-            FileHandle.standardError.write(Data("[omni] index upgrade postponed: \(migrationBlockedReason ?? "")\n".utf8))
+            migrationBlockedReason = Self.needsSpace(needed, free: free)
+            FileHandle.standardError.write(Data("[omni] index upgrade postponed: needs \(needed) bytes free, \(free) available\n".utf8))
             return
         }
         // The vectors have to be in the FILE before their blobs can be dropped, and durably, since

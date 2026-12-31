@@ -24,7 +24,7 @@ final class ModelDownload {
                                      finished: @escaping () -> Void) {
         guard !running else { return }
         running = true
-        fraction = 0; amount = "Preparing\u{2026}"; speed = ""; failure = ""
+        fraction = 0; amount = String(localized: "Preparing\u{2026}", comment: "Beside a model download's progress bar, before its first bytes arrive"); speed = ""; failure = ""
         mark = nil; rate = 0
         downloader = d
         Task {
@@ -33,7 +33,10 @@ final class ModelDownload {
                 try await fetch(d) { p in Task { @MainActor in self.note(p) } }
                 whole = true
             } catch {
-                if (error as? URLError)?.code != .cancelled { failed = "Download failed: \(error.localizedDescription)" }
+                if (error as? URLError)?.code != .cancelled {
+                    failed = String(localized: "Download failed: \(error.localizedDescription)",
+                                    comment: "In red under a model's download button; the placeholder is the system's description of the error")
+                }
             }
             d.close()
             let left = await Task.detached { leftover() }.value
@@ -56,16 +59,19 @@ final class ModelDownload {
 
     private func note(_ p: ReleaseDownloader.Progress) {
         guard running, p.total > 0 else { return }
-        guard !p.waiting else { amount = "Waiting for the network"; speed = ""; mark = nil; return }
+        guard !p.waiting else {
+            amount = String(localized: "Waiting for the network", comment: "Beside a model download's progress bar, while the Mac is offline")
+            speed = ""; mark = nil; return
+        }
         fraction = min(1, Double(p.received) / Double(p.total))
-        amount = String(format: "%.2f / %.2f GB", Double(p.received) / 1e9, Double(p.total) / 1e9)
+        amount = "\(Amount.number(Double(p.received) / 1e9, digits: 2)) / \(Amount.gb(Double(p.total) / 1e9, digits: 2))"
         let now = Date()
         guard let m = mark, p.received >= m.bytes else { mark = (now, p.received); return }
         let elapsed = now.timeIntervalSince(m.at)
         guard elapsed >= 0.5 else { return }
         let r = Double(p.received - m.bytes) / elapsed
         rate = rate == 0 ? r : rate * 0.6 + r * 0.4
-        speed = String(format: "%.1f MB/s", rate / 1e6)
+        speed = Amount.mbPerSecond(rate / 1e6)
         mark = (now, p.received)
     }
 
@@ -99,7 +105,11 @@ struct ModelDownloadProgress: View {
 /// progress in the button's place, at the same width.
 struct ModelDownloadButton: View {
     static let width: CGFloat = 300
+    /// The model as a noun, beside its progress bar.
     let title: String
+    /// The button's words, a whole sentence per model ("Download OCR Model"): a verb put before the noun in code came
+    /// out as "Télécharger le Modèle OCR" and "Descargar Modelo de OCR", a capital and no article where each belongs.
+    let label: String
     let detail: String
     let bytes: Int64
     let download: ModelDownload
@@ -115,11 +125,11 @@ struct ModelDownloadButton: View {
         } else {
             VStack(spacing: 4) {
                 if prominent {
-                    Button(action: action) { label }
+                    Button(action: action) { face }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(isDefault ? .defaultAction : nil)
                 } else {
-                    Button(action: action) { label }.buttonStyle(.bordered).disabled(installed)
+                    Button(action: action) { face }.buttonStyle(.bordered).disabled(installed)
                 }
                 if !download.failure.isEmpty {
                     Text(download.failure).font(.callout).foregroundStyle(.red)
@@ -134,11 +144,11 @@ struct ModelDownloadButton: View {
         }
     }
 
-    private var label: some View {
+    private var face: some View {
         HStack {
             Image(systemName: installed ? "checkmark.circle" : "arrow.down.circle")
             VStack(alignment: .leading, spacing: 1) {
-                Text("Download " + title).fontWeight(.medium)
+                Text(label).fontWeight(.medium)
                 // Smaller than the action it qualifies: a size and a tag are not the decision.
                 Text(size).font(.caption).foregroundStyle(.secondary)
             }
@@ -148,9 +158,14 @@ struct ModelDownloadButton: View {
     }
 
     private var size: String {
-        if installed { return "Downloaded" }
-        let whole = String(format: "%.1f GB", Double(bytes) / 1e9)
-        guard download.begun > 0 else { return detail.isEmpty ? whole : "\(detail), \(whole)" }
-        return String(format: "%.1f of ", Double(download.begun) / 1e9) + whole + " downloaded"
+        if installed { return String(localized: "Downloaded", comment: "Under a model's download button, when the model is already on this Mac") }
+        let whole = Amount.gb(Double(bytes) / 1e9)
+        guard download.begun > 0 else {
+            return detail.isEmpty ? whole
+                : String(localized: "\(detail), \(whole)", comment: "Under a model's download button: a word about the model, then its size, e.g. Optional, 1.9 GB")
+        }
+        let part = Amount.number(Double(download.begun) / 1e9, digits: 1)
+        return String(localized: "\(part) of \(whole) downloaded",
+                      comment: "Under a model's download button, when an earlier download stopped part-way: the gigabytes here, then the whole size, e.g. 0.4 of 1.9 GB downloaded")
     }
 }

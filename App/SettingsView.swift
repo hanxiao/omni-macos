@@ -3,7 +3,38 @@ import AppKit
 import UniformTypeIdentifiers
 import OmniKit
 
-private enum SettingsTab: String, Hashable { case files, content, performance, storage, ocr, history, macs, serving }
+private enum SettingsTab: String, Hashable, CaseIterable {
+    case general, files, capture, models, performance, storage, macs, serving
+
+    /// The name under the tab's icon, which is the window's title while the tab is shown.
+    var title: String {
+        switch self {
+        case .general: String(localized: "General", comment: "Settings tab: the app itself (language, search, history). One short word")
+        case .files: String(localized: "Files", comment: "Settings tab: what is indexed (folders, Photos, file types, what to skip). One short word")
+        case .capture: String(localized: "Capture", comment: "Settings tab, a noun: what Omni records (clipboard history, screenshots). One short word")
+        case .models: String(localized: "Models", comment: "Settings tab: the AI models Omni runs. One short word")
+        case .performance: String(localized: "Performance", comment: "Settings tab: speed, when to index, memory. One short word")
+        case .storage: String(localized: "Storage", comment: "Settings tab: the index on disk, its size and place. One short word")
+        case .macs: String(localized: "Linked Macs", comment: "Settings tab and sidebar heading: the other Macs this one searches. As short as the language allows")
+        case .serving: String(localized: "Serving", comment: "Settings tab, a noun: Omni answering AI agents and other programs (MCP, HTTP, command line). One short word")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .files: "folder"
+        case .capture: "camera.viewfinder"
+        case .models: "cpu"
+        case .performance: "speedometer"
+        case .storage: "externaldrive"
+        case .macs: "point.3.connected.trianglepath.dotted"
+        case .serving: "network"
+        }
+    }
+
+    var label: some View { Label(title, systemImage: symbol) }
+}
 
 struct SettingsView: View {
     // Selection is BOUND, not left to the TabView, purely so the live memory sampler can be gated
@@ -12,25 +43,40 @@ struct SettingsView: View {
     // `-omni.openSettings <tab>`: a test seam in the launch arguments' domain (ContentView opens
     // the window), so a screenshot of a pane needs no keystrokes sent to the app.
     @State private var tab: SettingsTab = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["omni.openSettings"]
-        .flatMap { ($0 as? String).flatMap(SettingsTab.init(rawValue:)) } ?? .files
+        .flatMap { ($0 as? String).flatMap(SettingsTab.init(rawValue:)) } ?? .general
+
+    /// AS WIDE AS ITS TABS NEED, AND NEVER UNDER 540. Eight names fit 540 points in English and in Chinese; in Spanish
+    /// ("Almacenamiento", "Mac enlazados") and in German the strip folded the last two into a ">>" menu, where nobody
+    /// looks for Linked Macs. The strip is its names at the toolbar's label size plus what AppKit puts round each
+    /// (17 points, no tab under 46, 16 at each end: the English strip measured, 535 of its 540), so the window is as
+    /// wide as that in whatever language it runs. ui.md, "Eight languages".
+    static let width: CGFloat = {
+        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        let strip = SettingsTab.allCases.reduce(CGFloat(32)) { sum, tab in
+            sum + max(46, ceil((tab.title as NSString).size(withAttributes: [.font: font]).width) + 17)
+        }
+        return max(540, strip)
+    }()
 
     var body: some View {
         TabView(selection: $tab) {
-            ActivityTab().tabItem { Label("Files", systemImage: "folder") }
+            // BY WHAT SOMEONE COMES FOR (Han, 2026-12-30): the app itself, what is indexed, what is recorded, the models,
+            // then the machine's side (speed, disk), then the other Macs and the agents.
+            GeneralTab().tabItem { SettingsTab.general.label }
+                .tag(SettingsTab.general)
+            FilesTab().tabItem { SettingsTab.files.label }
                 .tag(SettingsTab.files)
-            ContentTypesTab().tabItem { Label("Content", systemImage: "square.grid.2x2") }
-                .tag(SettingsTab.content)
-            PerformanceTab(isVisible: tab == .performance).tabItem { Label("Performance", systemImage: "speedometer") }
+            CaptureTab().tabItem { SettingsTab.capture.label }
+                .tag(SettingsTab.capture)
+            ModelsTab().tabItem { SettingsTab.models.label }
+                .tag(SettingsTab.models)
+            PerformanceTab(isVisible: tab == .performance).tabItem { SettingsTab.performance.label }
                 .tag(SettingsTab.performance)
-            IndexTab().tabItem { Label("Storage", systemImage: "externaldrive") }
+            StorageTab().tabItem { SettingsTab.storage.label }
                 .tag(SettingsTab.storage)
-            OCRTab().tabItem { Label("OCR", systemImage: "text.viewfinder") }
-                .tag(SettingsTab.ocr)
-            HistoryTab().tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
-                .tag(SettingsTab.history)
-            LinkedMacsTab(isVisible: tab == .macs).tabItem { Label("Linked Macs", systemImage: "point.3.connected.trianglepath.dotted") }
+            LinkedMacsTab(isVisible: tab == .macs).tabItem { SettingsTab.macs.label }
                 .tag(SettingsTab.macs)
-            ServingTab().tabItem { Label("Serving", systemImage: "network") }
+            ServingTab().tabItem { SettingsTab.serving.label }
                 .tag(SettingsTab.serving)
         }
         // Size to the selected tab rather than forcing one height across five differently sized
@@ -39,8 +85,7 @@ struct SettingsView: View {
         // NEVER TALLER THAN THE SCREEN (#30): Performance is ~1,150 pt and a 13-inch MacBook shows
         // ~900; past the screen's usable height a pane scrolls inside the window, as in System
         // Settings.
-        // Eight tabs: the strip folds the last ones into a menu at 480.
-        .frame(width: 540)
+        .frame(width: Self.width)
         .frame(maxHeight: Self.maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .background(KeepOnScreen())
@@ -109,14 +154,30 @@ private struct KeepOnScreen: NSViewRepresentable {
 /// under an hour, to ten past it - the estimate moves a little with every file, and a figure that
 /// ticks back and forth reads as a broken clock.
 enum TimeLeft {
-    static func text(_ seconds: Double) -> String {
+    /// The estimate as the system writes a duration ("12 min"), nil under a minute, or "" for no estimate.
+    private static func duration(_ seconds: Double) -> String? {
         guard seconds.isFinite, seconds >= 0 else { return "" }
-        if seconds < 60 { return "less than a minute" }
+        if seconds < 60 { return nil }
         let m = seconds / 60
         let step = m < 10 ? 1.0 : m < 60 ? 5.0 : 10.0
         let rounded = Int((m / step).rounded() * step)
         let d = Duration.seconds(rounded * 60)
-        return "about " + d.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        return d.formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+    }
+
+    static func text(_ seconds: Double) -> String {
+        guard let d = duration(seconds) else {
+            return String(localized: "less than a minute", comment: "Time left for indexing, after a count: \"12 of 40 \u{00B7} less than a minute\"")
+        }
+        return d.isEmpty ? "" : String(localized: "about \(d)", comment: "Time left for indexing, after a count: \"12 of 40 \u{00B7} about 5 min\". %@ is a duration the system wrote (\"5 min\", \"1 hr, 20 min\")")
+    }
+
+    /// The same with "left", as one sentence: a language puts the word where it belongs.
+    static func left(_ seconds: Double) -> String {
+        guard let d = duration(seconds) else {
+            return String(localized: "less than a minute left", comment: "Time left, beside a progress bar in Settings")
+        }
+        return d.isEmpty ? "" : String(localized: "about \(d) left", comment: "Time left, beside a progress bar in Settings. %@ is a duration the system wrote (\"5 min\", \"1 hr, 20 min\")")
     }
 }
 
@@ -152,29 +213,36 @@ private struct IndexStatusRow: View {
     /// not something anybody acts on, while the width it costs is. So a value that already has two
     /// digits in front of the point drops the point.
     private static func rate(_ v: Double) -> String {
-        v >= 10 ? String(format: "%.0f", v) : String(format: "%.1f", v)
+        Amount.number(v, digits: v >= 10 ? 0 : 1)
     }
     private var rateParts: [String] {
         guard model.tokensPerSec > 0 else { return [] }
         let tok = model.tokensPerSec >= 1000
             ? "\(Self.rate(model.tokensPerSec / 1000))k"
-            : String(format: "%.0f", model.tokensPerSec)
+            : Amount.number(model.tokensPerSec, digits: 0)
         var out: [String] = []
-        if model.filesPerSec > 0 { out.append("\(Self.rate(model.filesPerSec)) file/s") }
-        out.append("\(tok) tok/s")
+        if model.filesPerSec > 0 {
+            out.append(String(localized: "\(Self.rate(model.filesPerSec)) file/s", comment: "Indexing speed in Settings > Storage, short: files per second. %@ is the number (\"70\", \"3.5\")"))
+        }
+        out.append(String(localized: "\(tok) tok/s", comment: "Indexing speed in Settings > Storage, short: tokens per second. %@ is the number, shortened already (\"24k\", \"850\")"))
         return out
     }
 
     /// "922 added \u{00B7} 2,453,451 synced \u{00B7} 3,538 skipped \u{00B7} 70 file/s \u{00B7} 24k tok/s".
     ///
-    /// `.formatted()` on every count is load-bearing: SwiftUI's `Text("\(anInt)")` groups digits
-    /// for the locale on its own, and a plain String does not - so joining without it would have
-    /// silently turned 2,453,451 into 2453451.
+    /// Each count goes in as the Int itself: `String(localized:)` groups its digits for the locale,
+    /// as SwiftUI's `Text("\(anInt)")` does and a plain String does not (2,453,451, not 2453451).
     private var progressCounts: String {
-        var parts = ["\(model.progress.embedded.formatted()) added"]
-        if model.progress.unchanged > 0 { parts.append("\(model.progress.unchanged.formatted()) synced") }
-        if model.progress.skipped > 0 { parts.append("\(model.progress.skipped.formatted()) skipped") }
-        if model.progress.failed > 0 { parts.append("\(model.progress.failed.formatted()) failed") }
+        var parts = [String(localized: "\(model.progress.embedded) added", comment: "Indexing progress in Settings > Storage, one of several counts on a line: files added to the index in this pass")]
+        if model.progress.unchanged > 0 {
+            parts.append(String(localized: "\(model.progress.unchanged) synced", comment: "Indexing progress, one of several counts on a line: files found unchanged, already in the index"))
+        }
+        if model.progress.skipped > 0 {
+            parts.append(String(localized: "\(model.progress.skipped) skipped", comment: "Indexing progress, one of several counts on a line: files with nothing in them to index"))
+        }
+        if model.progress.failed > 0 {
+            parts.append(String(localized: "\(model.progress.failed) failed", comment: "Indexing progress, one of several counts on a line: files that could not be read"))
+        }
         parts.append(contentsOf: rateParts)
         return parts.joined(separator: " \u{00B7} ")
     }
@@ -185,7 +253,7 @@ private struct IndexStatusRow: View {
             ProgressView().controlSize(.small)
             Text(title).fixedSize()
             Group { if let value { ProgressView(value: value) } else { ProgressView() } }.progressViewStyle(.linear)
-            if let left { Text(TimeLeft.text(left) + " left").foregroundStyle(.secondary).fixedSize() }
+            if let left { Text(TimeLeft.left(left)).foregroundStyle(.secondary).fixedSize() }
             if pause { Button("Pause") { model.userPauseIndexing() }.controlSize(.small) }
         }
     }
@@ -204,7 +272,9 @@ private struct IndexStatusRow: View {
         case .indexing:
             VStack(alignment: .leading, spacing: 6) {
                 // No file processed yet: an indeterminate bar, not a 0% one that looks frozen.
-                working(model.isPreparing ? "Preparing\u{2026}" : "Indexing\u{2026}", value: model.isPreparing ? nil : overall,
+                working(model.isPreparing ? String(localized: "Preparing\u{2026}", comment: "Status beside the progress bar in Settings > Storage: the indexing pass is counting files, none read yet")
+                                          : String(localized: "Indexing\u{2026}", comment: "Status beside the progress bar in Settings > Storage: files are being indexed now"),
+                        value: model.isPreparing ? nil : overall,
                         left: model.isPreparing ? nil : model.indexTimeLeft, pause: true)
                 if !model.isPreparing {
                     // ONE Text for the counts, not a stack of them: each piece carried its own leading
@@ -245,9 +315,10 @@ private struct IndexStatusRow: View {
                 // A newly added folder (or a background reconcile) is embedding right now.
                 // It tracks per-root totals just like a full pass, so show the same progress.
                 VStack(alignment: .leading, spacing: 6) {
-                    working("Updating\u{2026}", value: activeCounts.total > 0 ? overall : nil, left: model.indexTimeLeft)
+                    working(String(localized: "Updating\u{2026}", comment: "Status beside the progress bar in Settings > Storage: the index is catching up with new or changed files"),
+                            value: activeCounts.total > 0 ? overall : nil, left: model.indexTimeLeft)
                     if activeCounts.total > 0 {
-                        detail("\(activeCounts.done.formatted()) of \(activeCounts.total.formatted()) files",
+                        detail(String(localized: "\(activeCounts.done) of \(activeCounts.total) files", comment: "Under the Updating bar in Settings > Storage: files done, of files in all (always more than 50)"),
                                trailing: rateParts.joined(separator: " \u{00B7} "))
                     }
                 }
@@ -292,7 +363,7 @@ private struct IndexStatusRow: View {
                     // No count here: the Indexed files row sits directly below.
                     Text(model.indexedFiles == 0 ? "Nothing indexed yet" : "Up to date")
                     Spacer()
-                    Button(model.indexedFiles == 0 ? "Index" : "Update") { model.resumeIndexing() }
+                    Button(model.indexedFiles == 0 ? Verb.index : String(localized: "Update", comment: "Settings > Files, button beside the folders: bring the index up to date with the files (a verb; not an update of the app)")) { model.resumeIndexing() }
                         .controlSize(.small).disabled(!model.canIndex)
                 }
             }
@@ -300,12 +371,38 @@ private struct IndexStatusRow: View {
     }
 }
 
-/// What Omni watches: which file types are indexed, tagging, and the folder list.
-private struct ActivityTab: View {
+/// What Omni indexes: the folders and albums, which file types, and the rules that leave a file out. One pane for "why is
+/// this file in the index, or not": the rules were a tab of their own (Content) until 2026-12-30.
+private struct FilesTab: View {
     @Environment(AppModel.self) private var model: AppModel
 
     var body: some View {
         Form {
+            Section("Folders") {
+                ForEach(model.roots, id: \.self) { url in
+                    HStack {
+                        Image(systemName: SpecialFolder.symbol(for: url)).foregroundStyle(.secondary).frame(width: 18)
+                        Text(SpecialFolder.name(for: url)).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        FolderStatus(url: url)
+                    }
+                }
+            }
+
+            if !model.photoSources.isEmpty {
+                Section("Photos") {
+                    ForEach(model.photoSources) { source in
+                        HStack {
+                            Image(systemName: source.isAll ? "photo.on.rectangle.angled" : "rectangle.stack")
+                                .foregroundStyle(.secondary)
+                            Text(source.shownTitle).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            PhotoSourceStatus(source: source)
+                        }
+                    }
+                }
+            }
+
             Section {
                 ForEach(model.kindOrder, id: \.self) { kind in
                     orderRow(kind)
@@ -335,10 +432,69 @@ private struct ActivityTab: View {
                 }
             }
 
-            // WITH THE OTHER SOURCES, ahead of the folders. The clipboard is indexed like a folder -
-            // it has a row under Index in the sidebar - so whether it is captured belongs with what is
-            // indexed, not with search history. No clip count or Clear here: Clear is on the sidebar
-            // row's context menu, next to the clips it deletes.
+            SkipRules()
+            IgnoreRules()
+        }
+        .formStyle(.grouped)
+        // The kind on/off toggles live in THIS tab (orderRow). A confirmationDialog only presents
+        // while its host view is on screen, so the disable-confirmation must be attached HERE, next
+        // to the toggles - when it lived on the Content tab, disabling a kind-with-files from the
+        // Files tab set pendingDisable but the dialog never showed, so applyKind was never called
+        // and the toggle silently did nothing.
+        .confirmationDialog(
+            model.pendingDisable.map {
+                String(localized: "Stop indexing \($0.kind.nameInSentence)?", comment: "Title of the dialog when a file type with indexed files is switched off in Settings > Files. %@ is the kind inside a sentence (\"images\", \"audio\")")
+            } ?? "",
+            isPresented: Binding(get: { model.pendingDisable != nil }, set: { if !$0 { model.pendingDisable = nil } }),
+            presenting: model.pendingDisable
+        ) { pd in
+            Button("Remove \(pd.count) from Index", role: .destructive) { model.applyKind(pd.kind, on: false, purge: true) }
+            Button("Keep in Index") { model.applyKind(pd.kind, on: false, purge: false) }
+            Button("Cancel", role: .cancel) { model.pendingDisable = nil }
+        } message: { pd in
+            Text(Self.alreadyIndexed(pd.count, pd.kind))
+        }
+    }
+
+    /// "12 image files are already indexed.": a sentence for each kind, since no language builds it from the kind's name.
+    private static func alreadyIndexed(_ n: Int, _ kind: FileKind) -> String {
+        switch kind {
+        case .image: return String(localized: "\(n) image files are already indexed.", comment: "Plural. One: \"1 image file is already indexed.\". Message under \"Stop indexing images?\" in Settings > Files")
+        case .video: return String(localized: "\(n) video files are already indexed.", comment: "Plural. One: \"1 video file is already indexed.\". Message under \"Stop indexing videos?\" in Settings > Files")
+        case .audio: return String(localized: "\(n) audio files are already indexed.", comment: "Plural. One: \"1 audio file is already indexed.\". Message under \"Stop indexing audio?\" in Settings > Files")
+        case .text: return String(localized: "\(n) text files are already indexed.", comment: "Plural. One: \"1 text file is already indexed.\". Message under \"Stop indexing text?\" in Settings > Files")
+        case .scan: return String(localized: "\(n) scan files are already indexed.", comment: "Plural. One: \"1 scan file is already indexed.\". Message under \"Stop indexing scans?\" in Settings > Files (scans: scanned pages)")
+        }
+    }
+
+    @ViewBuilder private func orderRow(_ k: FileKind) -> some View {
+        // While a disable is awaiting the purge/keep dialog the kind is still in enabledKinds, so reflect
+        // the pending-off state so the switch doesn't snap back to ON under the dialog.
+        let on = model.kindEnabled(k) && model.pendingDisable?.kind != k
+        HStack(spacing: 8) {
+            // No drag grip. The whole row is the drag source (`.draggable` below), and a standing
+            // `line.3.horizontal` handle is an iOS edit-mode idiom - macOS reorders rows by
+            // dragging them, with nothing drawn. The footer says so.
+            KindLabel(kind: k)
+            Spacer()
+            // Titled, then hidden: `Toggle("")` leaves VoiceOver reading an unnamed switch. And no
+            // `.controlSize(.mini)` - every other switch in Settings is the default size, and two
+            // switch sizes in one window is the kind of thing you see without being able to name it.
+            Toggle(k.title, isOn: Binding(get: { on }, set: { v in Task { await model.toggleKind(k, on: v) } }))
+                .labelsHidden().toggleStyle(.switch)
+        }
+        .opacity(on ? 1 : 0.55)
+    }
+}
+
+/// What Omni records by itself: the clipboard and the screen. With the files until 2026-12-30; neither is one, and each
+/// asks macOS for a permission of its own. No clip count or Clear here: Clear is on the sidebar row's context menu, next
+/// to the clips it deletes, and the screenshots' is on theirs.
+private struct CaptureTab: View {
+    @Environment(AppModel.self) private var model: AppModel
+
+    var body: some View {
+        Form {
             Section("Clipboard") {
                 Toggle("Save clipboard history", isOn: Binding(get: { model.clipboardEnabled },
                                                               set: { model.setClipboardEnabled($0) }))
@@ -362,7 +518,6 @@ private struct ActivityTab: View {
                 }
             }
 
-            // Clear is on the sidebar row's menu, as the clipboard's is.
             Section("Screenshots") {
                 Toggle("Record screenshots", isOn: Binding(get: { model.screenshotsEnabled },
                                                            set: { model.setScreenshotsEnabled($0) }))
@@ -398,50 +553,8 @@ private struct ActivityTab: View {
                     }
                 }
             }
-
-            Section("Folders") {
-                ForEach(model.roots, id: \.self) { url in
-                    HStack {
-                        Image(systemName: SpecialFolder.symbol(for: url)).foregroundStyle(.secondary).frame(width: 18)
-                        Text(SpecialFolder.name(for: url)).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        FolderStatus(url: url)
-                    }
-                }
-            }
-
-            if !model.photoSources.isEmpty {
-                Section("Photos") {
-                    ForEach(model.photoSources) { source in
-                        HStack {
-                            Image(systemName: source.isAll ? "photo.on.rectangle.angled" : "rectangle.stack")
-                                .foregroundStyle(.secondary)
-                            Text(source.title).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            PhotoSourceStatus(source: source)
-                        }
-                    }
-                }
-            }
-
         }
         .formStyle(.grouped)
-        // The kind on/off toggles live in THIS tab (orderRow). A confirmationDialog only presents
-        // while its host view is on screen, so the disable-confirmation must be attached HERE, next
-        // to the toggles - when it lived on the Content tab, disabling a kind-with-files from the
-        // Files tab set pendingDisable but the dialog never showed, so applyKind was never called
-        // and the toggle silently did nothing.
-        .confirmationDialog(
-            model.pendingDisable.map { "Stop indexing \($0.kind.title.lowercased())?" } ?? "",
-            isPresented: Binding(get: { model.pendingDisable != nil }, set: { if !$0 { model.pendingDisable = nil } }),
-            presenting: model.pendingDisable
-        ) { pd in
-            Button("Remove \(pd.count) from Index", role: .destructive) { model.applyKind(pd.kind, on: false, purge: true) }
-            Button("Keep in Index") { model.applyKind(pd.kind, on: false, purge: false) }
-            Button("Cancel", role: .cancel) { model.pendingDisable = nil }
-        } message: { pd in
-            Text("\(pd.count) \(pd.kind.rawValue) \(pd.count == 1 ? "file is" : "files are") already indexed.")
-        }
     }
 
     private func addExcludedApps() {
@@ -449,29 +562,9 @@ private struct ActivityTab: View {
         panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "Add"
+        panel.prompt = String(localized: "Add", comment: "Button of the file dialog that picks the apps to leave out of screenshots (a verb)")
         if panel.runModal() == .OK { panel.urls.forEach(model.excludeFromScreenshots) }
     }
-
-    @ViewBuilder private func orderRow(_ k: FileKind) -> some View {
-        // While a disable is awaiting the purge/keep dialog the kind is still in enabledKinds, so reflect
-        // the pending-off state so the switch doesn't snap back to ON under the dialog.
-        let on = model.kindEnabled(k) && model.pendingDisable?.kind != k
-        HStack(spacing: 8) {
-            // No drag grip. The whole row is the drag source (`.draggable` below), and a standing
-            // `line.3.horizontal` handle is an iOS edit-mode idiom - macOS reorders rows by
-            // dragging them, with nothing drawn. The footer says so.
-            KindLabel(kind: k)
-            Spacer()
-            // Titled, then hidden: `Toggle("")` leaves VoiceOver reading an unnamed switch. And no
-            // `.controlSize(.mini)` - every other switch in Settings is the default size, and two
-            // switch sizes in one window is the kind of thing you see without being able to name it.
-            Toggle(k.title, isOn: Binding(get: { on }, set: { v in Task { await model.toggleKind(k, on: v) } }))
-                .labelsHidden().toggleStyle(.switch)
-        }
-        .opacity(on ? 1 : 0.55)
-    }
-
 }
 
 /// A folder's trailing status in Settings > Files. ITS OWN VIEW BECAUSE IT READS `progress`, which
@@ -486,8 +579,9 @@ private struct FolderStatus: View {
         let rp = model.progress.perRoot[url.path]
         if let rp, rp.total > 0, rp.done < rp.total,
            model.isIndexing || model.activeRoots.contains(url.path) {
-            Text("\(rp.done.formatted()) of \(rp.total.formatted())"
-                 + (rp.secondsLeft.map { " \u{00B7} " + TimeLeft.text($0) } ?? ""))
+            Text(rp.secondsLeft.map {
+                String(localized: "\(rp.done) of \(rp.total) \u{00B7} \(TimeLeft.text($0))", comment: "A folder's indexing progress in Settings > Files: files done, of files in all, then the time left, translated by itself (\"about 5 min\", \"less than a minute\")")
+            } ?? String(localized: "\(rp.done) of \(rp.total)", comment: "Indexing progress of a folder or an album in Settings > Files: done, of all"))
                 .foregroundStyle(.secondary)
         } else if model.isPaused, model.activeRoots.contains(url.path) || model.isFolderQueued(url) {
             // Nothing is counting or coming up, so nothing spins.
@@ -501,7 +595,7 @@ private struct FolderStatus: View {
             ProgressView().controlSize(.small)
                 .help(model.isFolderQueued(url) ? "Waiting to be indexed" : "Counting files\u{2026}")
         } else if let c = model.folderFileCounts[url.path] {
-            Text("\(c.formatted()) file\(c == 1 ? "" : "s")").foregroundStyle(.secondary)
+            Text("\(c) files", comment: "Plural. One: \"1 file\". How many files of a folder are in the index, at the end of its row in Settings > Files").foregroundStyle(.secondary)
         }
     }
 }
@@ -515,7 +609,7 @@ private struct PhotoSourceStatus: View {
         let rp = model.progress.perRoot[source.key]
         if let rp, rp.total > 0, rp.done < rp.total,
            model.isIndexing || model.activeRoots.contains(source.key) {
-            Text("\(rp.done.formatted()) of \(rp.total.formatted())")
+            Text("\(rp.done) of \(rp.total)", comment: "Indexing progress of a folder or an album in Settings > Files: done, of all")
                 .foregroundStyle(.secondary)
         } else if model.isPaused, model.activeRoots.contains(source.key) || model.isPhotoSourceQueued(source) {
             Text("Paused").foregroundStyle(.secondary)
@@ -525,7 +619,7 @@ private struct PhotoSourceStatus: View {
             ProgressView().controlSize(.small)
                 .help(model.isPhotoSourceQueued(source) ? "Waiting to be indexed" : "Counting items\u{2026}")
         } else if let c = model.folderFileCounts[source.key] {
-            Text("\(c.formatted()) item\(c == 1 ? "" : "s")").foregroundStyle(.secondary)
+            Text("\(c) items", comment: "Plural. One: \"1 item\". How many photos and videos of a Photos album are in the index, at the end of its row in Settings > Files").foregroundStyle(.secondary)
         }
     }
 }
@@ -570,7 +664,42 @@ private struct ExcludedAppRow: View {
     }
 }
 
-private struct ContentTypesTab: View {
+/// The sizes under which a file is left out, and how much of a long one is read. Rows of the Files pane.
+private struct SkipRules: View {
+    @Environment(AppModel.self) private var model: AppModel
+
+    var body: some View {
+        // "Skip small files" left the direction to the reader: is 300 the floor or the ceiling?
+        // The header states it, so each row is just a modality and a number and no footer is
+        // needed to explain which way it cuts.
+        Section("Skip files smaller than") {
+            MinimumField(kind: .image, unit: MinimumField.pixels,
+                         value: Binding(get: { Double(model.minImageDimension) },
+                                        set: { model.minImageDimension = Int($0.rounded()) }))
+            MinimumField(kind: .audio, unit: MinimumField.seconds, decimals: 1,
+                         value: Binding(get: { model.minAudioSeconds }, set: { model.minAudioSeconds = $0 }))
+            MinimumField(kind: .video, unit: MinimumField.seconds, decimals: 1,
+                         value: Binding(get: { model.minVideoSeconds }, set: { model.minVideoSeconds = $0 }))
+            MinimumField(kind: .text, unit: MinimumField.characters,
+                         value: Binding(get: { Double(model.minTextChars) },
+                                        set: { model.minTextChars = Int($0.rounded()) }))
+        }
+
+        // A PICKER OF THE TWO LENGTHS, not a switch with a paragraph under it saying what off
+        // cuts and where: the values say it.
+        Section("Long files") {
+            Picker("Logs and data files", selection: Binding(get: { model.readLongDataFiles },
+                                                             set: { model.readLongDataFiles = $0 })) {
+                Text("First 2 MB").tag(false)
+                Text("Whole file").tag(true)
+            }
+        }
+    }
+}
+
+/// The ignore rules and the folders that have their own. Sections of the Files pane, with the editor's state: the draft
+/// follows its row, not the form, since the form holds every other group of the pane as well.
+private struct IgnoreRules: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var draft = ""
     @State private var loaded = false
@@ -583,75 +712,36 @@ private struct ContentTypesTab: View {
     private var dirty: Bool { model.ignoreTextIsDirty(draft) }
 
     var body: some View {
-        Form {
+        Section {
+            // ONE ROW, not two. A second row makes the Form draw a separator straight across
+            // the section, between the editor and the controls that act on it - a rule with
+            // nothing on either side of it worth separating.
+            VStack(alignment: .leading, spacing: 8) {
+                IgnoreEditor(text: $draft)
+                    .frame(minHeight: 180)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
+                previewBar
+            }
+            .onAppear {
+                if !loaded { draft = model.ignoreText; basedOn = draft; loaded = true } else { followAppliedRules() }
+            }
+            .onChange(of: draft) { _, newValue in schedulePreview(newValue) }
+            .onChange(of: model.ignoreText) { _, _ in followAppliedRules() }
+        } header: {
+            Text("Ignore rules")
+        }
+
+        // The folders' own files, which the rules above do not show. Edited where they live.
+        if !model.folderPolicies.isEmpty {
             Section {
-                Toggle("Generate tags", isOn: Binding(
-                    get: { model.imageTagsEnabled },
-                    set: { model.imageTagsEnabled = $0 }
-                ))
-                .toggleStyle(.switch)
-            } header: {
-                Text("Image & video tagging")
-            }
-
-            // "Skip small files" left the direction to the reader: is 300 the floor or the ceiling?
-            // The header states it, so each row is just a modality and a number and no footer is
-            // needed to explain which way it cuts.
-            Section("Skip files smaller than") {
-                MinimumField(kind: .image, unit: "px",
-                             value: Binding(get: { Double(model.minImageDimension) },
-                                            set: { model.minImageDimension = Int($0.rounded()) }))
-                MinimumField(kind: .audio, unit: "sec", decimals: 1,
-                             value: Binding(get: { model.minAudioSeconds }, set: { model.minAudioSeconds = $0 }))
-                MinimumField(kind: .video, unit: "sec", decimals: 1,
-                             value: Binding(get: { model.minVideoSeconds }, set: { model.minVideoSeconds = $0 }))
-                MinimumField(kind: .text, unit: "chars",
-                             value: Binding(get: { Double(model.minTextChars) },
-                                            set: { model.minTextChars = Int($0.rounded()) }))
-            }
-
-            // A PICKER OF THE TWO LENGTHS, not a switch with a paragraph under it saying what off
-            // cuts and where: the values say it.
-            Section("Long files") {
-                Picker("Logs and data files", selection: Binding(get: { model.readLongDataFiles },
-                                                                 set: { model.readLongDataFiles = $0 })) {
-                    Text("First 2 MB").tag(false)
-                    Text("Whole file").tag(true)
-                }
-            }
-
-            Section {
-                // ONE ROW, not two. A second row makes the Form draw a separator straight across
-                // the section, between the editor and the controls that act on it - a rule with
-                // nothing on either side of it worth separating.
-                VStack(alignment: .leading, spacing: 8) {
-                    IgnoreEditor(text: $draft)
-                        .frame(minHeight: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-                    previewBar
+                ForEach(model.folderPolicies.keys.sorted(), id: \.self) { dir in
+                    FolderPolicyRow(dir: dir, rules: FolderPolicyRow.ruleCount(model.folderPolicies[dir] ?? ""))
                 }
             } header: {
-                Text("Ignore rules")
-            }
-
-            // The folders' own files, which the rules above do not show. Edited where they live.
-            if !model.folderPolicies.isEmpty {
-                Section {
-                    ForEach(model.folderPolicies.keys.sorted(), id: \.self) { dir in
-                        FolderPolicyRow(dir: dir, rules: FolderPolicyRow.ruleCount(model.folderPolicies[dir] ?? ""))
-                    }
-                } header: {
-                    Text(".omniignore files")
-                }
+                Text(".omniignore files")
             }
         }
-        .formStyle(.grouped)
-        .onAppear {
-            if !loaded { draft = model.ignoreText; basedOn = draft; loaded = true } else { followAppliedRules() }
-        }
-        .onChange(of: draft) { _, newValue in schedulePreview(newValue) }
-        .onChange(of: model.ignoreText) { _, _ in followAppliedRules() }
     }
 
     /// Bring the draft up to rules that changed behind it, keeping what was typed. Left alone, Apply
@@ -749,7 +839,7 @@ private struct ContentTypesTab: View {
     private func importIgnoreFile() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.prompt = "Import"
+        panel.prompt = String(localized: "Import", comment: "Button of the file dialog that loads an ignore file into the rules editor in Settings > Files (a verb)")
         if panel.runModal() == .OK, let url = panel.url, let text = try? String(contentsOf: url, encoding: .utf8) {
             draft = text
         }
@@ -832,7 +922,26 @@ private struct PerformanceTab: View {
     /// once be dragged to a 16 GB cap. Never below 0.5 so the control is a control.
     private var headroomCeiling: Double { max(0.5, model.maxHeadroomGB) }
     private static func gb(_ v: Double) -> String {
-        v == v.rounded() ? "\(Int(v)) GB" : String(format: "%.1f GB", v)
+        Amount.gb(v, digits: v == v.rounded() ? 0 : 1)
+    }
+    /// The headroom beside its slider: "None", "4 GB", and " \u{00B7} default" after it while nobody has chosen.
+    private static func headroomValue(_ shown: Double, isDefault: Bool) -> String {
+        if shown == 0 {
+            return isDefault
+                ? String(localized: "None \u{00B7} default", comment: "Value beside the Indexing headroom slider in Settings > Performance: no extra memory, and that is the default")
+                : String(localized: "None", comment: "Value beside the Indexing headroom slider in Settings > Performance: no extra memory for indexing")
+        }
+        return isDefault
+            ? String(localized: "\(gb(shown)) \u{00B7} default", comment: "Value beside the Indexing headroom slider in Settings > Performance. %@ is an amount of memory (\"4 GB\"), which is the default")
+            : gb(shown)
+    }
+    /// That value's width: the longest thing it says in this language, and 104 where that fits (English, as before).
+    /// The Spanish for "1 GB, default" ended in an ellipsis at 104.
+    private static func headroomValueWidth(ceiling: Double) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widest = [headroomValue(0, isDefault: true), headroomValue(ceiling, isDefault: true), headroomValue(max(0.5, ceiling - 0.5), isDefault: true)]
+            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
+        return max(104, widest + 2)
     }
     /// A time of day for minutes after midnight, as a DatePicker binds it.
     private func hourBinding(_ key: ReferenceWritableKeyPath<PowerPolicy, Int>) -> Binding<Date> {
@@ -846,51 +955,6 @@ private struct PerformanceTab: View {
     }
     var body: some View {
         Form {
-            // FIRST: where the model runs (Han, 2026-10-22; the comparison grid removed 2026-10-23).
-            Section {
-                Toggle("Use the Neural Engine (ANE)", isOn: Binding(get: { model.computeUnit == .neuralEngine },
-                                                                    set: { model.computeUnit = $0 ? .neuralEngine : .gpu }))
-                    .toggleStyle(.switch)
-                    // Not mid-benchmark: the run measures the unit it started on. Never on where there
-                    // is no Neural Engine; always off, even after a build that failed.
-                    .disabled(model.isPaperRunning || (model.computeUnit == .gpu && !model.neuralEngineAvailable))
-                    .accessibilityIdentifier("ane.switch")
-                switch model.neuralEngineStatus {
-                case .preparing(let build):
-                    // The one-time build: every program compiled for this Mac's Neural Engine.
-                    HStack(spacing: 8) {
-                        Text(ComputeUnitFacts.buildLine(build)).foregroundStyle(.secondary).lineLimit(1)
-                        Spacer(minLength: 8)
-                        ProgressView(value: build.fraction).frame(width: 110)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("ane.preparing")
-                case .unavailable:
-                    Text("Not available on this Mac").foregroundStyle(.secondary)
-                case .off, .ready:
-                    if model.phase == .ready && !model.neuralEngineAvailable { Text("Not available on this Mac").foregroundStyle(.secondary) }
-                }
-            } header: {
-                Text("Model")
-            }
-
-            Section {
-                Toggle("Search as you type", isOn: Binding(
-                    get: { model.instantSearchEnabled },
-                    set: { model.instantSearchEnabled = $0 }
-                ))
-                .toggleStyle(.switch)
-                // Byte-identical copies always collapse - that can only ever be right. This governs
-                // the NEAR tier, which is a similarity judgement, so it stays switchable.
-                Toggle("Stack near-identical results", isOn: Binding(
-                    get: { model.groupNearDuplicates },
-                    set: { model.groupNearDuplicates = $0 }
-                ))
-                .toggleStyle(.switch)
-            } header: {
-                Text("Search")
-            }
-
             Section {
                 Picker("Max image size", selection: Binding(get: { model.maxImageDimension }, set: { model.maxImageDimension = $0 })) {
                     Text("1024 px").tag(1024)
@@ -899,18 +963,18 @@ private struct PerformanceTab: View {
                     Text("2048 px").tag(2048)
                 }
                 Picker("Max frames per video", selection: Binding(get: { model.maxVideoFrames }, set: { model.maxVideoFrames = $0 })) {
-                    Text("6").tag(6)
-                    Text("16").tag(16)
-                    Text("32").tag(32)
+                    Text(verbatim: "6").tag(6)
+                    Text(verbatim: "16").tag(16)
+                    Text(verbatim: "32").tag(32)
                 }
                 // "Max" stopped being true when the cutter became content-defined: the setting is
                 // the TARGET a chunk lands near, and the hard ceiling is a little over twice it.
                 // Under the old grid it was a literal maximum, which is why it was named that.
                 Picker("Characters per chunk", selection: Binding(get: { model.maxTextChunkChars }, set: { model.maxTextChunkChars = $0 })) {
-                    Text("1200").tag(1200)
-                    Text("1800").tag(1800)
-                    Text("2400").tag(2400)
-                    Text("3600").tag(3600)
+                    Text(verbatim: "1200").tag(1200)
+                    Text(verbatim: "1800").tag(1800)
+                    Text(verbatim: "2400").tag(2400)
+                    Text(verbatim: "3600").tag(3600)
                 }
             } header: {
                 Text("Throughput")
@@ -964,9 +1028,9 @@ private struct PerformanceTab: View {
                     let shown = min(memoryDraft ?? model.memoryHeadroomGB, model.maxHeadroomGB)
                     let isDefault = memoryDraft == nil && model.memoryHeadroomChoiceGB == nil
                     // A width of its own: the slider under the pointer must not move with the digits.
-                    Text((shown == 0 ? "None" : Self.gb(shown)) + (isDefault ? " \u{00B7} default" : ""))
+                    Text(Self.headroomValue(shown, isDefault: isDefault))
                         .foregroundStyle(.secondary).lineLimit(1)
-                        .frame(width: 104, alignment: .trailing)
+                        .frame(width: Self.headroomValueWidth(ceiling: headroomCeiling), alignment: .trailing)
                 }
             } header: {
                 Text("Memory")
@@ -1048,10 +1112,10 @@ private struct MemoryBreakdown: View {
         // The folder map is NOT a slice here. It retains tens of MB - a sliver next to Model and
         // Index - so a fifth colour bought a legend row the eye cannot find in the bar. It stays in
         // `Other`, and `sample.viz` still carries the number for the OMNI_MEM_LOG trace.
-        [("Model", .blue, sample.model),
-         ("Cache", .teal, sample.cache),
-         ("Index", .purple, sample.index),
-         ("Other", Color(nsColor: .systemGray), sample.other)]
+        [(String(localized: "Model", comment: "Legend of the memory bar in Settings > Performance: the memory the embedding model takes"), .blue, sample.model),
+         (String(localized: "Cache", comment: "Legend of the memory bar in Settings > Performance: memory kept for reuse while indexing"), .teal, sample.cache),
+         (String(localized: "Index", comment: "Legend of the memory bar in Settings > Performance: the memory the search index takes (a noun)"), .purple, sample.index),
+         (String(localized: "Other", comment: "Legend of the memory bar in Settings > Performance: everything else Omni holds"), Color(nsColor: .systemGray), sample.other)]
     }
 
     private func fmt(_ bytes: Int) -> String { ByteSize.memory(bytes) }
@@ -1182,6 +1246,18 @@ private struct DiskBreakdown: View {
 
     private func fmt(_ bytes: Int64) -> String { ByteSize.file(bytes) }
 
+    /// The entry as the legend names it. The store's own names stay as they are: `color` and the store compare them.
+    private func title(_ e: VectorStore.DiskUse.Entry) -> String {
+        switch e.name {
+        case "Vectors":         return String(localized: "Vectors", comment: "Legend of the index's size bar in Settings > Storage: the embedding vectors")
+        case "Snippets":        return String(localized: "Snippets", comment: "Legend of the index's size bar in Settings > Storage: the text excerpts and file records")
+        case "Scan codes":      return String(localized: "Scan codes", comment: "Legend of the index's size bar in Settings > Storage: the compact codes a search scans first (not scanned pages)")
+        case "Filename index":  return String(localized: "Filename index", comment: "Legend of the index's size bar in Settings > Storage: what search by file name reads")
+        case "Image labels":    return String(localized: "Image labels", comment: "Legend of the index's size bar in Settings > Storage: the vocabulary of image tags")
+        default:                return e.name
+        }
+    }
+
     private var total: Int64 { max(1, entries.reduce(0) { $0 + $1.bytes }) }
 
     var body: some View {
@@ -1210,7 +1286,7 @@ private struct DiskBreakdown: View {
             .background(Color(nsColor: .quaternaryLabelColor))
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
 
-            BreakdownLegend(items: entries.map { ($0.name, color($0), fmt($0.bytes)) })
+            BreakdownLegend(items: entries.map { (title($0), color($0), fmt($0.bytes)) })
         }
     }
 }
@@ -1242,6 +1318,17 @@ private struct MinimumField: View {
     var decimals: Int = 0
     @Binding var value: Double
 
+    static let pixels = String(localized: "px", comment: "Unit after a number field in Settings > Files, under \"Skip files smaller than\": pixels, short")
+    static let seconds = String(localized: "sec", comment: "Unit after a number field in Settings > Files, under \"Skip files smaller than\": seconds, short")
+    static let characters = String(localized: "chars", comment: "Unit after a number field in Settings > Files, under \"Skip files smaller than\": characters of text, short")
+    /// The units' column: as wide as the longest of the three, and the 40 points the English ones were given at
+    /// least. "Zeichen" took two lines in 40 points, "caracteres" three.
+    static let unitWidth: CGFloat = {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widest = [pixels, seconds, characters].map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max() ?? 0
+        return max(40, widest + 2)
+    }()
+
     static let most = 1e9
     /// What is kept of what was typed.
     static func kept(_ typed: Double) -> Double { typed.isNaN ? 0 : Swift.min(Swift.max(0, typed), most) }
@@ -1267,33 +1354,72 @@ private struct MinimumField: View {
                 .frame(width: 56)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: .textBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor)))
-            // Fixed width so the fields line up in a column ("px", "sec" and "chars" are different
+            // One width so the fields line up in a column ("px", "sec" and "chars" are different
             // lengths), and CENTRED in it - a leading-aligned unit sat hard against the box on one
             // row and adrift on the next. Vertical centring comes from the HStack, so the unit, the
             // number and the label all sit on one line.
-            Text(unit).foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .center)
+            Text(unit).foregroundStyle(.secondary).lineLimit(1)
+                .frame(width: Self.unitWidth, alignment: .center)
         }
     }
 }
 
-/// Search History preferences - what gets remembered, for how long, and a way to clear it.
-/// Mirrors how macOS surfaces recents/Smart Folders: an explicit recording mode, a time window,
-/// and a destructive clear that spares the user's explicit bookmarks.
-private struct HistoryTab: View {
+/// The language, how a search behaves, and what Omni remembers. The pane macOS apps open on: the language had no place
+/// in any of the eight tabs before 2026-12-30, the two search switches sat under Performance, and History was a tab of
+/// four rows.
+private struct GeneralTab: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var confirmClear = false
+    /// As the picker shows it: empty follows the system.
+    @State private var language = AppLanguage.chosen ?? ""
+
     var body: some View {
-        // TWO GROUPS: what the sidebar shows of the index (Recents), and what Omni remembers of
-        // searches. No paragraphs between them and no tooltip saying what a row is.
         Form {
-            Section("Index") {
+            // NO HEADER: one row, named by its own label. A language is read once, at launch, by AppKit and by every
+            // formatter, so a change waits for a restart: the row under it says so and does it, with no alert.
+            Section {
+                Picker("Language", selection: $language) {
+                    Text("System Default").tag("")
+                    Divider()
+                    ForEach(AppLanguage.codes, id: \.self) { Text(verbatim: AppLanguage.name($0)).tag($0) }
+                }
+                .onChange(of: language) { _, new in AppLanguage.choose(new.isEmpty ? nil : new) }
+                .accessibilityIdentifier("settings.language")
+                if AppLanguage.wouldRun(language.isEmpty ? nil : language) != AppLanguage.running {
+                    LabeledContent("Takes effect when Omni restarts") {
+                        Button("Restart Now") { Updater.relaunch() }
+                            .controlSize(.small)
+                            // Not under the benchmark: its run would end with the process.
+                            .disabled(model.isPaperRunning)
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                Toggle("Search as you type", isOn: Binding(
+                    get: { model.instantSearchEnabled },
+                    set: { model.instantSearchEnabled = $0 }
+                ))
+                .toggleStyle(.switch)
+                // Byte-identical copies always collapse - that can only ever be right. This governs
+                // the NEAR tier, which is a similarity judgement, so it stays switchable.
+                Toggle("Stack near-identical results", isOn: Binding(
+                    get: { model.groupNearDuplicates },
+                    set: { model.groupNearDuplicates = $0 }
+                ))
+                .toggleStyle(.switch)
+            } header: {
+                Text("Search")
+            }
+
+            // What the sidebar shows of the index (Recents), then what Omni remembers of searches. No paragraphs
+            // between them and no tooltip saying what a row is.
+            Section("History") {
                 Picker("Show recent items", selection: Binding(get: { model.recentsLimit },
                                                                set: { model.recentsLimit = $0 })) {
                     ForEach(AppModel.recentsLimits, id: \.self) { Text("\($0)").tag($0) }
                 }
-            }
-            Section("Search") {
                 Picker("Add searches to history", selection: Binding(get: { model.historyMode }, set: { model.historyMode = $0 })) {
                     ForEach(HistoryMode.allCases) { Text($0.title).tag($0) }
                 }
@@ -1329,7 +1455,8 @@ private struct HistoryTab: View {
     }
 }
 
-private struct IndexTab: View {
+/// The index: what it holds, how large it is and where it is kept. The models were here too until 2026-12-30.
+private struct StorageTab: View {
     @Environment(AppModel.self) private var model: AppModel
     var body: some View {
         Form {
@@ -1337,7 +1464,9 @@ private struct IndexTab: View {
                 Section {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Text(model.indexBuiltVariant.map { "Index made with \($0.title)" } ?? "Index made with an older version")
+                        Text(model.indexBuiltVariant.map {
+                            String(localized: "Index made with \($0.title)", comment: "Warning at the top of Settings > Storage: the index belongs to another size of the model. %@ is that size's name (\"Nano\", \"Small\")")
+                        } ?? String(localized: "Index made with an older version", comment: "Warning at the top of Settings > Storage: the index was made by an older version of Omni and is indexed again"))
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let v = model.indexBuiltVariant {
@@ -1380,8 +1509,10 @@ private struct IndexTab: View {
                             ProgressView(value: Double(m.done), total: Double(m.total)).progressViewStyle(.linear)
                             // The backfill phase cannot know what the fold will free, and reports
                             // 0 rather than a number it would have to take back: no size then.
-                            Text("\(Int(Double(m.done) / Double(m.total) * 100))%"
-                                 + (m.bytesToReclaim > 0 ? " \u{00B7} frees \(ByteSize.file(m.bytesToReclaim))" : ""))
+                            let percent = Int(Double(m.done) / Double(m.total) * 100)
+                            Text(m.bytesToReclaim > 0
+                                 ? String(localized: "\(percent)% \u{00B7} frees \(ByteSize.file(m.bytesToReclaim))", comment: "Beside the \"Optimizing storage\" bar in Settings > Storage: percent done, then the disk space it frees when it ends (\"40% \u{00B7} frees 1.2 GB\")")
+                                 : "\(percent)%")
                                 .foregroundStyle(.secondary).fixedSize()
                     }
                     // Polled while it is on screen: nothing else reports progress once indexing
@@ -1417,7 +1548,7 @@ private struct IndexTab: View {
                                    ? "\(model.indexSchemaVersion)"
                                    : "\(model.indexSchemaVersion) \u{2192} \(VectorStore.currentSchemaVersion)")
                 }
-                PathRow(title: "Location", path: model.dbPath) {
+                PathRow(title: String(localized: "Location", comment: "Row label in Settings: the folder something is kept in (the index, the model, the transcripts)"), path: model.dbPath) {
                     Button("Change\u{2026}") { pickDatabase() }
                         // isPaperRunning: the run captured the CURRENT index paths as the ones
                         // its filesystem must refuse to open, and a swap mid-run would move the
@@ -1425,46 +1556,8 @@ private struct IndexTab: View {
                         .disabled(model.isPaperRunning)
                 }
             }
-            Section {
-                EmbeddingModelRow()
-                AudioPartRow()
-
-                OCRModelRow()
-                DecisionModelRow()
-
-                if !model.modelPath.isEmpty {
-                    PathRow(title: "Location", path: model.modelPath) {
-                        Button("Change\u{2026}") { pickModel() }
-                            // As the picker above: a new folder reloads the engine the run or
-                            // the pass is holding.
-                            .disabled(model.isIndexing || model.isPaperRunning)
-                    }
-                }
-            } header: {
-                Text("Model")
-            }
-
         }
         .formStyle(.grouped)
-    }
-    private func pickModel() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true; panel.canChooseFiles = false
-        panel.prompt = "Choose"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        // Checked HERE, before the setting is written: an incomplete folder used to be saved, then
-        // passed over at load for whichever model the locator found, so Change appeared to do
-        // nothing at all.
-        let missing = ["model.safetensors", "config.json", "tokenizer.json"]
-            .filter { !FileManager.default.fileExists(atPath: url.appendingPathComponent($0).path) }
-        guard missing.isEmpty else {
-            let a = NSAlert()
-            a.messageText = "That folder doesn\u{2019}t contain a model"
-            a.informativeText = "Missing \(missing.joined(separator: ", "))"
-            a.runModal()
-            return
-        }
-        model.setModelDir(url)
     }
     /// Choosing a folder MOVES the index into it. It used to only repoint the setting, which
     /// silently abandoned the existing index and started reindexing from scratch - on a large
@@ -1472,7 +1565,7 @@ private struct IndexTab: View {
     private func pickDatabase() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false
-        panel.prompt = "Choose"
+        panel.prompt = String(localized: "Choose", comment: "Button of the file dialog that picks a folder (a verb)")
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let src = URL(fileURLWithPath: model.dbPath).deletingLastPathComponent()
@@ -1480,28 +1573,30 @@ private struct IndexTab: View {
         // Refuse BEFORE anything is copied and before the setting is touched.
         if let refusal = IndexRelocation.refusal(from: src, to: url, payload: payload) {
             let a = NSAlert()
-            a.messageText = "Can\u{2019}t use that folder"
+            a.messageText = String(localized: "Can\u{2019}t use that folder", comment: "Alert title: the folder chosen for the index or the transcripts cannot take them")
             a.informativeText = refusal
             a.runModal()
             return
         }
         let confirm = NSAlert()
-        confirm.messageText = "Move the index to \(url.lastPathComponent)?"
-        confirm.informativeText = "\(ByteSize.file(payload)) will be copied. The original is kept."
-        confirm.addButton(withTitle: "Move Index"); confirm.addButton(withTitle: "Cancel")
+        confirm.messageText = String(localized: "Move the index to \(url.lastPathComponent)?", comment: "Alert title after choosing a new folder for the index. %@ is the folder's name")
+        confirm.informativeText = String(localized: "\(ByteSize.file(payload)) will be copied. The original is kept.", comment: "Alert text under \"Move the index to ...?\". %@ is a size (\"12.4 GB\")")
+        confirm.addButton(withTitle: String(localized: "Move Index", comment: "Alert button: move the index to the chosen folder (a verb)"))
+        confirm.addButton(withTitle: String(localized: "Cancel", comment: "Alert button"))
         guard confirm.runModal() == .alertFirstButtonReturn else { return }
 
         Task { @MainActor in
             if let failure = await model.moveDatabaseDir(to: url) {
                 let a = NSAlert()
-                a.messageText = "The index was not moved"
+                a.messageText = String(localized: "The index was not moved", comment: "Alert title: moving the index to another folder failed; the reason follows")
                 a.informativeText = failure
                 a.runModal()
             } else {
                 let a = NSAlert()
-                a.messageText = "Index moved"
-                a.informativeText = "Original: \(src.path)"
-                a.addButton(withTitle: "OK"); a.addButton(withTitle: "Show Original")
+                a.messageText = String(localized: "Index moved", comment: "Alert title: the index is in its new folder now")
+                a.informativeText = String(localized: "Original: \(src.path)", comment: "Alert text under \"Index moved\": where the old copy of the index was left. %@ is a folder's path")
+                a.addButton(withTitle: String(localized: "OK", comment: "Alert button"))
+                a.addButton(withTitle: String(localized: "Show Original", comment: "Alert button under \"Index moved\": show the old copy of the index in the Finder"))
                 if a.runModal() == .alertSecondButtonReturn {
                     NSWorkspace.shared.activateFileViewerSelecting([src])
                 }
@@ -1523,7 +1618,7 @@ private struct OCRModelRow: View {
         // No Remove button once it is here. Deleting four gigabytes is something a person does where
         // they can see what they are deleting; the folder is watched, so this row is right whether it
         // goes from here or from the Finder.
-        OptionalModelRow(title: "OCR model", name: "jina-ocr-v1", installed: !model.ocrInstalled.isEmpty,
+        OptionalModelRow(title: String(localized: "OCR model", comment: "Row label in Settings > Models: the model that transcribes scanned pages"), name: "jina-ocr-v1", installed: !model.ocrInstalled.isEmpty,
                          download: model.ocrDownload) { model.downloadOCRModel() }
             .task { model.refreshOCRInstalled() }
     }
@@ -1537,10 +1632,10 @@ private struct DecisionModelRow: View {
     var body: some View {
         Group {
             if DecisionModelCatalog.runsHere || model.decisionInstalled {
-                OptionalModelRow(title: "Decision model", name: DecisionModelCatalog.modelID, installed: model.decisionInstalled,
+                OptionalModelRow(title: String(localized: "Decision model", comment: "Row label in Settings > Models: the model that answers yes-or-no questions for agents"), name: DecisionModelCatalog.modelID, installed: model.decisionInstalled,
                                  download: model.decisionDownload) { model.downloadDecisionModel() }
             } else {
-                LabeledContent("Decision model", value: "Needs \(DecisionModelCatalog.minimumMemoryGB) GB of memory")
+                LabeledContent("Decision model", value: String(localized: "Needs \(DecisionModelCatalog.minimumMemoryGB) GB of memory", comment: "Value of the Decision model row in Settings > Models on a Mac with too little memory. The number is whole gigabytes"))
             }
         }
         .task { model.refreshDecisionInstalled() }
@@ -1579,7 +1674,7 @@ private struct AudioPartRow: View {
 
     var body: some View {
         if model.lacksAudioPart {
-            OptionalModelRow(title: "Audio and video part", name: "", installed: false, download: model.audioDownload, action: model.downloadAudioPart)
+            OptionalModelRow(title: String(localized: "Audio and video part", comment: "Row label in Settings > Models: the part of the embedding model that hears, not downloaded yet"), name: "", installed: false, download: model.audioDownload, action: model.downloadAudioPart)
                 .help("\(ByteSize.file(model.modelVariant.audioBytes)). Omni downloads it when a folder holds a recording or a video.")
         }
     }
@@ -1593,7 +1688,7 @@ private struct EmbeddingModelRow: View {
 
     var body: some View {
         if model.embeddingDownload.running {
-            ModelDownloadProgress(title: "Embedding model", download: model.embeddingDownload)
+            ModelDownloadProgress(title: String(localized: "Embedding model", comment: "Row label in Settings > Models: the model that search and indexing run on"), download: model.embeddingDownload)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
@@ -1618,15 +1713,66 @@ private struct EmbeddingModelRow: View {
     }
 }
 
-/// What the OCR model is asked to do. The model itself lives in Storage, beside the embedding
-/// model, because that is where its four and a half gigabytes are - and its row is here too, the
-/// same view: someone who opens the OCR tab to turn transcription on found no model and no way to
-/// get one (review 2026-11-01).
-private struct OCRTab: View {
+/// Which models Omni runs, where the embedding model runs, and what each is asked to do. One pane since 2026-12-30: the
+/// Neural Engine switch was under Performance, the downloads under Storage, tagging under Content, and the OCR model's
+/// two options in a tab of their own, where someone who opened it to turn transcription on found no model (review
+/// 2026-11-01).
+private struct ModelsTab: View {
+    @Environment(AppModel.self) private var model: AppModel
     @State private var batch = OCRSession.Settings.batchWidth
 
     var body: some View {
         Form {
+            Section {
+                EmbeddingModelRow()
+                AudioPartRow()
+                // Where the model runs (Han, 2026-10-22; the comparison grid removed 2026-10-23).
+                Toggle("Use the Neural Engine (ANE)", isOn: Binding(get: { model.computeUnit == .neuralEngine },
+                                                                    set: { model.computeUnit = $0 ? .neuralEngine : .gpu }))
+                    .toggleStyle(.switch)
+                    // Not mid-benchmark: the run measures the unit it started on. Never on where there
+                    // is no Neural Engine; always off, even after a build that failed.
+                    .disabled(model.isPaperRunning || (model.computeUnit == .gpu && !model.neuralEngineAvailable))
+                    .accessibilityIdentifier("ane.switch")
+                switch model.neuralEngineStatus {
+                case .preparing(let build):
+                    // The one-time build: every program compiled for this Mac's Neural Engine.
+                    HStack(spacing: 8) {
+                        Text(ComputeUnitFacts.buildLine(build)).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer(minLength: 8)
+                        ProgressView(value: build.fraction).frame(width: 110)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("ane.preparing")
+                case .unavailable:
+                    Text("Not available on this Mac").foregroundStyle(.secondary)
+                case .off, .ready:
+                    if model.phase == .ready && !model.neuralEngineAvailable { Text("Not available on this Mac").foregroundStyle(.secondary) }
+                }
+                if !model.modelPath.isEmpty {
+                    PathRow(title: String(localized: "Location", comment: "Row label in Settings: the folder something is kept in (the index, the model, the transcripts)"), path: model.modelPath) {
+                        Button("Change\u{2026}") { pickModel() }
+                            // As the picker above: a new folder reloads the engine the run or
+                            // the pass is holding.
+                            .disabled(model.isIndexing || model.isPaperRunning)
+                    }
+                }
+            } header: {
+                Text("Embedding")
+            }
+
+            Section {
+                Toggle("Generate tags", isOn: Binding(
+                    get: { model.imageTagsEnabled },
+                    set: { model.imageTagsEnabled = $0 }
+                ))
+                .toggleStyle(.switch)
+            } header: {
+                Text("Image & video tagging")
+            }
+
+            // One group for the model, what it is asked to do and the transcripts it has made: the folder and its
+            // Change button are on the pane, since a cache whose place cannot be seen is a folder that only grows.
             Section {
                 OCRModelRow()
                 Picker("Pages at once", selection: $batch) {
@@ -1635,33 +1781,55 @@ private struct OCRTab: View {
                     ForEach([8, 12, 16, 24, 32], id: \.self) { Text("\($0)").tag($0) }
                 }
                 .onChange(of: batch) { _, new in OCRSession.Settings.batchWidth = new }
+                OCRCacheRows()
             } header: {
-                Text("Transcription")
+                Text("OCR")
             }
 
-            OCRCacheSection()
-
+            Section {
+                DecisionModelRow()
+            } header: {
+                Text("Decision")
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func pickModel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false
+        panel.prompt = String(localized: "Choose", comment: "Button of the file dialog that picks a folder (a verb)")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Checked HERE, before the setting is written: an incomplete folder used to be saved, then
+        // passed over at load for whichever model the locator found, so Change appeared to do
+        // nothing at all.
+        let missing = ["model.safetensors", "config.json", "tokenizer.json"]
+            .filter { !FileManager.default.fileExists(atPath: url.appendingPathComponent($0).path) }
+        guard missing.isEmpty else {
+            let a = NSAlert()
+            a.messageText = String(localized: "That folder doesn\u{2019}t contain a model", comment: "Alert title after choosing a folder for the embedding model")
+            a.informativeText = String(localized: "Missing \(missing.joined(separator: ", "))", comment: "Alert text under \"That folder doesn't contain a model\". %@ is a list of file names (\"model.safetensors, config.json\")")
+            a.runModal()
+            return
+        }
+        model.setModelDir(url)
     }
 }
 
 /// Transcripts already produced, kept as Markdown so the same page is never decoded twice.
-///
-/// The folder and the Clear button are on the pane, not behind a disclosure: a cache whose
-/// location cannot be seen and whose contents cannot be removed is a folder that only grows.
-private struct OCRCacheSection: View {
+/// Rows of Models > OCR.
+private struct OCRCacheRows: View {
     @Environment(AppModel.self) private var model: AppModel
     @State private var enabled = OCRCache.isEnabled
     @State private var folder = OCRCache.directory
     @State private var moving = false
 
     var body: some View {
-        Section {
+        Group {
             Toggle("Reuse saved transcripts", isOn: $enabled)
                 .onChange(of: enabled) { _, new in OCRCache.isEnabled = new }
 
-            PathRow(title: "Location", path: folder.path, reveal: {
+            PathRow(title: String(localized: "Location", comment: "Row label in Settings: the folder something is kept in (the index, the model, the transcripts)"), path: folder.path, reveal: {
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             }) {
@@ -1669,8 +1837,6 @@ private struct OCRCacheSection: View {
                 Button(moving ? "Moving\u{2026}" : "Change\u{2026}") { choose() }
                     .disabled(moving || model.ocrRunActive)
             }
-        } header: {
-            Text("Cache")
         }
     }
 
@@ -1680,7 +1846,7 @@ private struct OCRCacheSection: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.directoryURL = folder
-        panel.prompt = "Choose"
+        panel.prompt = String(localized: "Choose", comment: "Button of the file dialog that picks a folder (a verb)")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // MOVE the transcripts, don't just repoint. Leaving them behind strands files nothing will
         // read or clear, and makes the next open re-transcribe pages that were already done.
@@ -1689,7 +1855,7 @@ private struct OCRCacheSection: View {
         let payload = OCRCache.storedBytes()
         if let refusal = IndexRelocation.refusal(from: folder, to: url, payload: payload) {
             let a = NSAlert()
-            a.messageText = "Can\u{2019}t use that folder"
+            a.messageText = String(localized: "Can\u{2019}t use that folder", comment: "Alert title: the folder chosen for the index or the transcripts cannot take them")
             a.informativeText = refusal
             a.runModal()
             return
@@ -1709,7 +1875,7 @@ private struct OCRCacheSection: View {
             moving = false
             if let error = result {
                 let a = NSAlert()
-                a.messageText = "The transcripts were not moved"
+                a.messageText = String(localized: "The transcripts were not moved", comment: "Alert title: moving the saved OCR transcripts to another folder failed; the reason follows")
                 a.informativeText = error.localizedDescription
                 a.runModal()
             } else {
@@ -1750,7 +1916,7 @@ private struct FolderPolicyRow: View {
             Text(((dir as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
                 .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             Spacer(minLength: 8)
-            Text("\(rules) rule\(rules == 1 ? "" : "s")").foregroundStyle(.secondary).fixedSize()
+            Text("\(rules) rules", comment: "Plural. One: \"1 rule\". How many ignore rules a folder's own .omniignore file holds, in Settings > Files").foregroundStyle(.secondary).fixedSize()
             RevealButton(action: reveal)
         }
         .help(dir)

@@ -85,7 +85,7 @@ extension AppModel {
         let t = Task { [weak self] in
             let hits: [SearchHit]?
             var why: String?
-            do { hits = try await work() } catch { hits = nil; why = LinkController.describe(error) }
+            do { hits = try await work() } catch { hits = nil; why = LinkController.describe(error, localized: true) }
             guard !Task.isCancelled else { return }
             await MainActor.run { self?.remoteArrived(peer, hits, failure: why, token: token) }
         }
@@ -206,7 +206,8 @@ extension AppModel {
             } catch {
                 guard link.remoteOpenToken == token else { return }   // cancelled by a newer one
                 let name = (remote as NSString).lastPathComponent
-                remoteError = "Couldn\u{2019}t open \u{201C}\(name)\u{201D}. \(LinkController.describe(error))"
+                remoteError = String(localized: "Couldn\u{2019}t open \u{201C}\(name)\u{201D}. \(LinkController.describe(error, localized: true))",
+                                     comment: "Alert when a linked Mac's file could not be fetched; the file's name, then a sentence that says why")
             }
         }
     }

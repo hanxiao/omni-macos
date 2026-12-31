@@ -394,7 +394,7 @@ Output is sharded under 1.9 GB per file (a GitHub release asset is capped at 2 G
 first and learns the shard count from it, so a re-sharded build needs no app change.
 
 Installed variants live in `~/Library/Application Support/Omni/ocr/<variant>/`. Nothing downloads
-them automatically - Settings > Storage > OCR model is the only path, and Remove is the only way
+them automatically - Settings > Models > OCR model is the only path, and Remove is the only way
 they are deleted.
 
 ## Reproducing the gate

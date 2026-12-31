@@ -195,12 +195,12 @@ enum DropRouter {
             if !usable.isEmpty { ocr.open(urls: usable); return true }
         }
         // A drop that fails later, a promise or a download, says so too: this pane has no other word.
-        let failed: @MainActor () -> Void = { [ocr] in if toOCR { ocr.reject("That file couldn\u{2019}t be fetched.") } }
+        let failed: @MainActor () -> Void = { [ocr] in if toOCR { ocr.reject(String(localized: "That file couldn\u{2019}t be fetched.", comment: "OCR pane, notice: a file dragged from a browser could not be downloaded or was never written")) } }
         if let pb, DropIntake.read(pb, accepts: accepts, wantsText: !toOCR, failed: failed, handle: handle) { return true }
         if DropIntake.read(providers: providers, accepts: accepts, wantsText: !toOCR, handle: handle) { return true }
         // Only the transcription pane says so. A search surface that ignores an unusable drag is
         // behaving normally; a transcription pane that swallows one looks broken.
-        if toOCR { ocr.reject("Unsupported file type.") }
+        if toOCR { ocr.reject(String(localized: "Unsupported file type.", comment: "OCR pane, notice: what was dropped or pasted is not a PDF or an image it can transcribe")) }
         return false
     }
 }

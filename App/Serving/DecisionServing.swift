@@ -12,7 +12,7 @@ enum DecisionServing {
     }
 
     static let notInstalled = Failure(status: 503, code: "SERVICE_UNAVAILABLE",
-                                      message: "the decision model is not installed; download it in Omni's Settings > Storage")
+                                      message: "the decision model is not installed; download it in Omni's Settings > Models")
     static let tooSmall = Failure(status: 503, code: "SERVICE_UNAVAILABLE",
                                   message: "the decision model needs a Mac with \(DecisionModelCatalog.minimumMemoryGB) GB of memory or more")
 

@@ -60,7 +60,7 @@ struct PhotoSourcePicker: View {
             List {
                 Section {
                     Toggle(isOn: $wholeLibrary) {
-                        row(title: PhotoLibrary.Source.all.title, count: libraryCount, symbol: "photo.on.rectangle.angled")
+                        row(title: PhotoLibrary.Source.all.shownTitle, count: libraryCount, symbol: "photo.on.rectangle.angled")
                     }
                     .disabled(alreadyAdded.contains(PhotoLibrary.Source.allID))
                 }
@@ -123,19 +123,27 @@ struct PhotoSourcePicker: View {
     }
 
     private var summary: String {
-        if loading { return "Reading your library\u{2026}" }
-        if libraryCovered { return "Library already indexed" }
-        if !model.photoKindsEnabled { return "Images and Videos will be turned on" }
+        if loading { return String(localized: "Reading your library\u{2026}", comment: "Add Photos sheet, footer: the Photos library's albums are being read") }
+        if libraryCovered { return String(localized: "Library already indexed", comment: "Add Photos sheet, footer: the whole Photos library is already a source, nothing can be added") }
+        if !model.photoKindsEnabled {
+            return String(localized: "Images and Videos will be turned on", comment: "Add Photos sheet, footer: adding photos switches the Images and Videos file types back on in Settings > Files")
+        }
         // Picking the whole library makes every album redundant - the same rule the model applies
         // when the sources are saved, said here so the greyed-out album list is not a mystery.
         if wholeLibrary {
-            let n = "\(libraryCount.formatted()) photos and videos"
-            return albums.isEmpty ? n : n + ", covering every album"
+            return albums.isEmpty
+                ? String(localized: "\(libraryCount) photos and videos",
+                         comment: "Plural. One: \"1 photo or video\". Add Photos sheet, footer: how many items the whole Photos library holds")
+                : String(localized: "\(libraryCount) photos and videos, covering every album",
+                         comment: "Plural. One: \"1 photo or video, covering every album\". Add Photos sheet, footer: how many items the whole Photos library holds; choosing it makes each album redundant")
         }
         let picked = chosen.subtracting(alreadyAdded)
-        guard !picked.isEmpty else { return "Nothing selected" }
+        guard !picked.isEmpty else { return String(localized: "Nothing selected", comment: "Add Photos sheet, footer: no album is ticked") }
         let n = albums.filter { picked.contains($0.id) }.reduce(0) { $0 + $1.count }
-        return "\(picked.count) album\(picked.count == 1 ? "" : "s"), \(n.formatted()) items"
+        // Two counts, each with a plural of its own, so a key each, and a third that puts them in the language's order.
+        let albumCount = String(localized: "\(picked.count) albums", comment: "Plural. One: \"1 album\". Add Photos sheet, footer: how many albums are ticked; it is followed by the number of items in them")
+        let itemCount = String(localized: "\(n) items", comment: "Plural. One: \"1 item\". Add Photos sheet, footer: how many photos and videos the ticked albums hold; it follows the number of albums")
+        return String(localized: "\(albumCount), \(itemCount)", comment: "Add Photos sheet, footer: the first placeholder is the number of ticked albums (\"2 albums\"), the second the number of items in them (\"340 items\")")
     }
 
     private func load() async {

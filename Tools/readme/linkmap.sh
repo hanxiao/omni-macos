@@ -65,7 +65,8 @@ launch() {
     -omni.link.bonjour NO -omni.link.port $4 -omni.link.name "$2" -omni.link.model "$3" -omni.link.tellsAddresses NO \
     -omni.link.relay NO -omni.link.auto NO -omni.clipboard.enabled NO \
     -omni.computeUnit gpu -omni.computeChoicePending NO -omni.benchmark.shareResults NO \
-    -omni.ocr.cache.dir "$d/ocr" -omni.stderrFile "$d/stderr.log" -NSAppSleepDisabled YES -ApplePersistenceIgnoreState YES
+    -omni.ocr.cache.dir "$d/ocr" -omni.stderrFile "$d/stderr.log" -NSAppSleepDisabled YES -ApplePersistenceIgnoreState YES \
+    -AppleLanguages "(en)" -AppleLocale en_US   # the README's pictures are English on any Mac, and the recorder finds "Linked Macs"
   local pid=
   for i in {1..60}; do pid=$(pgrep -f -- "-omni.dbDir $d/index" | head -1) && [[ -n $pid ]] && break; sleep 0.25; done
   [[ -n $pid ]] || { echo "$1 did not start" >&2; exit 1; }

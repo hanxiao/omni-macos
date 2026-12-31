@@ -37,18 +37,20 @@ struct AboutView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Omni")
+            .accessibilityLabel(Text(verbatim: "Omni"))
             .accessibilityIdentifier("about.logo")
 
             AboutLink(url: Self.sponsor) { HStack(spacing: 4) { Image(systemName: "cup.and.saucer.fill"); Text("Sponsor") } }
                 .padding(.top, 6)
                 .accessibilityIdentifier("about.sponsor")
 
-            Text("Omni").font(.headline).padding(.top, 12)
-            Text("Version \(Self.version)" + (model.developerMode ? ", developer mode" : ""))
+            Text(verbatim: "Omni").font(.headline).padding(.top, 12)
+            Text(model.developerMode
+                 ? String(localized: "Version \(Self.version), developer mode", comment: "About Omni, under the app's name, with developer mode on. %@ is the version (\"0.25.4\")")
+                 : String(localized: "Version \(Self.version)", comment: "About Omni, under the app's name. %@ is the version (\"0.25.4\")"))
                 .font(.subheadline).padding(.top, 2)
                 .accessibilityIdentifier("about.version")
-            AboutLink(url: URL(string: "https://hanxiao.io/omni/")!) { Text("hanxiao.io/omni") }
+            AboutLink(url: URL(string: "https://hanxiao.io/omni/")!) { Text(verbatim: "hanxiao.io/omni") }
                 .padding(.top, 12)
             if !Self.copyright.isEmpty {
                 Text(Self.copyright).font(.caption).foregroundStyle(.secondary).padding(.top, 12)
@@ -110,7 +112,7 @@ enum AboutWindow {
         // The system panel's chrome: a bare title bar over the content, close alone enabled.
         win.styleMask = [.titled, .closable, .fullSizeContentView]
         win.hidesOnDeactivate = false   // a panel's default; the system's About stays up
-        win.title = "About Omni"
+        win.title = String(localized: "About Omni", comment: "Title of the About window: not drawn, read by VoiceOver")
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true

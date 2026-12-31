@@ -5,7 +5,7 @@ Mac's GPU. Given a state (a text or JSON) and questions about it, the model retu
 every allowed answer. It generates nothing: the answer is read at the prompt's last token by a head
 that knows 267 markers and no words.
 
-It is an optional add-on: downloaded only when asked for (the first-run screen or Settings > Storage), and used only by `decide` (MCP and
+It is an optional add-on: downloaded only when asked for (the first-run screen or Settings > Models), and used only by `decide` (MCP and
 the command line) and `/v1/decisions`. It is not on the indexing or search path.
 
 | file | what |

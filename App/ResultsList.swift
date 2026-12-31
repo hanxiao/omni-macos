@@ -543,7 +543,7 @@ struct ResultsList<Footer: View>: View {
             let stack = model.groups.first(where: { $0.id == path && $0.isStack })
             if let group = stack {
                 Button { toggleStack(group.id) } label: {
-                    Label("\(model.expandedStacks.contains(group.id) ? "Hide" : "Show") \(group.reason.counted(group.count - 1))",
+                    Label(group.reason.foldTitle(group.count - 1, open: model.expandedStacks.contains(group.id)),
                           systemImage: "square.stack.3d.down.right")
                 }
                 Button { model.selectPaths(group.paths) } label: {
@@ -555,7 +555,7 @@ struct ResultsList<Footer: View>: View {
             // exactly these items, in this order. Only what is specific to a ranked result list
             // stays here - the stack block above, and the passages slot below.
             FileMenuItems(path: path, kind: hit.fileKind, showsSelectAll: true,
-                          trashAll: stack.map { g in ("Move All \(g.reason.counted(g.count)) to Trash", { model.moveToTrash(g.paths) }) }) {
+                          trashAll: stack.map { g in (g.reason.trashAllTitle(g.count), { model.moveToTrash(g.paths) }) }) {
                 // Per-chunk breakdown (pages of a PDF, passages of a long doc) - only for files
                 // that actually have several chunks. The list expands inline; the grid opens a
                 // popover.
@@ -796,7 +796,7 @@ extension ResultRow {
             let location = PhotoActions.location(hit.path, sources: model.photoSources)
             Text((location as NSString).lastPathComponent).help(location)
         case .dimensions:
-            Text(hit.width > 0 && hit.height > 0 ? "\(hit.width)\u{00D7}\(hit.height)" : "")
+            Text(verbatim: hit.width > 0 && hit.height > 0 ? "\(hit.width.formatted())\u{00D7}\(hit.height.formatted())" : "")
         case .duration:
             Text(hit.duration > 0 ? formatDuration(hit.duration) : "")
         case .size:
@@ -804,7 +804,7 @@ extension ResultRow {
         case .dateModified:
             Text(hit.modified > 0 ? Date(timeIntervalSince1970: hit.modified).formatted(date: .abbreviated, time: .shortened) : "")
         case .dateIndexed, .dateAdded, .filesIndexed:
-            Text("")
+            Text(verbatim: "")
         case .relevance:
             Text(scoreText(hit.score))
         }
@@ -869,7 +869,7 @@ struct PassagesView: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         if !p.locator.isEmpty {
-                            Text(p.locator).font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
+                            Text(Locator.display(p.locator)).font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
                         }
                         if !p.snippet.isEmpty, p.snippet != fileName {
                             Text(Self.wholeWords(p.snippet))
@@ -956,7 +956,7 @@ struct ResultGridItem: View {
                             }
                             // Match position inside the file (page/line), mirroring the score chip.
                             if !hit.locator.isEmpty {
-                                Text(hit.locator).font(.caption2.monospacedDigit()).foregroundStyle(.primary)
+                                Text(Locator.display(hit.locator)).font(.caption2.monospacedDigit()).foregroundStyle(.primary)
                                     .padding(.horizontal, 5).padding(.vertical, 2)
                                     .mediaBadge().padding(5)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -967,7 +967,7 @@ struct ResultGridItem: View {
                                 Button { onToggleStack?() } label: {
                                     HStack(spacing: 3) {
                                         Image(systemName: stackOpen ? "chevron.down" : "square.stack.3d.down.right.fill")
-                                        Text("\(stack.count)").monospacedDigit()
+                                        Text(stack.count.formatted()).monospacedDigit()
                                     }
                                     .font(.caption2)
                                     .foregroundStyle(.primary)
@@ -1046,9 +1046,23 @@ struct ResultGridItem: View {
 }
 
 extension ResultGroup.Reason {
-    /// "3 Copies", or "3 Similar Files": what is not byte for byte the same is not a copy, least of all
-    /// on the way to the Trash.
-    func counted(_ n: Int) -> String { self == .exact ? "\(n) \(n == 1 ? "Copy" : "Copies")" : "\(n) Similar File\(n == 1 ? "" : "s")" }
+    /// "Show 3 Copies", or "Show 3 Similar Files": what is not byte for byte the same is not a copy, least of all
+    /// on the way to the Trash. A whole sentence for each, so a language puts the count and the verb where it does.
+    func foldTitle(_ n: Int, open: Bool) -> String {
+        switch (self == .exact, open) {
+        case (true, true): return String(localized: "Hide \(n) Copies", comment: "Plural. One: \"Hide 1 Copy\". Context menu of a stacked result: fold the stack of byte-identical copies again")
+        case (true, false): return String(localized: "Show \(n) Copies", comment: "Plural. One: \"Show 1 Copy\". Context menu of a stacked result: unfold the byte-identical copies under it")
+        case (false, true): return String(localized: "Hide \(n) Similar Files", comment: "Plural. One: \"Hide 1 Similar File\". Context menu of a stacked result: fold the stack of near-identical files again")
+        case (false, false): return String(localized: "Show \(n) Similar Files", comment: "Plural. One: \"Show 1 Similar File\". Context menu of a stacked result: unfold the near-identical files under it")
+        }
+    }
+
+    /// "Move All 3 Copies to Trash": the whole stack, of two files or more.
+    func trashAllTitle(_ n: Int) -> String {
+        self == .exact
+            ? String(localized: "Move All \(n) Copies to Trash", comment: "Context menu of a stacked result: every byte-identical copy in the stack; the count is 2 or more")
+            : String(localized: "Move All \(n) Similar Files to Trash", comment: "Context menu of a stacked result: every near-identical file in the stack; the count is 2 or more")
+    }
 }
 
 /// The count control on a stacked row: "3 copies" / "3 similar", clickable to open the stack.
@@ -1060,7 +1074,8 @@ extension ResultRow {
             HStack(spacing: 3) {
                 Image(systemName: stackOpen ? "chevron.down" : "square.stack.3d.down.right.fill")
                     .font(.caption2)
-                Text(stack.reason == .exact ? "\(stack.count) copies" : "\(stack.count) similar")
+                Text(stack.reason == .exact ? "\(stack.count) copies" : "\(stack.count) similar",
+                     comment: "Badge on a result that stands for a stack: how many byte-identical copies, or how many near-identical files, it holds (2 or more)")
                     .font(.caption).monospacedDigit()
             }
             .padding(.horizontal, 6).padding(.vertical, 1)
@@ -1149,7 +1164,7 @@ struct MediaInfoLabel: View {
         if let text = stored ?? loaded {
             HStack(spacing: 5) {
                 Text(text)
-                if separator { Text("\u{00B7}") }
+                if separator { Text(verbatim: "\u{00B7}") }
             }
         } else if isMedia {
             // Legacy row with no stored metadata: read the header once, cached.
@@ -1191,7 +1206,7 @@ struct KindGlyph: View {
     }
 }
 
-private func scoreText(_ score: Float) -> String { String(format: "%.0f%%", max(0, min(1, score)) * 100) }
+private func scoreText(_ score: Float) -> String { Amount.percent(Double(score)) }
 
 
 
@@ -1405,27 +1420,45 @@ extension SearchHit {
     /// name, or by an identifier it contains (`via`).
     var matchReason: String {
         switch via {
-        case .name: return "File name"
-        case .identifier(let id): return "Contains \(id)"
+        case .name: return String(localized: "File name", comment: "Match column of a result: the file was found by its name")
+        case .identifier(let id): return String(localized: "Contains \(id)", comment: "Match column of a result: the file contains this identifier, e.g. \"Contains INV-2041\"")
         case .content: break
         }
-        let at = locator.isEmpty ? "" : " at \(locator)"
+        // The place as the index keeps it ("Page 3", "4:00"), in the app's language. One sentence with it, never a
+        // word and the place side by side: a language orders them.
+        let place = Locator.display(locator)
         switch kind {
         // A video of one segment (up to 4 minutes) is embedded whole, so its match has no moment:
         // "Video", not "Frame", which read as one particular frame. Longer ones match a segment.
-        case FileKind.video.rawValue: return locator.isEmpty ? "Video" : "Frame" + at
-        case FileKind.audio.rawValue: return (fileKind == FileKind.video.rawValue ? "Speech" : "Audio") + at
+        case FileKind.video.rawValue:
+            return locator.isEmpty ? String(localized: "Video", comment: "Match column of a result: a short video matched as a whole")
+                                   : String(localized: "Frame at \(place)", comment: "Match column of a result: what is seen in a video matched at this time, e.g. \"Frame at 4:00\"")
+        case FileKind.audio.rawValue:
+            if fileKind == FileKind.video.rawValue {
+                return locator.isEmpty ? String(localized: "Speech", comment: "Match column of a result: what is said in a video matched")
+                                       : String(localized: "Speech at \(place)", comment: "Match column of a result: what is said in a video matched at this time, e.g. \"Speech at 4:00\"")
+            }
+            return locator.isEmpty ? String(localized: "Audio", comment: "Match column of a result: a recording's sound matched")
+                                   : String(localized: "Audio at \(place)", comment: "Match column of a result: a recording's sound matched at this time, e.g. \"Audio at 4:00\"")
         case FileKind.image.rawValue:
             // A shot is a frame of the screen recording, not a picture file.
-            if ResultPath.showsShot(path) { return "Screen recording" }
-            return locator.isEmpty ? "Picture" : locator
+            if ResultPath.showsShot(path) { return String(localized: "Screen recording", comment: "Match column of a result: a frame of Omni's screenshot history matched by what it shows") }
+            return locator.isEmpty ? String(localized: "Picture", comment: "Match column of a result: an image matched by what it shows") : place
         case FileKind.scan.rawValue:
             // A deck's slide or a workbook's sheet found by its picture: where, as its text says it.
-            if fileKind == FileKind.text.rawValue { return locator.isEmpty ? "Page" : locator }
-            return locator.isEmpty ? "Scanned page" : "Scanned " + locator.lowercased()
+            if fileKind == FileKind.text.rawValue { return locator.isEmpty ? String(localized: "Page", comment: "Match column of a result: a document's page matched by its picture") : place }
+            if locator.isEmpty { return String(localized: "Scanned page", comment: "Match column of a result: a scanned page matched by its picture") }
+            // A scan's place is a page of its PDF ("Page 3", as the index keeps it).
+            if let page = ChunkPreview.pageIndex(fromLocator: locator) {
+                return String(localized: "Scanned page \(page + 1)", comment: "Match column of a result: this page of a scanned PDF matched by its picture, e.g. \"Scanned page 3\"")
+            }
+            return place
         default:
-            if fileKind == FileKind.image.rawValue { return ResultPath.showsShot(path) ? "Words on screen" : "Words in the image" }
-            return locator.isEmpty ? "Text" : locator
+            if fileKind == FileKind.image.rawValue {
+                return ResultPath.showsShot(path) ? String(localized: "Words on screen", comment: "Match column of a result: text read from a screenshot of the screen history matched")
+                                                  : String(localized: "Words in the image", comment: "Match column of a result: text read from a picture matched")
+            }
+            return locator.isEmpty ? String(localized: "Text", comment: "Match column of a result: the file's text matched, with no particular place") : place
         }
     }
 

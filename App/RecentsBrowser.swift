@@ -29,7 +29,9 @@ struct RecentsBrowser: View {
                 Spacer(); ProgressView().controlSize(.small); Spacer()
             } else if items.isEmpty {
                 Spacer()
-                CenteredStatus(symbol: CenteredStatus.moleCurious, title: "No recent items", subtitle: "")
+                CenteredStatus(symbol: CenteredStatus.moleCurious,
+                               title: String(localized: "No recent items", comment: "Empty state of Recents: nothing has been indexed lately"),
+                               subtitle: "")
                 Spacer()
             } else if model.viewMode == .grid {
                 gridBody
@@ -196,7 +198,7 @@ struct RecentsBrowser: View {
             // Recents spans every source, and two notes.md from two projects were otherwise the
             // same row twice. The whole path is on hover.
             Text(Self.folderName(item.path))
-                .help(item.path.hasPrefix("photos://") ? "Photos"
+                .help(item.path.hasPrefix("photos://") ? String(localized: "Photos", comment: "Where a photo of the Photos library is kept, in place of a folder's name: the Photos app")
                       : (item.path as NSString).deletingLastPathComponent)
         case .kind: Text(FileKind(rawValue: item.kind)?.singular ?? "--")
         case .dateIndexed:
@@ -204,7 +206,7 @@ struct RecentsBrowser: View {
                  ? Date(timeIntervalSince1970: item.indexedAt).formatted(date: .abbreviated, time: .shortened)
                  : "--")
         case .size: Text(ByteSize.file(item.size))
-        default: Text("--")
+        default: Text(verbatim: "--")
         }
     }
 
@@ -216,7 +218,7 @@ struct RecentsBrowser: View {
     }
 
     private static func folderName(_ path: String) -> String {
-        if path.hasPrefix("photos://") { return "Photos" }
+        if path.hasPrefix("photos://") { return String(localized: "Photos", comment: "Where a photo of the Photos library is kept, in place of a folder's name: the Photos app") }
         return ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
     }
 

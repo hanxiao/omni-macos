@@ -244,9 +244,9 @@ struct ContentView: View {
         case .failed(let msg):
             EngineFailedView(message: msg)
         case .waitingForIndex(let why):
-            IndexWaitingView(message: why)
+            IndexWaitingView(message: EngineText.shown(why))
         case .repairingIndex:
-            IndexWaitingView(message: "Checking the index\u{2026}")
+            IndexWaitingView(message: String(localized: "Checking the index\u{2026}", comment: "Launch screen, under \"Waiting for the index\": Omni is checking its index and repairing it if needed"))
         case .indexNewer:
             IndexNewerView()
         case .ready:
@@ -361,19 +361,22 @@ struct ContentView: View {
             } else if showsClipboardOff {
                 // The one status screen with a subtitle: it asks for a turn-on, and the title alone
                 // does not say what turning it on gets you.
-                CenteredStatus(symbol: CenteredStatus.moleSleep, title: "Clipboard history is off",
-                               subtitle: "Saves the text and images you copy so you can search them.",
-                               action: ("Turn On", { model.setClipboardEnabled(true) }),
+                CenteredStatus(symbol: CenteredStatus.moleSleep,
+                               title: String(localized: "Clipboard history is off", comment: "Empty state title, shown when the sidebar's Clipboard row is opened while clipboard history is turned off"),
+                               subtitle: String(localized: "Saves the text and images you copy so you can search them.", comment: "Empty state subtitle under \"Clipboard history is off\": what turning clipboard history on does"),
+                               action: (String(localized: "Turn On", comment: "Button on an empty state: turns on the feature the screen says is off (clipboard history, screenshots)"), { model.setClipboardEnabled(true) }),
                                prominent: true)
             } else if showsScreenshotsOff {
-                CenteredStatus(symbol: CenteredStatus.moleSleep, title: "Screenshots are off",
-                               subtitle: "Takes a screenshot when you use the Mac, so you can search what was on screen.",
-                               action: ("Turn On", { model.setScreenshotsEnabled(true) }),
+                CenteredStatus(symbol: CenteredStatus.moleSleep,
+                               title: String(localized: "Screenshots are off", comment: "Empty state title, shown when the sidebar's Screenshots row is opened while the screenshot history is turned off"),
+                               subtitle: String(localized: "Takes a screenshot when you use the Mac, so you can search what was on screen.", comment: "Empty state subtitle under \"Screenshots are off\": what turning the screenshot history on does"),
+                               action: (String(localized: "Turn On", comment: "Button on an empty state: turns on the feature the screen says is off (clipboard history, screenshots)"), { model.setScreenshotsEnabled(true) }),
                                prominent: true)
             } else if showsScreenshotsDenied {
-                CenteredStatus(symbol: CenteredStatus.moleSerious, title: "Screen recording is not allowed",
+                CenteredStatus(symbol: CenteredStatus.moleSerious,
+                               title: String(localized: "Screen recording is not allowed", comment: "Empty state title in Screenshots: macOS has not given Omni the Screen Recording permission"),
                                subtitle: "",
-                               action: ("Open Privacy Settings", { AppModel.openScreenRecordingSettings() }),
+                               action: (String(localized: "Open Privacy Settings", comment: "Button on an empty state: opens System Settings > Privacy & Security > Screen Recording"), { AppModel.openScreenRecordingSettings() }),
                                prominent: true)
             } else if showsScreenshots {
                 ScreenTimeline()
@@ -400,7 +403,7 @@ struct ContentView: View {
 
     /// One title for the one action, wherever it is offered.
     static func weakerMatchesTitle(_ n: Int) -> String {
-        "Show \(n.formatted()) Weaker \(n == 1 ? "Match" : "Matches")"
+        String(localized: "Show \(n) Weaker Matches", comment: "Plural. One: \"Show 1 Weaker Match\". Button under the results and on the empty state: lists the matches below the relevance threshold too; the number is how many are hidden")
     }
 
     private var showsBrowser: Bool { showsFolderBrowser || showsPhotoBrowser || showsRecents }
@@ -730,40 +733,48 @@ private struct EmptyResults: View {
         // photo library has a source and can search, and telling them to add a folder over the
         // top of it would be wrong.
         if let scope = model.linkedScope, model.link.state(scope.peer) == .unlinked {
-            CenteredStatus(symbol: CenteredStatus.moleSad, title: "Unlinked on \(model.link.name(of: scope.peer))",
-                           subtitle: "", showSpinner: false, action: ("Try Again", { model.link.retry(scope.peer) }))
+            CenteredStatus(symbol: CenteredStatus.moleSad,
+                           title: String(localized: "Unlinked on \(model.link.name(of: scope.peer))", comment: "Empty state title for a linked Mac: the link to this Mac was removed on that Mac; the placeholder is that Mac's name"),
+                           subtitle: "", showSpinner: false, action: (String(localized: "Try Again", comment: "Button on an empty state: tries to reach the linked Mac again"), { model.link.retry(scope.peer) }))
         } else if let scope = model.linkedScope, !model.link.isOnline(scope.peer) {
-            CenteredStatus(symbol: CenteredStatus.moleSleep, title: "\(model.link.name(of: scope.peer)) is offline",
-                           subtitle: "", showSpinner: false, action: ("Try Again", { model.link.retry(scope.peer) }))
+            CenteredStatus(symbol: CenteredStatus.moleSleep,
+                           title: String(localized: "\(model.link.name(of: scope.peer)) is offline", comment: "Empty state title for a linked Mac that cannot be reached; the placeholder is that Mac's name"),
+                           subtitle: "", showSpinner: false, action: (String(localized: "Try Again", comment: "Button on an empty state: tries to reach the linked Mac again"), { model.link.retry(scope.peer) }))
         } else if let scope = model.linkedScope, let p = model.link.peer(scope.peer), !p.theyAllowSearch {
             CenteredStatus(symbol: CenteredStatus.moleSad, title: LinkedMacIcon.notSharing(model.link, p).title,
                            subtitle: LinkedMacIcon.notSharing(model.link, p).detail, showSpinner: false)
         } else if let scope = model.linkedScope, let why = model.link.scopeFailure, !model.isResolving {
-            CenteredStatus(symbol: CenteredStatus.moleSad, title: "Couldn\u{2019}t search \(model.link.name(of: scope.peer))",
+            CenteredStatus(symbol: CenteredStatus.moleSad,
+                           title: String(localized: "Couldn\u{2019}t search \(model.link.name(of: scope.peer))", comment: "Empty state title: a search on a linked Mac failed; the placeholder is that Mac's name, and the reason is shown under it"),
                            subtitle: why, showSpinner: false)
         } else if !model.hasSources {
-            CenteredStatus(symbol: CenteredStatus.moleSleep, title: "Add folders to search",
+            CenteredStatus(symbol: CenteredStatus.moleSleep,
+                           title: String(localized: "Add folders to search", comment: "Empty state title on a new install: nothing is indexed yet, so there is nothing to search"),
                            subtitle: "", showSpinner: false,
-                           action: ("Add\u{2026}", { SourcePicker.add(to: model) }),
+                           action: (String(localized: "Add\u{2026}", comment: "Button on the new install's empty state: opens the panel that picks folders (or the Photos library) for Omni to index"), { SourcePicker.add(to: model) }),
                            prominent: true)
         } else if let err = model.queryError {
-            CenteredStatus(symbol: "exclamationmark.magnifyingglass", title: "Couldn\u{2019}t search by that file",
+            CenteredStatus(symbol: "exclamationmark.magnifyingglass",
+                           title: String(localized: "Couldn\u{2019}t search by that file", comment: "Empty state title: a search that uses a file as the query could not start; the reason is shown under it"),
                            subtitle: err, showSpinner: false)
         } else if model.indexObsolete && model.hasQuery {
             // A dim/model mismatch makes every search return nothing; explain it and offer both the
             // cheap fix (switch back to the model the index was built with) and the rebuild.
             let built = model.indexBuiltVariant
             CenteredStatus(symbol: "arrow.triangle.2.circlepath",
-                           title: built != nil ? "Switch to \(built!.title) or reindex" : "Reindex to search",
+                           title: built != nil
+                               ? String(localized: "Switch to \(built!.title) or reindex", comment: "Empty state title: the index was built with another embedding model than the one loaded; the placeholder is that model's size name, Nano or Small")
+                               : String(localized: "Reindex to search", comment: "Empty state title: the index was built with a model Omni cannot name, so it has to be rebuilt before a search works"),
                            // The FACT only. The sentence that used to follow it ("Switch back to
                            // keep your index, or reindex with the current model") described the two
                            // buttons directly beneath it, which already say so themselves.
                            subtitle: built != nil
-                               ? "Built with \(built!.title). \(model.modelVariant.title) is loaded."
-                               : "Built with a different model than the one loaded.",
+                               ? String(localized: "Built with \(built!.title). \(model.modelVariant.title) is loaded.", comment: "Empty state subtitle: the first placeholder is the model size the index was built with, the second the one loaded now (Nano or Small)")
+                               : String(localized: "Built with a different model than the one loaded.", comment: "Empty state subtitle under \"Reindex to search\": the index and the loaded embedding model do not match"),
                            showSpinner: false,
-                           action: built.map { v in ("Switch to \(v.title)", { model.chooseModel(EmbeddingModel(v, .current)) }) },
-                           secondary: ("Reindex", { model.resumeIndexing() }),
+                           action: built.map { v in (String(localized: "Switch to \(v.title)", comment: "Button on an empty state: loads the embedding model the index was built with; the placeholder is its size name, Nano or Small"),
+                                                     { model.chooseModel(EmbeddingModel(v, .current)) }) },
+                           secondary: (String(localized: "Reindex", comment: "Button (verb) on an empty state: rebuilds the index with the model that is loaded"), { model.resumeIndexing() }),
                            // Two ways out, and switching back is the cheap one: it keeps the index
                            // that reindexing would spend an hour rebuilding.
                            prominent: true)
@@ -776,7 +787,7 @@ private struct EmptyResults: View {
             // The count sits in the BUTTON, the only thing that acts on it. As a subtitle it
             // restated the title and then named the mechanism doing it.
             CenteredStatus(symbol: CenteredStatus.moleSad,
-                           title: "No results above \(Int(model.minScore * 100))%",
+                           title: String(localized: "No results above \(Int(model.minScore * 100))%", comment: "Empty state title: every match is below the relevance threshold; the number is that threshold in percent, such as 50"),
                            subtitle: "", showSpinner: false,
                            action: (ContentView.weakerMatchesTitle(model.hiddenWeaker),
                                     { model.showWeakerMatches() }))
@@ -784,13 +795,16 @@ private struct EmptyResults: View {
             // Filters can hide every result; the empty state is the only place left to escape
             // them. The cause goes in the TITLE - as a subtitle it was a sentence explaining the
             // button underneath it.
-            CenteredStatus(symbol: CenteredStatus.moleSad, title: "No matches with these filters",
+            CenteredStatus(symbol: CenteredStatus.moleSad,
+                           title: String(localized: "No matches with these filters", comment: "Empty state title: the search found nothing under the filters that are on"),
                            subtitle: "", showSpinner: false,
-                           action: ("Clear Filters", { model.clearFilters() }))
+                           action: (String(localized: "Clear Filters", comment: "Button and menu item: turns every search filter off"), { model.clearFilters() }))
         } else {
             // No subtitle. "Try a different phrase" is the only thing anyone could do here, so
             // saying it adds a line and no information.
-            CenteredStatus(symbol: CenteredStatus.moleSad, title: "No matches", subtitle: "", showSpinner: false)
+            CenteredStatus(symbol: CenteredStatus.moleSad,
+                           title: String(localized: "No matches", comment: "Empty state title: the search found nothing"),
+                           subtitle: "", showSpinner: false)
         }
     }
 }
@@ -810,11 +824,14 @@ private struct IdleSearchPrompt: View {
         SearchWaysPrompt(
             // With several folders scoped there is no browser to show (that needs exactly one),
             // so the prompt is the only place that says what the next query will cover.
-            title: model.linkedScope.map { "Search \(model.link.name(of: $0.peer))" }
+            title: model.linkedScope.map { String(localized: "Search \(model.link.name(of: $0.peer))", comment: "Headline of the idle search screen when a linked Mac is selected; the placeholder is that Mac's name") }
                 ?? (model.filterFolders.count > 1
-                ? "Search \(model.filterFolders.count) folders"
-                : (total > 0 ? "Search \(total.formatted()) file\(total == 1 ? "" : "s")\(reach > 0 ? " on \(reach + 1) Macs" : "")"
-                   : "Search your files")),
+                ? String(localized: "Search \(model.filterFolders.count) folders", comment: "Headline of the idle search screen when several folders are the search scope; the number is 2 or more")
+                : (total > 0
+                   ? (reach > 0
+                      ? String(localized: "Search \(total) files on \(reach + 1) Macs", comment: "Headline of the idle search screen when linked Macs are searched too: the first number is the files indexed on all of them, the second the Macs, always 2 or more")
+                      : String(localized: "Search \(total) files", comment: "Plural. One: \"Search 1 file\". Headline of the idle search screen: the number is the files indexed on this Mac"))
+                   : String(localized: "Search your files", comment: "Headline of the idle search screen before anything is indexed"))),
             count: total,
             showSpinner: model.isResolving,
             symbol: reach == 0 ? CenteredStatus.moleSearch
@@ -844,11 +861,11 @@ struct SearchWaysPrompt: View {
     var footer: AnyView?
 
     static let searchWays: [(icon: String, text: String)] = [
-        ("character.cursor.ibeam", "Type a phrase"),
-        ("arrow.down.doc", "Drag in an image, file, or text"),
-        ("doc.on.clipboard", "Paste an image or text  \u{2318}V"),
-        ("folder", "Search by File  \u{21E7}\u{2318}O"),
-        ("sparkle.magnifyingglass", "Right-click a result for Find Similar"),
+        ("character.cursor.ibeam", String(localized: "Type a phrase", comment: "Idle search screen, one of the ways to start a search: type words into the search field")),
+        ("arrow.down.doc", String(localized: "Drag in an image, file, or text", comment: "Idle search screen, one of the ways to start a search: drop something on the window")),
+        ("doc.on.clipboard", String(localized: "Paste an image or text  \u{2318}V", comment: "Idle search screen, one of the ways to start a search, with its shortcut")),
+        ("folder", String(localized: "Search by File  \u{21E7}\u{2318}O", comment: "Idle search screen and toolbar tooltip: the command that picks a file to search by, with its shortcut")),
+        ("sparkle.magnifyingglass", String(localized: "Right-click a result for Find Similar", comment: "Idle search screen, one of the ways to start a search; Find Similar is the name of the menu item")),
     ]
 
     /// WAYS IN, not a feature list. This carried three more rows - find in the transcript, copy as
@@ -862,8 +879,8 @@ struct SearchWaysPrompt: View {
         // pasted image does not leave the document being read - but this list never said so, and
         // an affordance nobody can see may as well not exist. The search pane has carried the
         // same row all along; these two are meant to match.
-        ("doc.on.clipboard", "Paste an image  \u{2318}V"),
-        ("folder", "Choose a document  \u{2318}O"),
+        ("doc.on.clipboard", String(localized: "Paste an image  \u{2318}V", comment: "Empty OCR workspace, one of the ways to open something to transcribe, with its shortcut")),
+        ("folder", String(localized: "Choose a document  \u{2318}O", comment: "Empty OCR workspace, one of the ways to open something to transcribe, with its shortcut")),
     ]
 
     var body: some View {

@@ -47,7 +47,7 @@ sleep 6
 step "appearance:light" "frame:1280x800@clear"; sleep 1.5
 state "a new install"
 step "front"; sleep 0.5; step "shotwin:main|$RUN/png/main-empty-light.png"
-for tab in files content performance storage ocr history serving; do
+for tab in general files capture models performance storage serving; do
   step "settings:$tab"; sleep 1.6; step "shotwin:settings|$RUN/png/settings-$tab-light.png"
 done
 step "about"; sleep 1; step "shotwin:about|$RUN/png/about-light.png"

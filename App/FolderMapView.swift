@@ -52,7 +52,7 @@ struct FolderMapView: View {
                         .opacity(arrived ? 1 : 0)
                         .task(id: DetailKey(map: model.projectionGeneration, camera: c, size: size, fit: fitScale(map, size))) { await lookCloser(map, size) }
                 } else if !model.folderProjectionFitting {
-                    CenteredStatus(symbol: "map", title: "No files to map", subtitle: "").allowsHitTesting(false)
+                    CenteredStatus(symbol: "map", title: String(localized: "No files to map", comment: "Empty state of the folder map: the folder has no indexed file to draw"), subtitle: "").allowsHitTesting(false)
                 }
                 GlassGroup {
                     ZStack {
@@ -100,7 +100,8 @@ struct FolderMapView: View {
             .onChange(of: geo.frame(in: .global)) { _, frame in scroller.vizFrame = frame }
             .onDisappear { scroller.remove() }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Map of \(folderName), \(model.folderProjection.count) file\(model.folderProjection.count == 1 ? "" : "s")")
+            .accessibilityLabel(Text("Map of \(folderName), \(model.folderProjection.count) files",
+                                     comment: "Plural. One: \"Map of Documents, 1 file\". Accessibility label of the folder map: the folder's name and how many files it draws"))
             .onReceive(NotificationCenter.default.publisher(for: .omniPerfMap)) { perf($0.object as? String ?? "", in: size) }
         }
         .onChange(of: model.selectedFolderForViz) { zoom = 1; center = nil; clear() }
@@ -238,7 +239,9 @@ struct FolderMapView: View {
                 Text(folderName).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 let count = model.folderProjection.count, total = model.folderProjectionTotal
                 if count > 0 {
-                    Text(total > count ? "\(count) of \(total) files" : "\(count) file\(count == 1 ? "" : "s")")
+                    Text(total > count
+                         ? String(localized: "\(count) of \(total) files", comment: "Caption of the folder map: files drawn, of the files in the folder (2 or more)")
+                         : String(localized: "\(count) files", comment: "Plural. One: \"1 file\". Caption of the folder map: how many files it draws"))
                         .foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -270,7 +273,7 @@ struct FolderMapView: View {
         }
         .buttonStyle(.borderless)
         .font(.system(size: 12, weight: .medium))
-        .background { Button("") { whole() }.keyboardShortcut("0", modifiers: .command).opacity(0).accessibilityHidden(true) }
+        .background { Button { whole() } label: { Text(verbatim: "") }.keyboardShortcut("0", modifiers: .command).opacity(0).accessibilityHidden(true) }
         .opacity(map == nil ? 0 : 1)
     }
 
@@ -344,7 +347,8 @@ private struct MapCanvas: View, @preconcurrency Animatable {
                             .position(camera.screen(map.places[i].at, in: size))
                             .transition(.opacity)
                             .accessibilityElement()
-                            .accessibilityLabel("\(map.places[i].name.capitalized), \(map.places[i].files) files")
+                            .accessibilityLabel(Text("\(map.places[i].name.capitalized), \(map.places[i].files) files",
+                                                     comment: "Plural. One: \"Invoices, 1 file\". Accessibility label of a named place on the folder map: its name (a word of the model's, in English) and its files"))
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction { travel(i) }
                     }

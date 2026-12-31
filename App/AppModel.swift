@@ -207,9 +207,9 @@ enum HistoryMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .auto: return "Automatically"
-        case .onSubmit: return "When I press Return"
-        case .manual: return "Only when I bookmark"
+        case .auto: return String(localized: "Automatically", comment: "Settings > General > Add searches to history: every search is added")
+        case .onSubmit: return String(localized: "When I press Return", comment: "Settings > General > Add searches to history: only a search confirmed with the Return key")
+        case .manual: return String(localized: "Only when I bookmark", comment: "Settings > General > Add searches to history: only a search the user bookmarks")
         }
     }
 }
@@ -219,11 +219,11 @@ enum SortOrder: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .relevance: return "Relevance"
-        case .name: return "Name"
-        case .kind: return "Kind"
-        case .folder: return "Folder"
-        case .dateModified: return "Date Modified"
+        case .relevance: return String(localized: "Relevance", comment: "View > Sort By menu and the toolbar's sort menu, one way to order the results: how well a file matches the search")
+        case .name: return String(localized: "Name", comment: "View > Sort By menu and the toolbar's sort menu, one way to order the results: the file's name")
+        case .kind: return String(localized: "Kind", comment: "View > Sort By menu and the toolbar's sort menu, one way to order the results: the file's kind (image, video, text...)")
+        case .folder: return String(localized: "Folder", comment: "View > Sort By menu and the toolbar's sort menu, one way to order the results: the folder a file is in")
+        case .dateModified: return String(localized: "Date Modified", comment: "View > Sort By menu and the toolbar's sort menu, one way to order the results: by the date a file last changed, as the Finder names it")
         }
     }
     /// The direction a first click on its column header gives: names A to Z, the rest best,
@@ -860,7 +860,7 @@ final class AppModel {
         /// on the roots, which `canIgnoreFolder` reads when the menu is built.
         var enclosingFolder: String?
         /// "Show in Finder", or where a selection that is no file on this Mac is shown.
-        var reveal = "Show in Finder"
+        var reveal = String(localized: "Show in Finder", comment: "File menu: shows the selected file in the Finder")
         /// What Command-Delete does to the selection: its files go to the Trash, and nothing else
         /// of it is touched; shots alone, which are no files, are deleted once confirmed; a Photos
         /// asset or a linked Mac's file, nothing.
@@ -869,7 +869,9 @@ final class AppModel {
         /// a change at the first search, the menu bar's body once more (ui.md, "Titles by selection").
         var removal = Removal.none
         var removalTitle: String {
-            removal == .delete ? "Delete\u{2026}" : (trashCount > 1 ? "Move \(trashCount) Items to Trash" : "Move to Trash")
+            removal == .delete ? String(localized: "Delete\u{2026}", comment: "File menu and a result's context menu: deletes the selected screenshots after a confirmation")
+                : (trashCount > 1 ? String(localized: "Move \(trashCount) Items to Trash", comment: "File menu and a result's context menu, as the Finder words it; the number is 2 or more files")
+                   : String(localized: "Move to Trash", comment: "File menu and a result's context menu, as the Finder words it: one file"))
         }
     }
     private(set) var menuSelection = MenuSelection()
@@ -896,7 +898,7 @@ final class AppModel {
         }
         Task { @MainActor in
             guard let url = await PhotoActions.materialized(path) else {
-                queryError = "That photo couldn\u{2019}t be read from your Photos library."
+                queryError = String(localized: "That photo couldn\u{2019}t be read from your Photos library.", comment: "Shown in place of results when a search by a photo could not start")
                 return
             }
             // The temp export is what gets embedded; `path` is the photos:// row in the index, and
@@ -1752,13 +1754,13 @@ final class AppModel {
             guard let first = shots.first else { return }
             let alert = NSAlert()
             if shots.count == 1 {
-                alert.messageText = "Delete this screenshot?"
+                alert.messageText = String(localized: "Delete this screenshot?", comment: "Alert before one screenshot of the screen history is deleted")
                 alert.informativeText = Date(timeIntervalSince1970: first.time).formatted(date: .abbreviated, time: .standard)
             } else {
-                alert.messageText = "Delete \(shots.count.formatted()) screenshots?"
+                alert.messageText = String(localized: "Delete \(shots.count) screenshots?", comment: "Alert before several screenshots of the screen history are deleted; the number is 2 or more")
             }
-            alert.addButton(withTitle: "Delete")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Delete", comment: "Alert button: deletes the screenshots"))
+            alert.addButton(withTitle: String(localized: "Cancel", comment: "Alert button"))
             alert.buttons.first?.hasDestructiveAction = true
             if !confirmed {   // not inside this job: ModalPrompt
                 guard await ModalPrompt.response(alert) == .alertFirstButtonReturn else { return }
@@ -2097,7 +2099,7 @@ final class AppModel {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Search"
+        panel.prompt = Verb.search
         if panel.runModal() == .OK, let url = panel.url { setFileQuery(url) }
     }
     /// Show Quick Look for `url`, or dismiss it when nil.
@@ -3097,13 +3099,13 @@ final class AppModel {
     /// Title for the launch screen. The store's phase when it has one, because that is the part
     /// that can take tens of seconds; the model otherwise, which is what a normal launch is doing.
     var launchTitle: String {
-        if migratingIndex { return "Moving your index" }
-        if warmingIndex { return "Preparing search" }
+        if migratingIndex { return String(localized: "Moving your index", comment: "Title of the launch screen while the index is copied to another folder") }
+        if warmingIndex { return String(localized: "Preparing search", comment: "Title of the launch screen while the index is read into memory") }
         switch storePhase {
-        case .upgradingIndex: return "Upgrading your index"
-        case .compactingIndex: return "Compacting your index"
-        case .loadingIndex:   return "Loading your index"
-        case nil:             return "Loading the Omni model"
+        case .upgradingIndex: return String(localized: "Upgrading your index", comment: "Title of the launch screen while the index is converted to a newer format")
+        case .compactingIndex: return String(localized: "Compacting your index", comment: "Title of the launch screen while unused space in the index is reclaimed")
+        case .loadingIndex:   return String(localized: "Loading your index", comment: "Title of the launch screen while the index opens")
+        case nil:             return String(localized: "Loading the Omni model", comment: "Title of the launch screen while the embedding model loads")
         }
     }
     var launchSymbol: String { CenteredStatus.moleSerious }
@@ -3698,7 +3700,8 @@ final class AppModel {
     @discardableResult
     func runHistoryQuery(_ item: HistoryItem) -> Bool {
         if item.isFile, let path = item.filePath, !ShotActions.exists(path) {
-            queryError = "\((path as NSString).lastPathComponent) no longer exists."
+            queryError = String(localized: "\((path as NSString).lastPathComponent) no longer exists.",
+                                comment: "Shown in place of results when a past search by a file is run again and the file is gone; the placeholder is the file's name")
             return false   // keep current results; don't blow them away (caller clears the selection)
         }
         if item.isFile, let path = item.filePath {
@@ -4719,13 +4722,19 @@ final class AppModel {
 
     /// Heuristic danger flags: removing most of the index, or excluding a whole indexed root.
     private nonisolated static func ignoreDanger(removed: Int, total: Int, roots: [String], candidate: OmniIgnore) -> String? {
-        if total > 0 && removed >= total { return "This removes every indexed file." }
+        if total > 0 && removed >= total {
+            return String(localized: "This removes every indexed file.", comment: "Warning under the ignore rules in Settings > Files, before they are applied")
+        }
         for r in roots where candidate.isIgnored(r, isDir: true) {
-            return "This excludes an entire indexed folder: \(SpecialFolder.name(forPath: r))."
+            return String(localized: "This excludes an entire indexed folder: \(SpecialFolder.name(forPath: r)).",
+                          comment: "Warning under the ignore rules in Settings > Files; the placeholder is the folder's name")
         }
         if total > 0 {
             let pct = Int((Double(removed) / Double(total)) * 100)
-            if pct >= 50 { return "This removes \(pct)% of indexed files (\(removed) of \(total))." }
+            if pct >= 50 {
+                return String(localized: "This removes \(pct)% of indexed files (\(removed) of \(total)).",
+                              comment: "Warning under the ignore rules in Settings > Files; a percentage, then the files removed and the files indexed")
+            }
         }
         return nil
     }
@@ -5809,19 +5818,25 @@ final class AppModel {
         if back, there { return switchModel(to) }
         let a = NSAlert()
         let upgrade = to.variant == modelVariant
-        a.messageText = "\(upgrade ? "Upgrade" : "Switch") to \(to.shortName)?"
-        var says: [String] = []
-        if !there {
-            let bytes = to.variant.downloadBytes - ModelDownloader.begun(to.variant) + (hears ? to.variant.audioBytes : 0)
-            says.append("Downloads \(ByteSize.file(bytes)).")
-        }
+        a.messageText = upgrade
+            ? String(localized: "Upgrade to \(to.shortName)?", comment: "Alert title before the embedding model is replaced by its newer generation; the placeholder is the model's short name, e.g. v5.1-omni-nano")
+            : String(localized: "Switch to \(to.shortName)?", comment: "Alert title before the embedding model is replaced by its other size; the placeholder is the model's short name, e.g. v5.1-omni-small")
+        // Whole texts, one key each: what is said is two sentences at most, and a language sets them together its own way.
+        let size = there ? nil : ByteSize.file(to.variant.downloadBytes - ModelDownloader.begun(to.variant) + (hears ? to.variant.audioBytes : 0))
         if upgrade {
-            says.append("Pictures, videos and recordings are indexed again. Text stays, and search keeps working.")
+            a.informativeText = size.map { String(localized: "Downloads \($0). Pictures, videos and recordings are indexed again. Text stays, and search keeps working.",
+                                                  comment: "Alert text before a model upgrade that needs a download; the placeholder is the download's size, e.g. 1.2 GB") }
+                ?? String(localized: "Pictures, videos and recordings are indexed again. Text stays, and search keeps working.", comment: "Alert text before a model upgrade")
         } else if !back {
-            says.append("Everything is indexed again. Search finds files as they are done.")
+            a.informativeText = size.map { String(localized: "Downloads \($0). Everything is indexed again. Search finds files as they are done.",
+                                                  comment: "Alert text before a switch to the other model size that needs a download; the placeholder is the download's size, e.g. 1.2 GB") }
+                ?? String(localized: "Everything is indexed again. Search finds files as they are done.", comment: "Alert text before a switch to the other model size")
+        } else {
+            a.informativeText = size.map { String(localized: "Downloads \($0).", comment: "Alert text before a model is fetched again; the placeholder is the download's size, e.g. 1.2 GB") } ?? ""
         }
-        a.informativeText = says.joined(separator: " ")
-        a.addButton(withTitle: upgrade ? "Upgrade" : "Switch"); a.addButton(withTitle: "Cancel")
+        a.addButton(withTitle: upgrade ? String(localized: "Upgrade", comment: "Alert button (verb): replaces the embedding model by its newer generation")
+                                       : String(localized: "Switch", comment: "Alert button (verb): changes to the other embedding model"))
+        a.addButton(withTitle: String(localized: "Cancel", comment: "Alert button"))
         // A sheet on the window the choice was made in, as the update prompt is.
         let answer: (NSApplication.ModalResponse) -> Void = { r in if r == .alertFirstButtonReturn { self.switchModel(to) } }
         if let window { a.beginSheetModal(for: window, completionHandler: answer) } else { answer(a.runModal()) }
@@ -6630,7 +6645,10 @@ final class AppModel {
             // so the open waits and tries again. As any other error this read as "Omni can't load its
             // model", with a button to go and pick one.
             do { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
-            catch { throw OmniError.storeUnavailable("The index\u{2019}s folder can\u{2019}t be reached right now.") }
+            catch {
+                throw OmniError.storeUnavailable(String(localized: "The index\u{2019}s folder can\u{2019}t be reached right now.",
+                                                        comment: "Shown on the waiting screen at launch when the folder chosen for the index is on a volume that is not mounted or cannot be written"))
+            }
             return dir.appendingPathComponent("index.sqlite")
         }
         let base = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -6654,7 +6672,9 @@ final class AppModel {
     func moveDatabaseDir(to url: URL) async -> String? {
         let src = (try? Self.indexURL())?.deletingLastPathComponent()
             ?? URL(fileURLWithPath: dbPath).deletingLastPathComponent()
-        if phase == .repairingIndex { return "The index is being checked. Try again in a moment." }
+        if phase == .repairingIndex {
+            return String(localized: "The index is being checked. Try again in a moment.", comment: "Alert text: why the index was not moved to another folder")
+        }
         let files = IndexRelocation.files(in: src)
         let payload = IndexRelocation.byteSize(of: files)
         if let refusal = IndexRelocation.refusal(from: src, to: url, payload: payload) { return refusal }
@@ -6671,7 +6691,7 @@ final class AppModel {
         await waitUntilIndexWorkStops(seconds: 60)
         if isIndexWorkInFlight {
             indexingHolds -= 1
-            return "Indexing did not stop in time. Try again in a moment."
+            return String(localized: "Indexing did not stop in time. Try again in a moment.", comment: "Alert text: why the index was not moved to another folder")
         }
         // THE WINDOW SAYS SO. The phase stayed `.ready` over a nil store: a query spun with nothing
         // to answer it, and a folder listed empty, for as long as the copy took.
@@ -6691,7 +6711,8 @@ final class AppModel {
             // The setting was never changed, so reopening puts things back exactly as they were.
             phase = .loadingModel
             await bootstrap()
-            return "The index couldn\u{2019}t be moved: \(error.localizedDescription)"
+            return String(localized: "The index couldn\u{2019}t be moved: \(error.localizedDescription)",
+                          comment: "Alert text after a failed move of the index; the placeholder is the system's description of the error")
         case .success:
             OmniPrefs.set(url.path, forKey: "omni.dbDir")
             link.reopenAfterIndexMove()   // its folder moved too; see IndexRelocation.companionFolders
@@ -7274,9 +7295,13 @@ final class AppModel {
         }
         var help: String {
             switch self {
-            case .fraction(let f):       return "Indexing - \(Int(f * 100))%"
-            case .borrowed(let r, let f): return "Indexing \((r as NSString).lastPathComponent) - \(Int(f * 100))%"
-            case .indeterminate:         return "Indexing\u{2026}"
+            case .fraction(let f):
+                return String(localized: "Indexing - \(Int(f * 100))%", comment: "Tooltip of the progress pie beside a folder in the folder browser; the number is a percentage")
+            case .borrowed(let r, let f):
+                return String(localized: "Indexing \((r as NSString).lastPathComponent) - \(Int(f * 100))%",
+                              comment: "Tooltip of the progress pie beside a subfolder in the folder browser; the name of the indexed folder it is in, then a percentage")
+            case .indeterminate:
+                return String(localized: "Indexing\u{2026}", comment: "Tooltip of the progress ring beside a folder in the folder browser, when no percentage is known")
             }
         }
     }
@@ -7959,13 +7984,16 @@ final class AppModel {
         // A shot of the screen history is its path: the search takes the vector the index holds.
         if !FileManager.default.isReadableFile(atPath: url.path), !(ResultPath.isShot(url.path) && ShotActions.exists(url.path)) {
             queryError = FileManager.default.fileExists(atPath: url.path)
-                ? "\(url.lastPathComponent) can\u{2019}t be read (permission denied)."
-                : "\(url.lastPathComponent) no longer exists."
+                ? String(localized: "\(url.lastPathComponent) can\u{2019}t be read (permission denied).",
+                         comment: "Shown in place of results when the file to search by cannot be opened; the placeholder is the file's name")
+                : String(localized: "\(url.lastPathComponent) no longer exists.",
+                         comment: "Shown in place of results when the file to search by is gone; the placeholder is the file's name")
             fileQuery = nil; rawResults = []; resolvedQuery = ""
             return
         }
         guard let kind = FileExtractor.kind(for: url) else {
-            queryError = "\(url.lastPathComponent) isn\u{2019}t a searchable file type."
+            queryError = String(localized: "\(url.lastPathComponent) isn\u{2019}t a searchable file type.",
+                                comment: "Shown in place of results when the file to search by is of a kind Omni does not read; the placeholder is the file's name")
             fileQuery = nil; rawResults = []; resolvedQuery = ""
             return
         }
@@ -8022,7 +8050,10 @@ final class AppModel {
     /// a friendly name (the file-query chip shows that name) and runs the standard file-query path.
     func searchByImage(data: Data, suggestedExtension ext: String = "png", name: String = "Dropped image", similar: Bool = false) {
         guard phase == .ready else { return }
-        guard let base = Self.queryImagesDir else { queryError = "Couldn\u{2019}t read the dropped image."; return }
+        guard let base = Self.queryImagesDir else {
+            queryError = String(localized: "Couldn\u{2019}t read the dropped image.", comment: "Shown in place of results when a picture dropped or pasted into the window could not be searched by")
+            return
+        }
         do {
             // Content-addressed: the same image always maps to one dir, so re-searching it dedups and
             // an explicit bookmark of it survives launches. setFileQuery marks it transient (out of
@@ -8033,14 +8064,17 @@ final class AppModel {
             if !FileManager.default.fileExists(atPath: url.path) { try data.write(to: url) }
             setFileQuery(url, similar: similar, transient: true, fromPasteboard: pastingFromClipboard)
         } catch {
-            queryError = "Couldn\u{2019}t read the dropped image."
+            queryError = String(localized: "Couldn\u{2019}t read the dropped image.", comment: "Shown in place of results when a picture dropped or pasted into the window could not be searched by")
         }
     }
 
     /// Search by a shot the index does not hold, or by a part of one.
     func searchByPicture(_ file: ShotDragFile) {
         Task { @MainActor in
-            guard let url = await file.ready(), let png = try? Data(contentsOf: url) else { queryError = "Couldn\u{2019}t read that picture."; return }
+            guard let url = await file.ready(), let png = try? Data(contentsOf: url) else {
+                queryError = String(localized: "Couldn\u{2019}t read that picture.", comment: "Shown in place of results when a screenshot, or a part of one, could not be searched by")
+                return
+            }
             searchByImage(data: png, name: url.deletingPathExtension().lastPathComponent, similar: true)
         }
     }
@@ -8081,7 +8115,7 @@ final class AppModel {
     func searchByImage(_ image: NSImage) {
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else {
-            queryError = "Couldn\u{2019}t read that image."; return
+            queryError = String(localized: "Couldn\u{2019}t read that image.", comment: "Shown in place of results when a picture dragged or pasted from another app could not be searched by"); return
         }
         searchByImage(data: png)
     }
@@ -8642,8 +8676,10 @@ final class AppModel {
                         let recording = FileExtractor.kind(forExtension: url.pathExtension) == .audio
                         if recording { self.downloadAudioPart() }
                         self.queryError = recording && self.audioDownload.running
-                            ? "Omni is downloading its audio part. Try again when it is here."
-                            : "Couldn\u{2019}t read \(url.lastPathComponent) as a query."
+                            ? String(localized: "Omni is downloading its audio part. Try again when it is here.",
+                                     comment: "Shown in place of results when a recording is searched by before the part of the model that hears has been downloaded")
+                            : String(localized: "Couldn\u{2019}t read \(url.lastPathComponent) as a query.",
+                                     comment: "Shown in place of results when the file to search by could not be read; the placeholder is the file's name")
                         self.rawResults = []; self.resolvedQuery = self.fileToken(url)
                         return
                     }
@@ -9029,7 +9065,7 @@ final class AppModel {
         if neuralEngineHoldsText { return "the Neural Engine (ANE) is being prepared" }
         // Only what a power hold does hold: a pass and a catch-up. File changes go on under one.
         if let powerHold, indexingPausedForPower || !pendingCatchUpRoots.isEmpty || !pendingCatchUpPhotos.isEmpty {
-            return powerHold.reason.prefix(1).lowercased() + powerHold.reason.dropFirst()
+            return powerHold.servedReason
         }
         if isPaperRunning { return "the benchmark is running" }
         // The weights' space too (decided at bootstrap, until the pass that rewrites the index

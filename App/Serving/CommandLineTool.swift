@@ -39,7 +39,9 @@ enum CommandLineTool {
     @MainActor static func install() -> String? {
         let fm = FileManager.default
         let dir = (linkPath as NSString).deletingLastPathComponent
-        guard fm.isExecutableFile(atPath: bundledPath) else { return "The command is missing from this copy of Omni." }
+        guard fm.isExecutableFile(atPath: bundledPath) else {
+            return String(localized: "The command is missing from this copy of Omni.", comment: "Settings > Serving > Command line, in red under the Install button: the omni command line tool is not inside the app")
+        }
         if (fm.fileExists(atPath: dir) ? fm.isWritableFile(atPath: dir) : fm.isWritableFile(atPath: (dir as NSString).deletingLastPathComponent)) {
             do {
                 try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -61,6 +63,7 @@ enum CommandLineTool {
         NSAppleScript(source: "do shell script \"\(escaped)\" with administrator privileges")?.executeAndReturnError(&error)
         guard let error else { return nil }
         if (error[NSAppleScript.errorNumber] as? Int) == -128 { return "" }   // the user cancelled: say nothing
-        return error[NSAppleScript.errorMessage] as? String ?? "Could not install the command."
+        return error[NSAppleScript.errorMessage] as? String
+            ?? String(localized: "Could not install the command.", comment: "Settings > Serving > Command line, in red under the Install button: linking the omni command line tool failed with no reason given")
     }
 }

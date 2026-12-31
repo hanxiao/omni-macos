@@ -62,7 +62,7 @@ struct GoToFolderSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Go") { go(matches.indices.contains(highlighted) ? matches[highlighted] : typed()) }
+                Button(Verb.go) { go(matches.indices.contains(highlighted) ? matches[highlighted] : typed()) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
             }

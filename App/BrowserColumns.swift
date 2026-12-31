@@ -40,26 +40,41 @@ enum BrowserColumn: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .kind:         return "Kind"
-        case .dateModified: return "Date Modified"
-        case .dateAdded:    return "Date Added"
-        case .dateIndexed:  return "Date Indexed"
-        case .size:         return "Size"
-        case .filesIndexed: return "Files Indexed"
-        case .tags:         return "Tags"
-        case .folder:       return "Folder"
-        case .match:        return "Match"
-        case .excerpt:      return "Excerpt"
-        case .dimensions:   return "Dimensions"
-        case .duration:     return "Duration"
-        case .relevance:    return "Relevance"
+        case .kind:         return String(localized: "Kind", comment: "Column title in the file lists: the kind of a file (Image, Video, Text)")
+        case .dateModified: return String(localized: "Date Modified", comment: "Column title in the file lists: when the file was last changed")
+        case .dateAdded:    return String(localized: "Date Added", comment: "Column title in the file lists: when the file was first indexed")
+        case .dateIndexed:  return String(localized: "Date Indexed", comment: "Column title in the file lists: when the file was last indexed")
+        case .size:         return String(localized: "Size", comment: "Column title in the file lists: the file's size")
+        case .filesIndexed: return String(localized: "Files Indexed", comment: "Column title in the file lists: how many files of a folder are in the index")
+        case .tags:         return String(localized: "Tags", comment: "Column title in the file lists: a picture's or video's tags")
+        case .folder:       return String(localized: "Folder", comment: "Column title in the file lists: the folder a file is in")
+        case .match:        return String(localized: "Match", comment: "Column title in the file lists: why and where a search result matched, e.g. \"Page 3\" or \"File name\"")
+        case .excerpt:      return String(localized: "Excerpt", comment: "Column title in the file lists: the passage of the file that matched")
+        case .dimensions:   return String(localized: "Dimensions", comment: "Column title in the file lists: a picture's width and height in pixels")
+        case .duration:     return String(localized: "Duration", comment: "Column title in the file lists: how long a recording or video is")
+        case .relevance:    return String(localized: "Relevance", comment: "Column title in the file lists: how well a result matches, as a percentage")
         }
     }
 
     /// The WHOLE slot, insets included (`FolderBrowser.colLead` + `colTrail` = 17pt of it), so the
     /// header strip and the rows can be laid out from the same number. Finder's own are 181pt for
     /// Date Modified, 97 for Size and 9pt of lead inside each; these are its widths plus the insets.
-    var width: CGFloat {
+    var width: CGFloat { Self.widths[self] ?? finderWidth }
+
+    /// NEVER NARROWER THAN ITS OWN TITLE. Finder's widths hold the English titles; the Spanish for "Files Indexed" is
+    /// 14 points wider than its slot and ended in an ellipsis. The title as the header draws it when the list is
+    /// sorted by it (caption, semibold), the insets and the sort chevron's room; once, since a language lasts the
+    /// process. The flexible column takes what is left and stays at 0.
+    private static let widths: [BrowserColumn: CGFloat] = {
+        let font = NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .semibold)
+        return Dictionary(uniqueKeysWithValues: allCases.map { col in
+            guard !col.flexible else { return (col, col.finderWidth) }
+            let title = ceil((col.title as NSString).size(withAttributes: [.font: font]).width)
+            return (col, max(col.finderWidth, title + BrowserMetrics.colLead + BrowserMetrics.colTrail + 12))
+        })
+    }()
+
+    private var finderWidth: CGFloat {
         switch self {
         case .kind:         return 89
         case .dateModified: return 177
@@ -276,7 +291,7 @@ struct BrowserHeader<Menu: View>: View {
             // Aligned with the row's name: the icon slot plus its gap, so "Name" sits exactly over
             // the first character of every file name under it.
             Color.clear.frame(width: BrowserMetrics.icon + BrowserMetrics.iconGap, height: 1)
-            cell("Name", target: .name)
+            cell(String(localized: "Name", comment: "Column title in the file lists: the file's name"), target: .name)
                 .frame(minWidth: nameMinWidth, maxWidth: .infinity, alignment: .leading)
             ForEach(columns) { col in
                 cell(col.title, target: .column(col))

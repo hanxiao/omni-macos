@@ -6,7 +6,7 @@
 #
 # One isolated instance on a virtual 2x display (demo-app.sh). Each window is written by the app itself
 # as the window server draws it (the perf script's `shotwin`: glass, corners, shadow). With names, only
-# those pictures are taken (search passages office similar map ocr timeline performance).
+# those pictures are taken (search passages office similar map ocr timeline models).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 DEMO=${1:?usage: shots.sh <demo home> <new scratch dir> [Omni.app] [name...]}
@@ -81,9 +81,9 @@ if wanted timeline; then      # a day on the screenshot timeline, fed from prepa
   step "shotselect:13"; sleep 1.5
   both main timeline
 fi
-if wanted performance; then   # Settings > Performance
-  step "settings:performance"; sleep 1.5
-  both settings performance
+if wanted models; then   # Settings > Models, where the Neural Engine (ANE) switch is
+  step "settings:models"; sleep 1.5
+  both settings models
 fi
 quit; trap - EXIT
 echo "pictures: $OUT"

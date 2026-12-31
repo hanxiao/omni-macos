@@ -22,7 +22,19 @@ enum Updater {
     private static let progressUI = UpdateProgress()
 
     struct Manifest: Decodable { let version: String; let url: String; let md5: String? }
-    struct UpdateError: LocalizedError { let message: String; init(_ m: String) { message = m }; var errorDescription: String? { message } }
+    /// What went wrong, twice from one literal: `shown` in the app's language, for an alert, and `message` in English,
+    /// which `stage` and `latest()` hand to `omni upgrade` (what a command prints is not translated). The English is
+    /// the literal itself: what a lookup answers from a table that does not exist.
+    struct UpdateError: LocalizedError {
+        let message: String, shown: String
+        init(_ text: LocalizedStringResource) {
+            shown = String(localized: text)
+            message = String(localized: text.defaultValue, table: "English", bundle: .main, locale: Locale(identifier: "en_US"))
+        }
+        var errorDescription: String? { message }
+    }
+    /// An error as an alert says it.
+    private static func shown(_ error: Error) -> String { (error as? UpdateError)?.shown ?? error.localizedDescription }
 
     static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
@@ -51,7 +63,7 @@ enum Updater {
     /// What is published now.
     static func latest() async throws -> Manifest {
         // Cache-bust the manifest so a check sees new releases promptly even behind a CDN.
-        guard let url = URL(string: "\(feedURL)?t=\(Int(Date().timeIntervalSince1970))") else { throw UpdateError("The feed has no address.") }
+        guard let url = URL(string: "\(feedURL)?t=\(Int(Date().timeIntervalSince1970))") else { throw UpdateError(.init("The feed has no address.", comment: "Why Omni could not check for updates, under \"Couldn\u{2019}t check for updates\"")) }
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         req.timeoutInterval = 15
@@ -92,10 +104,13 @@ enum Updater {
                     if !userInitiated, UserDefaults.standard.string(forKey: "omni.skipVersion") == m.version { return }
                     await promptAndInstall(m)
                 } else if userInitiated {
-                    info("You\u{2019}re up to date", "Omni \(currentVersion) is the latest version.")
+                    info(String(localized: "You\u{2019}re up to date", comment: "Alert title after Check for Updates: no newer version"),
+                         String(localized: "Omni \(currentVersion) is the latest version.", comment: "Alert text under \"You\u{2019}re up to date\". %@ is the version (\"0.25.4\")"))
                 }
             } catch {
-                if userInitiated { info("Couldn\u{2019}t check for updates", error.localizedDescription) }
+                if userInitiated {
+                    info(String(localized: "Couldn\u{2019}t check for updates", comment: "Alert title after Check for Updates: the check failed; the reason follows"), shown(error))
+                }
             }
         }
     }
@@ -116,12 +131,12 @@ enum Updater {
         // an empty string just falls back to the plain prompt.
         let notes = await fetchReleaseNotes(from: currentVersion, to: m.version)
         let a = NSAlert()
-        a.messageText = "Omni \(m.version) is available"
-        a.informativeText = "You have \(currentVersion)."
+        a.messageText = String(localized: "Omni \(m.version) is available", comment: "Alert title: a newer version can be installed. %@ is its version (\"0.25.4\")")
+        a.informativeText = String(localized: "You have \(currentVersion).", comment: "Alert text under \"Omni ... is available\". %@ is the installed version (\"0.25.3\")")
         if !notes.isEmpty { a.accessoryView = notesView(notes) }
-        a.addButton(withTitle: "Install and Relaunch")          // default (rightmost, Return)
-        a.addButton(withTitle: "Later").keyEquivalent = "\u{1b}"  // Esc dismisses (HIG: cancel-equivalent)
-        a.addButton(withTitle: "Skip This Version")
+        a.addButton(withTitle: String(localized: "Install and Relaunch", comment: "Button of the update alert: install the new version and start Omni again"))   // default (rightmost, Return)
+        a.addButton(withTitle: String(localized: "Later", comment: "Button of the update alert: not now, ask again another day")).keyEquivalent = "\u{1b}"  // Esc dismisses (HIG: cancel-equivalent)
+        a.addButton(withTitle: String(localized: "Skip This Version", comment: "Button of the update alert: do not offer this version again"))
         present(a) { response in
             offerOnScreen = false
             switch response {
@@ -279,24 +294,24 @@ enum Updater {
             defer { inProgress = false }
             var dmg: URL?, stagedApp: URL?
             do {
-                guard let url = URL(string: m.url) else { throw UpdateError("The update has an invalid download URL.") }
-                progressUI.show("Updating Omni")
+                guard let url = URL(string: m.url) else { throw UpdateError(.init("The update has an invalid download URL.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\"")) }
+                progressUI.show(String(localized: "Updating Omni", comment: "Title of the small progress window while an update downloads and installs"))
                 progressUI.onCancel = { downloadTask?.cancel() }
-                progressUI.status("Downloading Omni \(m.version)\u{2026}")
+                progressUI.status(String(localized: "Downloading Omni \(m.version)\u{2026}", comment: "Status in the update's progress window. %@ is the version (\"0.25.4\")"))
                 progressUI.fraction(0)
                 let file = try await download(url)
                 dmg = file
 
                 stage = .installing
                 progressUI.cancellable(false)   // past this point the steps are not interruptible
-                progressUI.status("Verifying\u{2026}")
+                progressUI.status(String(localized: "Verifying\u{2026}", comment: "Status in the update's progress window: the download is being checked"))
                 progressUI.indeterminate()
                 if let want = m.md5?.lowercased() {
                     let actual = await Task.detached(priority: .userInitiated) { md5Hex(file) }.value
-                    if actual != want { throw UpdateError("The download\u{2019}s checksum did not match the published MD5.") }
+                    if actual != want { throw UpdateError(.init("The download\u{2019}s checksum did not match the published MD5.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\"")) }
                 }
 
-                progressUI.status("Installing\u{2026}")
+                progressUI.status(String(localized: "Installing\u{2026}", comment: "Status in the update's progress window"))
                 // mountAndStage also re-verifies the staged app's signature before returning, so a
                 // corrupt download is rejected before we ever touch the installed copy. Off-main so
                 // the long ditto/codesign do not stall the UI.
@@ -306,9 +321,9 @@ enum Updater {
                 let dest = Bundle.main.bundleURL
                 let parent = dest.deletingLastPathComponent()
                 guard FileManager.default.isWritableFile(atPath: parent.path) else {
-                    throw UpdateError("Omni can\u{2019}t write to \(parent.path). Move Omni to your Applications folder, or install the update manually.")
+                    throw UpdateError(.init("Omni can\u{2019}t write to \(parent.path). Move Omni to your Applications folder, or install the update manually.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\". %@ is the path of the folder Omni is in"))
                 }
-                progressUI.status("Omni will relaunch to finish updating\u{2026}")
+                progressUI.status(String(localized: "Omni will relaunch to finish updating\u{2026}", comment: "Status in the update's progress window, just before Omni quits and starts again"))
                 stage = .relaunching
                 // The command that asked reads the stage every half second; the app is gone after this.
                 if !attended { try? await Task.sleep(for: .seconds(1.5)) }
@@ -320,7 +335,7 @@ enum Updater {
                 if !attended { if let dmg { try? FileManager.default.removeItem(at: dmg) }; return }
                 // User-cancelled: just close - the fallback alert is for real failures.
                 if (error as? URLError)?.code == .cancelled { return }
-                fallback(m, dmg: dmg, reason: error.localizedDescription)
+                fallback(m, dmg: dmg, reason: shown(error))
             }
         }
     }
@@ -356,7 +371,7 @@ enum Updater {
         defer { try? detach(mount) }
         let appInDmg = mount.appendingPathComponent("Omni.app")
         guard FileManager.default.fileExists(atPath: appInDmg.path) else {
-            throw UpdateError("Omni.app was not found inside the disk image.")
+            throw UpdateError(.init("Omni.app was not found inside the disk image.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\""))
         }
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent("omni-update-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -386,7 +401,7 @@ enum Updater {
         guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
               SecStaticCodeCreateWithPath(app as CFURL, [], &theirs) == errSecSuccess, let theirs,
               SecStaticCodeCheckValidity(theirs, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess else {
-            throw UpdateError("The update is not signed by Omni\u{2019}s developer.")
+            throw UpdateError(.init("The update is not signed by Omni\u{2019}s developer.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\""))
         }
     }
 
@@ -394,10 +409,10 @@ enum Updater {
         let out = try runProcessData("/usr/bin/hdiutil", ["attach", "-nobrowse", "-noverify", "-noautoopen", "-plist", dmg.path])
         guard let plist = try PropertyListSerialization.propertyList(from: out, options: [], format: nil) as? [String: Any],
               let entities = plist["system-entities"] as? [[String: Any]] else {
-            throw UpdateError("Couldn\u{2019}t mount the disk image.")
+            throw UpdateError(.init("Couldn\u{2019}t mount the disk image.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\""))
         }
         for e in entities { if let mp = e["mount-point"] as? String, !mp.isEmpty { return URL(fileURLWithPath: mp) } }
-        throw UpdateError("The disk image mounted with no mount point.")
+        throw UpdateError(.init("The disk image mounted with no mount point.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\""))
     }
 
     nonisolated private static func detach(_ mount: URL) throws {
@@ -431,20 +446,47 @@ enum Updater {
         // its arguments it would open on the user's own index.
         p.arguments = ["-c", script, "omni-update", String(pid), staged.path, dest.path, attended ? "" : "-g"]
             + (AppModel.isolatedByLaunchArgument ? Array(CommandLine.arguments.dropFirst()) : [])
-        do { try p.run() } catch { throw UpdateError("Couldn\u{2019}t start the installer: \(error.localizedDescription)") }
+        do { try p.run() } catch { throw UpdateError(.init("Couldn\u{2019}t start the installer: \(error.localizedDescription)", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\". %@ is the system's own reason")) }
         // The installer has its copy: every update through 0.25.1 left its image in the temporary folder.
         try? FileManager.default.removeItem(at: dmg)
         NSApp.terminate(nil)   // may come back first: an open sheet is closed before the app goes
+    }
+
+    /// Omni again once this process has ended, with nothing replaced: what is read only at launch (the language chosen
+    /// in Settings) is read again. The same rule as the installer's: an isolated test instance comes back isolated,
+    /// here with the `OMNI_` variables it was started under as well, so that the script driving it goes on being read
+    /// (Tools/i18n/switch.sh). Quits the app; a quit that is refused (a transcript with unsaved edits) leaves this one
+    /// running, and the helper then opens what is already open.
+    static func relaunch() {
+        var open: [String] = []
+        if AppModel.isolatedByLaunchArgument {
+            for (key, value) in ProcessInfo.processInfo.environment.sorted(by: { $0.key < $1.key }) where key.hasPrefix("OMNI_") {
+                open += ["--env", "\(key)=\(value)"]
+            }
+        }
+        open.append(Bundle.main.bundlePath)
+        let arguments = AppModel.isolatedByLaunchArgument ? Array(CommandLine.arguments.dropFirst()) : []
+        if !arguments.isEmpty { open += ["--args"] + arguments }
+        let script = """
+        pid="$1"; shift
+        i=0; while kill -0 "$pid" 2>/dev/null; do sleep 0.1; i=$((i+1)); [ "$i" -gt 600 ] && break; done
+        /usr/bin/open "$@"
+        """
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = ["-c", script, "omni-relaunch", String(ProcessInfo.processInfo.processIdentifier)] + open
+        guard (try? p.run()) != nil else { return }
+        NSApp.terminate(nil)
     }
 
     /// Automatic install failed: fall back to the manual path - save the DMG to Downloads and open
     /// it so the user can drag the new Omni onto Applications themselves.
     private static func fallback(_ m: Manifest, dmg: URL?, reason: String) {
         let a = NSAlert()
-        a.messageText = "Couldn\u{2019}t install the update automatically"
+        a.messageText = String(localized: "Couldn\u{2019}t install the update automatically", comment: "Alert title: the update failed to install by itself; the reason follows, and the disk image can be opened by hand")
         a.informativeText = reason
-        a.addButton(withTitle: "Open Disk Image")
-        a.addButton(withTitle: "Cancel")
+        a.addButton(withTitle: String(localized: "Open Disk Image", comment: "Button under \"Couldn\u{2019}t install the update automatically\": open the downloaded .dmg in the Finder"))
+        a.addButton(withTitle: String(localized: "Cancel", comment: "Alert button"))
         guard a.runModal() == .alertFirstButtonReturn else { if let dmg { try? FileManager.default.removeItem(at: dmg) }; return }
         if let dmg {
             let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
@@ -472,7 +514,7 @@ enum Updater {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else {
-            throw UpdateError("\((launchPath as NSString).lastPathComponent) failed (exit \(p.terminationStatus)).")
+            throw UpdateError(.init("\((launchPath as NSString).lastPathComponent) failed (exit \(p.terminationStatus)).", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\". %@ is the name of a system tool (\"hdiutil\", \"ditto\", \"codesign\"), the number its exit status"))
         }
         return data
     }
@@ -491,7 +533,7 @@ enum Updater {
         let a = NSAlert()
         a.messageText = title
         a.informativeText = body
-        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: String(localized: "OK", comment: "Alert button"))
         a.runModal()
     }
 }
@@ -523,7 +565,9 @@ private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unc
             continuation?.resume(returning: savedURL)
         } else {
             let code = (task.response as? HTTPURLResponse)?.statusCode
-            continuation?.resume(throwing: Updater.UpdateError(code.map { "Download failed (HTTP \($0))." } ?? "The download couldn\u{2019}t be saved."))
+            continuation?.resume(throwing: Updater.UpdateError(
+                code.map { LocalizedStringResource("Download failed (HTTP \($0)).", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\". The number is the server's status (404)") }
+                    ?? LocalizedStringResource("The download couldn\u{2019}t be saved.", comment: "Why an update could not be installed, under \"Couldn\u{2019}t install the update automatically\"")))
         }
         continuation = nil
     }
@@ -559,7 +603,7 @@ private final class UpdateProgress {
             bar.isIndeterminate = false
             // A multi-hundred-MB download must be escapable (HIG: cancel for lengthy operations);
             // the titled-only window deliberately has no close button, so this is the way out.
-            let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelPressed))
+            let cancel = NSButton(title: String(localized: "Cancel", comment: "Button of the update's progress window: stop the download"), target: self, action: #selector(cancelPressed))
             cancel.bezelStyle = .rounded
             cancel.frame = NSRect(x: 300, y: 10, width: 76, height: 30)
             cancelButton = cancel

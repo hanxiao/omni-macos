@@ -326,8 +326,11 @@ enum Transcribe {
                 if let u = await PhotoActions.materialized(a) { urls.append(u) }
             }
             guard !urls.isEmpty else {
-                let name = wanted.count == 1 ? (wanted[0] as NSString).lastPathComponent : "Those files"
-                ocr.reject("\(name) couldn\u{2019}t be fetched.")
+                ocr.reject(wanted.count == 1
+                    ? String(localized: "\((wanted[0] as NSString).lastPathComponent) couldn\u{2019}t be fetched.",
+                             comment: "OCR pane, notice: the file sent to transcription (a photo in Photos, or a file on a linked Mac) could not be exported or fetched; the placeholder is its file name")
+                    : String(localized: "Those files couldn\u{2019}t be fetched.",
+                             comment: "OCR pane, notice: none of the several files sent to transcription could be exported or fetched"))
                 return
             }
             ocr.open(urls: urls)
@@ -340,7 +343,8 @@ enum Transcribe {
 
     /// Finder's wording for a command over a multi-selection ("Move 3 Items to Trash").
     static func title(_ count: Int) -> String {
-        count > 1 ? "Transcribe \(count) Items" : "Transcribe"
+        count > 1 ? String(localized: "Transcribe \(count) Items", comment: "Menu item, as Finder words a command over a selection: send the selected files to the OCR workspace; the number is 2 or more")
+                  : String(localized: "Transcribe", comment: "Menu item (verb): send the selected PDF or image to the OCR workspace")
     }
 }
 

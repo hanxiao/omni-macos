@@ -57,20 +57,23 @@ public struct DateRange: Hashable, Identifiable, Sendable {
     /// As the search box spells it: `date:week`, or what was typed.
     public var qualifiers: String { Self.presets.contains(self) ? "date:" + rawValue : rawValue }
 
+    /// As the filter menu names it, in the app's language (`bundle: .main`: see FileKind.title).
     public var title: String {
         switch rawValue {
-        case "any": return "Any Time"
-        case "week": return "Past Week"
-        case "month": return "Past Month"
-        case "year": return "Past Year"
+        case "any": return String(localized: "Any Time", bundle: .main, comment: "Date filter: no limit")
+        case "week": return String(localized: "Past Week", bundle: .main, comment: "Date filter")
+        case "month": return String(localized: "Past Month", bundle: .main, comment: "Date filter")
+        case "year": return String(localized: "Past Year", bundle: .main, comment: "Date filter")
         default: break
         }
         func day(_ t: Double) -> String { Date(timeIntervalSince1970: t).formatted(date: .abbreviated, time: .omitted) }
         switch (from, to) {
-        case (.back(let n)?, nil): return "Past \(n) Day\(n == 1 ? "" : "s")"
-        case (_?, _?): return "\(day(since ?? 0)) to \(day((until ?? 0) - 1))"
-        case (_?, nil): return "Since \(day(since ?? 0))"
-        default: return "Before \(day(until ?? 0))"
+        // One day has a key of its own: where there is no catalog (a tool, a test) the plural's key is all there is.
+        case (.back(1)?, nil): return String(localized: "Past Day", bundle: .main, comment: "Date filter: the last 24 hours")
+        case (.back(let n)?, nil): return String(localized: "Past \(n) Days", bundle: .main, comment: "Plural. One: \"Past 1 Day\". Date filter: the last n days")
+        case (_?, _?): return String(localized: "\(day(since ?? 0)) to \(day((until ?? 0) - 1))", bundle: .main, comment: "Date filter: from one day to another, e.g. \"Nov 1, 2026 to Nov 30, 2026\"")
+        case (_?, nil): return String(localized: "Since \(day(since ?? 0))", bundle: .main, comment: "Date filter: from a day on, e.g. \"Since Nov 1, 2026\"")
+        default: return String(localized: "Before \(day(until ?? 0))", bundle: .main, comment: "Date filter: up to a day, e.g. \"Before Nov 1, 2026\"")
         }
     }
 

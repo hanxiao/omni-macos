@@ -182,7 +182,7 @@ struct ProfilingSheet: View {
                                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                         }
                     } else {
-                        Text(phase.isEmpty ? "Working\u{2026}" : phase)
+                        Text(phase.isEmpty ? String(localized: "Working\u{2026}", comment: "Benchmark progress sheet (developer mode): status before the first step is named") : phase)
                             .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -224,7 +224,7 @@ struct ProfilingSheet: View {
     /// enough progress (>2%) for a stable estimate. `eta: nil` drops it entirely; `suffix` carries
     /// the paper run's case counter.
     private static func timingLine(elapsed: Double, suffix: String) -> String {
-        var line = fmtDur(elapsed) + " elapsed"
+        var line = String(localized: "\(fmtDur(elapsed)) elapsed", comment: "Benchmark progress sheet (developer mode): time since the run began. %@ is a duration (\"48s\", \"1:05\")")
         if !suffix.isEmpty { line += "  \u{00B7}  " + suffix }
         return line
     }

@@ -727,8 +727,8 @@ private struct HoverRow<Content: View>: View {
 /// does (171 against Finder's 112 on a light sidebar, measured side by side); Finder's is the
 /// secondary label colour, the same grey as the row icons.
 private struct SidebarHeader: View {
-    let title: String
-    init(_ title: String) { self.title = title }
+    let title: LocalizedStringKey
+    init(_ title: LocalizedStringKey) { self.title = title }
     var body: some View { Text(title).foregroundStyle(.secondary) }
 }
 
@@ -908,10 +908,11 @@ enum RootIndexState {
     /// otherwise a plain "Indexing" for the brief reconcile case.
     static func indexingHelp(_ model: AppModel, _ url: URL) -> String {
         if let rp = model.progress.perRoot[url.path], rp.total > 0 {
-            return "Indexing \(rp.done.formatted()) / \(rp.total.formatted()) files"
+            return String(localized: "Indexing \(rp.done.formatted()) / \(rp.total.formatted()) files",
+                          comment: "Tooltip of a folder in the sidebar while it is indexed: files done / files in all")
         }
-        if model.isFolderQueued(url) { return "Waiting to be indexed" }
-        return "Counting files\u{2026}"
+        if model.isFolderQueued(url) { return String(localized: "Waiting to be indexed", comment: "Tooltip of a folder or Photos source in the sidebar that is queued") }
+        return String(localized: "Counting files\u{2026}", comment: "Tooltip of a folder in the sidebar before its total is known")
     }
 
     /// Tooltip for a Photos row. The folder twin falls back to the folder's PATH when idle; a
@@ -928,20 +929,22 @@ private struct PhotoSourceRow: View {
     let deselect: () -> Void
 
     private var photoHelp: String {
-        if model.isFolderPaused(path: source.key) || model.userPaused { return "Paused" }
+        if model.isFolderPaused(path: source.key) || model.userPaused { return String(localized: "Paused", comment: "Tooltip of a folder or Photos source in the sidebar whose indexing is paused") }
         if let rp = model.progress.perRoot[source.key], rp.total > 0, rp.done < rp.total {
-            return "Indexing \(rp.done.formatted()) / \(rp.total.formatted()) items"
+            return String(localized: "Indexing \(rp.done.formatted()) / \(rp.total.formatted()) items",
+                          comment: "Tooltip of a Photos source in the sidebar while it is indexed: photos and videos done / in all")
         }
-        if model.isPhotoSourceQueued(source) { return "Waiting to be indexed" }
-        if RootIndexState.isActive(model, key: source.key) { return "Counting items\u{2026}" }
-        return source.isAll ? "Apple Photos library" : "Apple Photos album"
+        if model.isPhotoSourceQueued(source) { return String(localized: "Waiting to be indexed", comment: "Tooltip of a folder or Photos source in the sidebar that is queued") }
+        if RootIndexState.isActive(model, key: source.key) { return String(localized: "Counting items\u{2026}", comment: "Tooltip of a Photos source in the sidebar before its total is known") }
+        return source.isAll ? String(localized: "Apple Photos library", comment: "Tooltip of the sidebar row for the whole Photos library")
+                            : String(localized: "Apple Photos album", comment: "Tooltip of the sidebar row for one Photos album")
     }
 
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: source.isAll ? "photo.on.rectangle.angled" : "rectangle.stack")
                 .sidebarIcon(selected, else: .secondary).frame(width: 16)
-            Text(source.title).lineLimit(1).truncationMode(.middle)
+            Text(source.shownTitle).lineLimit(1).truncationMode(.middle)
                 .sidebarTint(selected, else: .primary)
             Spacer()
             if model.isFolderPaused(path: source.key) || model.userPaused {   // as FolderRow
@@ -1068,8 +1071,8 @@ private struct ScreenshotsRow: View {
     private var key: String { AppModel.screenshotsDirectory.path }
 
     private var help: String {
-        if !model.screenshotsEnabled { return "Off" }
-        if model.screenshotsAccess == false { return "Screen recording denied" }
+        if !model.screenshotsEnabled { return String(localized: "Off", comment: "Tooltip of the Screenshots or Clipboard row in the sidebar: recording is turned off") }
+        if model.screenshotsAccess == false { return String(localized: "Screen recording denied", comment: "Tooltip of the Screenshots row in the sidebar: macOS refused the permission") }
         return model.screenshotsFailure ?? ""
     }
 
@@ -1233,7 +1236,7 @@ private struct FolderRow: View {
         .onHover { hovered = $0 }
         // While this folder indexes, the row tooltip shows live progress;
         // otherwise the full path (useful when the name is truncated).
-        .help(model.isFolderPaused(url) || model.userPaused ? "Paused"
+        .help(model.isFolderPaused(url) || model.userPaused ? String(localized: "Paused", comment: "Tooltip of a folder or Photos source in the sidebar whose indexing is paused")
               : ((RootIndexState.isActive(model, url) || model.isFolderQueued(url)) && !RootIndexState.isFinished(model, url) ? RootIndexState.indexingHelp(model, url) : url.path))
         // Native source-list management: right-click to act. IDENTICAL to the menu the browser
         // gives a folder - one builder, no list of items kept in step by hand; the root-only

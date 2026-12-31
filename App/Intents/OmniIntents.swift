@@ -69,7 +69,7 @@ enum OmniIntentSearch {
         guard let model = AppModel.shared, model.phase == .ready else { throw NotReady() }
         let found = await model.serving.searchForIntents(q, limit: max(1, min(limit, 50)))
         let rows = found.map { r in
-            (path: r.hit.path, passage: AppModel.oneLine(r.passage ?? r.hit.snippet), kind: r.hit.fileKind, location: r.hit.locator)
+            (path: r.hit.path, passage: AppModel.oneLine(r.passage ?? r.hit.snippet), kind: r.hit.fileKind, location: Locator.display(r.hit.locator))
         }
         // THE ENTITIES ARE MADE OFF THE MAIN ACTOR. One that is a shot of the screen writes its frame
         // out as a file (ShotActions.file: a decode and an encode, tens of milliseconds), and a
@@ -101,7 +101,9 @@ struct SearchFilesIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<[OmniFileEntity]> & ProvidesDialog {
         let files = try await OmniIntentSearch.run(query, limit: limit)
-        let dialog: IntentDialog = files.isEmpty ? "Nothing on this Mac matched." : "Found \(files.count) file\(files.count == 1 ? "" : "s")."
+        let dialog: IntentDialog = files.isEmpty ? "Nothing on this Mac matched."
+            : IntentDialog(LocalizedStringResource("Found \(files.count) files.",
+                                                   comment: "Plural. One: \"Found 1 file.\". What Siri or Shortcuts says after a search by meaning: how many files it found"))
         return .result(value: files, dialog: dialog)
     }
 }
