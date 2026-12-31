@@ -7932,6 +7932,16 @@ if args.count >= 3 && args[1] == "restmem" {
     exit(0)
 }
 // What a store holds at rest: `storerest <db>`. Opened, searched, then left alone.
+// omni-verify kindcheck <index.sqlite>: what the open path's check of the kind codes says of an index
+// (issue #37), through a connection that cannot write. On a clone, or on a live index: it only reads.
+// `kindcheck <clone>/index.sqlite rehearse` also makes the repair, times it and rolls it back: it holds
+// the index's write lock meanwhile and commits nothing, since an index is repaired by the app's open.
+if args.count >= 3 && args[1] == "kindcheck" {
+    let rehearse = args.count >= 4 && args[3] == "rehearse"
+    for line in VectorStore.kindCodesReport(dbURL: URL(fileURLWithPath: args[2]), rehearse: rehearse) { print("KINDCHECK \(line)") }
+    exit(0)
+}
+
 if args.count >= 3 && args[1] == "storerest" {
     omniSetMemoryLimit(6_000_000_000)
     let before = SystemProbe.footprintBytes(), t = Date()

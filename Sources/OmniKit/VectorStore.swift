@@ -4748,6 +4748,10 @@ public final class VectorStore: @unchecked Sendable {
         _ = done.wait(timeout: .now() + timeout)
     }
 
+    /// The wipe as 0.4 to 0.26.0 made it, its kind maps left empty: how a test writes the index those
+    /// builds wrote, through the store's own writes (KindRepairTests).
+    nonisolated(unsafe) static var unseededWipeForTest = false
+
     /// Drop all vectors (e.g. before a forced full reindex into a new embedding space).
     /// False: a lock outlasted the wait and nothing was wiped.
     @discardableResult
@@ -4763,11 +4767,20 @@ public final class VectorStore: @unchecked Sendable {
             forgetReleasedLocked()
             bumpGenLocked()
             exec("COMMIT;")
+            // STATE KEPT BESIDE THE INDEX: the enrichment's ledger is of the rows that just went. After
+            // the commit, since a ledger emptied for a wipe that did not happen would have every
+            // picture read again; a kill between the two finds the index still obsolete at the next
+            // launch (the stamps follow the wipe), and wipes again.
+            enrichLedger.startOver()
             // Release the backing buffers (a wipe will not refill to the same size immediately),
             // rather than removeAll which keeps the ~1.6GB capacity reserved.
             rows = []; flat16.releaseAll(); fileID = []; filePaths = PathTable(); fileChunkCount = []; fileMeta = []
             occSlot = []
             kindCode = []; kindID = [:]; idKind = []; resetTombstonesLocked(); invalidateBase()
+            // The codes are a storage format (StoreSchema.knownKinds), and the `kinds` table outlives
+            // the wipe: maps left empty here were filled again in ENCOUNTER order, so a rebuild whose
+            // first file was a picture wrote image as 0, and the next open read it as text (issue #37).
+            if !Self.unseededWipeForTest { seedKindsLocked() }
             resetPathAllowCachesLocked()   // idPath is gone, so the tag-free table is gone with it
             fileRowLo = []; fileRowHi = []; rowWindowCovered = 0   // same reason: release, not removeAll
             dropQuantReplicaLocked()   // replica is of wiped rows
@@ -7548,7 +7561,7 @@ public final class VectorStore: @unchecked Sendable {
 
     /// The files that currently hold each content (digest hex), under the same lockstep
     /// `duplicateChunks` uses: a key row whose file has since changed is not that file's content.
-    public func pathsForContentDigests(_ keys: [String]) -> [String: [String]] {
+    public func pathsForContentDigests(_ keys: [String], limit: Int = 16) -> [String: [String]] {
         guard !keys.isEmpty else { return [:] }
         return queue.sync {
             guard dbOpen() else { return [:] }
@@ -7557,7 +7570,7 @@ public final class VectorStore: @unchecked Sendable {
             guard sqlite3_prepare_v2(db, """
                 SELECT \(StoreSchema.pathExpr), k.modified, f.modified
                   FROM dedup k JOIN files f ON f.id = k.file_id JOIN dirs d ON d.id = f.dir_id
-                 WHERE k.key = ? LIMIT 16;
+                 WHERE k.key = ? LIMIT \(max(1, min(limit, 4096)));
                 """, -1, &stmt, nil) == SQLITE_OK else { return [:] }
             defer { sqlite3_finalize(stmt) }
             for key in Set(keys) {
@@ -12706,6 +12719,128 @@ public final class VectorStore: @unchecked Sendable {
     }
     private static let twinFilesCheckedKey = "files_twins_checked"
 
+    /// THE KIND CODES OF A REBUILD THAT NUMBERED THE KINDS AS IT MET THEM (issue #37; `KindRepair` has
+    /// the account, the proof and the times). Before the adopt and before every loader, so that all of
+    /// them read codes that mean what the table says. Neither case asks anyone anything:
+    ///
+    ///   THE ROW SIDECAR IS THE ROWS' AND NAMES ANOTHER NUMBERING. Its generation is the index's, so no
+    ///   open has read these rows by the table: every row is that numbering's, and every kind column is
+    ///   rewritten by it. Asked on every open (the header alone, no row), since only a header can say it.
+    ///
+    ///   ANYTHING ELSE, ONCE PER INDEX (`kinds_checked`). Not asked yet: the file rows alone are read,
+    ///   and one its name refuses sends this open into the repair. None: "names", and the whole
+    ///   question is asked later off the queue (`checkKindCodesLater`), which ends in "1" or in
+    ///   "damaged" for the next open to repair. The repair: a row read one way only is rewritten; a
+    ///   file holding a row that can be read two ways loses its rows, and the pass that follows the
+    ///   open reads it again; an index the names do not explain is left as it is ("unexplained").
+    ///
+    /// One transaction, with the new generation inside it: killed before the commit, the index is as it
+    /// was, numbering and sidecar and all, and the next open does this again; after it, the old sidecar
+    /// is refused by its generation and the rows are read from SQLite by the table. A lock is no reason
+    /// to give up for good: nothing is stamped, and the next open asks again.
+    private func repairKindCodesLocked() {
+        guard dbOpen(), sqlite3_get_autocommit(db) != 0, !Self.kindRepairOffForTest else { return }
+        let t0 = CFAbsoluteTimeGetCurrent()
+        func said(_ what: String) {
+            FileHandle.standardError.write(Data("[omni] \(what)\n".utf8))
+            omniPerfLog(String(format: "store kind codes: \(what) (%.0f ms)", (CFAbsoluteTimeGetCurrent() - t0) * 1000))
+        }
+        let stamp = { (value: String) in "INSERT OR REPLACE INTO meta(key, value) VALUES('\(Self.kindsCheckedKey)','\(value)');" }
+        let nextGen = "INSERT OR REPLACE INTO meta(key, value) VALUES('mutation_gen','\(mutationGen + 1)');"
+        defer {
+            for t in ["kind_ev", "kind_amb", "kind_drop", "kind_first", "kind_fix", "kind_aff"] { exec("DROP TABLE IF EXISTS temp.\(t);") }
+        }
+
+        if let header = RowFile.header(rowSidecarURL), header.gen == mutationGen, !KindRepair.agrees(header.kinds) {
+            let tables = ["files", "chunk", "chunk_snippet", "chunks", "chunk_text"].filter { hasTableLocked($0) }
+            guard execChecked("BEGIN IMMEDIATE;") else { return }
+            guard let done = KindRepair.rewriteAll(db, numbering: header.kinds, tables: tables, withEvidence: splitBuilt),
+                  execChecked(nextGen), execChecked(stamp("1")), execChecked("COMMIT;") else {
+                rollbackTxnLocked()
+                said("kind codes numbered \(header.kinds) by the row sidecar could not be rewritten on this open")
+                return
+            }
+            mutationGen += 1
+            said("repaired: \(done.contents) contents and \(done.files) files whose kinds a rebuild numbered \(header.kinds) read by the table again")
+            return
+        }
+
+        guard splitBuilt, v4Dropped else { return }
+        let checked = metaGetLocked(Self.kindsCheckedKey)
+        if checked == "names" { checkKindCodesLater(); return }
+        guard checked == nil || checked == "damaged" else { return }
+        guard execChecked("BEGIN IMMEDIATE;") else { return }
+        if checked == nil {
+            guard let rows = KindRepair.fileRowsRefused(db) else { rollbackTxnLocked(); return }
+            if rows.refused == 0 {
+                // An index with no file has nothing more to ask; any other is asked the rest later.
+                guard execChecked(stamp(rows.files == 0 ? "1" : "names")), execChecked("COMMIT;") else { rollbackTxnLocked(); return }
+                omniPerfLog(String(format: "store kind codes: \(rows.files) file rows as the table says (%.0f ms)", (CFAbsoluteTimeGetCurrent() - t0) * 1000))
+                if rows.files > 0 { checkKindCodesLater() }
+                return
+            }
+        }
+        guard let verdict = KindRepair.examine(db) else { rollbackTxnLocked(); return }
+        switch verdict {
+        case .clean:
+            guard execChecked(stamp("1")), execChecked("COMMIT;") else { rollbackTxnLocked(); return }
+        case .unexplained(let why):
+            guard execChecked(stamp("unexplained")), execChecked("COMMIT;") else { rollbackTxnLocked(); return }
+            said("kind codes left as they are: \(why)")
+        case .damaged(let plan):
+            // A statement that failed is no verdict: as it was, nothing stamped, and the next open asks again.
+            guard let done = KindRepair.apply(plan, db, dropUnowned: Self.kindRepairDropSQL),
+                  let clean = KindRepair.endsClean(db) else { rollbackTxnLocked(); return }
+            guard clean else {
+                // What was proved did not end in an index its names agree with. As it was, then, and
+                // not asked again: the same rows would give the same answer on every open.
+                rollbackTxnLocked()
+                exec(stamp("unexplained"))
+                said("kind codes left as they are: \(plan.refused) rows refused by their names, and the repair did not end clean")
+                return
+            }
+            guard execChecked(nextGen), execChecked(stamp("1")), execChecked("COMMIT;") else { rollbackTxnLocked(); return }
+            mutationGen += 1
+            said("repaired: \(done.contents) contents and \(done.files) files whose kinds a rebuild numbered as it met them"
+                 + " read by the table again; \(done.reread) files whose kinds could not be proved will be read again")
+        }
+    }
+
+    /// The whole question (`KindRepair.detect`), asked once the open is well behind and on no queue of
+    /// the store's: a connection of its own, which reads. Its answer is one meta row. What is written
+    /// while it reads does not change it: this build writes by the table, so an index found in order
+    /// stays so, and one found damaged is examined again, as it then is, by the open that repairs it.
+    private func checkKindCodesLater() {
+        guard !kindCheckScheduled else { return }
+        kindCheckScheduled = true
+        let url = dbURL
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.kindCheckDelay) { [weak self] in
+            guard let self, self.queue.sync(execute: { !self.closed && self.dbOpen() }) else { return }
+            let t0 = CFAbsoluteTimeGetCurrent()
+            guard let damaged = KindRepair.detect(dbURL: url) else {
+                self.queue.async { self.kindCheckScheduled = false }
+                return
+            }
+            self.queue.async {
+                self.kindCheckScheduled = false
+                guard !self.closed, self.dbOpen(), self.metaGetLocked(Self.kindsCheckedKey) == "names" else { return }
+                self.exec("INSERT OR REPLACE INTO meta(key, value) VALUES('\(Self.kindsCheckedKey)','\(damaged ? "damaged" : "1")');")
+                omniPerfLog(String(format: "store kind codes: the whole index asked, \(damaged ? "rows refused by their names: the next open repairs" : "as the table says") (%.0f ms)",
+                                   (CFAbsoluteTimeGetCurrent() - t0) * 1000))
+            }
+        }
+    }
+    private var kindCheckScheduled = false
+    /// How long after the open the whole question waits: past the launch, the first pass's start and the first searches.
+    nonisolated(unsafe) static var kindCheckDelay: TimeInterval = 20
+    /// The open as 0.26.0 made it, with no repair: how a test opens a damaged index and writes a second run beside the first.
+    nonisolated(unsafe) static var kindRepairOffForTest = false
+    private static let kindsCheckedKey = "kinds_checked"
+    /// The SQL that takes out the contents of `temp.kind_aff` nothing points at, as the repair is handed it: for the rehearsal.
+    static var kindRepairDropSQL: [String] { dropUnownedContentsSQL("temp.kind_aff", coveredRowsKey: coveredRowsKey) }
+    /// What the check of the kind codes has ended in so far: nil, "names", "damaged", "1" or "unexplained".
+    var kindsCheckedForTest: String? { queue.sync { metaGetLocked(Self.kindsCheckedKey) } }
+
     /// The coverage claim could not be read. Says so loudly and changes NOTHING on disk.
     ///
     /// An earlier version deleted the rows the file could no longer answer for, reasoning that the
@@ -14256,6 +14391,17 @@ public final class VectorStore: @unchecked Sendable {
             idKind = header.kinds
             kindID = [:]
             for (i, k) in idKind.enumerated() { kindID[k] = UInt8(i) }
+            // THE KINDS THE HEADER DOES NOT NAME TAKE THE TABLE'S CODES, not the next free one: a header
+            // of text and image alone gave the first film 2, which is scan. A header whose numbering is
+            // not the table's is one repairKindCodesLocked could not rewrite (a lock, most likely); its
+            // rows were written by that numbering, so memory keeps it, and the next open asks again.
+            if KindRepair.agrees(idKind) {
+                for (code, name) in StoreSchema.knownKinds.enumerated() where kindID[name] == nil && code == idKind.count {
+                    idKind.append(name); kindID[name] = UInt8(code)
+                }
+            } else {
+                omniPerfLog("store adopted a row sidecar numbered \(idKind): not rewritten on this open")
+            }
             let n = header.rowCount, files = header.pathCount
             slotBackfillCursor = -1
             fileMeta = Array(facts)
@@ -16810,6 +16956,7 @@ public final class VectorStore: @unchecked Sendable {
         // that opens with it keeps handing an owned position to the free list.
         if splitBuilt, coveredRows > 0, !vecHoles.isEmpty { _ = releaseHolesOwnedByLiveContentsLocked() }
         if splitBuilt { retireContentsSharingAPositionOnceLocked() }
+        repairKindCodesLocked()
         if tryAdoptRowSidecarLocked() {
             omniPerfLog("store adopted row sidecar")
             let t0 = CFAbsoluteTimeGetCurrent()

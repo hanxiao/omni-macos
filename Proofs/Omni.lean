@@ -17,3 +17,4 @@ import Omni.LinkChannel
 import Omni.Paging
 import Omni.HistoryDays
 import Omni.Gear
+import Omni.KindRepair

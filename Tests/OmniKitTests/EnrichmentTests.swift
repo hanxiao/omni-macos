@@ -230,7 +230,7 @@ final class EnrichmentTests: XCTestCase {
         for path in [shot.path, film.path] {
             let f = try XCTUnwrap(store.storedFiles(paths: [path])[path])
             let d = try XCTUnwrap(store.contentDigests(paths: [path])[path])
-            XCTAssertTrue(indexer.enrichOne((path, f.kind, f.modified, f.size, 70), digest: d, settings: IndexSettings()))
+            XCTAssertEqual(indexer.enrichOne((path, f.kind, f.modified, f.size, 70), digest: d, settings: IndexSettings()), .done)
         }
         XCTAssertEqual(try XCTUnwrap(store.storedChunks(path: shot.path)).map { "\($0.kind)|\($0.locator)|\($0.snippet)" }, shotChunks)
         XCTAssertEqual(try XCTUnwrap(store.storedChunks(path: film.path)).map { "\($0.kind)|\($0.locator)" }, filmChunks)
@@ -391,6 +391,61 @@ final class EnrichmentTests: XCTestCase {
         runPass(store, embedder, with)
         XCTAssertTrue(try XCTUnwrap(store.storedChunks(path: clip.path)).contains { $0.kind == "audio" }, "it was never tried again")
         XCTAssertTrue(store.enrichLedger.backfilled)
+    }
+
+    /// A FILE A CANCEL CUT SHORT IS FINISHED THE NEXT TIME, WHATEVER WAITS, AND ONLY ONCE. Longer than the
+    /// time between two cancels, it was begun again by every pass and never ended; the app asks
+    /// `finishingOneFile` before it cancels a pass for waiting file events.
+    func testAFileACancelCutShortIsFinishedTheNextTimeAndOnlyOnce() throws {
+        let clip = try video(seconds: 90, name: "clip.mp4")
+        let store = try VectorStore(dbURL: db.appendingPathComponent("index.sqlite"))
+        defer { store.close() }
+        var without = IndexSettings(enabledKinds: [.video])
+        without.soundtrack = false
+        let embedder = Fake()
+        runPass(store, embedder, without)
+        let with = IndexSettings(enabledKinds: [.video])
+        store.enrichLedger.prepare(with)
+        XCTAssertFalse(store.enrichLedger.backfilled, "nothing is owed: nothing is tested (control)")
+        func hasSoundtrack() -> Bool { store.storedChunks(path: clip.path)?.contains { $0.kind == "audio" } ?? false }
+        let indexer = Indexer(store: store, embedder: embedder)
+        nonisolated(unsafe) var stood: [Bool] = []
+
+        // The first time nothing stands, and a cancel cuts it short.
+        XCTAssertEqual(indexer.enrichMedia(settings: with, onFile: { _ in stood.append(indexer.finishingOneFile); indexer.cancel(.pause) }), 0)
+        XCTAssertEqual(stood, [false])
+        XCTAssertFalse(hasSoundtrack())
+        // The next time it stands, and is finished.
+        indexer.resetCancelled()
+        XCTAssertEqual(indexer.enrichMedia(settings: with, onFile: { _ in stood.append(indexer.finishingOneFile) }), 1)
+        XCTAssertEqual(stood, [false, true])
+        XCTAssertFalse(indexer.finishingOneFile, "it stands after the file is done")
+        XCTAssertTrue(hasSoundtrack())
+        XCTAssertTrue(store.enrichLedger.backfilled)
+
+        // CUT AGAIN WHILE IT STOOD (a Pause; the limit): not begun a third time by this process, and
+        // not called done either. The same clip, owed again as after a ledger lost.
+        store.enrichLedger.startOver()
+        store.enrichLedger.prepare(with)
+        XCTAssertFalse(store.enrichLedger.backfilled, "nothing is owed: nothing is tested (control)")
+        let second = Indexer(store: store, embedder: embedder)
+        stood = []
+        for _ in 0 ..< 2 {
+            second.resetCancelled()
+            XCTAssertEqual(second.enrichMedia(settings: with, onFile: { _ in stood.append(second.finishingOneFile); second.cancel(.pause) }), 0)
+        }
+        XCTAssertEqual(stood, [false, true])
+        second.resetCancelled()
+        XCTAssertEqual(second.enrichMedia(settings: with, onFile: { _ in stood.append(second.finishingOneFile) }), 0)
+        XCTAssertEqual(stood, [false, true], "a file cut short twice was begun a third time")
+        XCTAssertFalse(store.enrichLedger.backfilled, "a file left for the next launch was called done")
+        // The next launch: a new indexer, which knows nothing of the cuts.
+        XCTAssertEqual(Indexer(store: store, embedder: embedder).enrichMedia(settings: with, onFile: { _ in }), 1)
+        XCTAssertTrue(store.enrichLedger.backfilled)
+
+        // Past the limit it stands no longer: the events are let in.
+        second.standLimit = 0
+        XCTAssertFalse(second.finishingOneFile)
     }
 
     /// One that always fails stops being tried, or the phase runs at the end of every pass for good.

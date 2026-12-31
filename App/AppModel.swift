@@ -6523,8 +6523,11 @@ final class AppModel {
     private func enforceEventWaitLimit() {
         let catchUp = !activeRoots.isEmpty && !fsReconcileInFlight && indexState != .indexing
         let reconcile = fsReconcileInFlight && !tagBackfillActive
+        // Not while the enrichment finishes a file that a cancel cut short before: begun again it
+        // would be cut again, at every pass (Indexer.finishingOneFile; one file, three minutes at most).
         let eventsDue = !pendingFSPaths.isEmpty
             && (fsEventsWaitingSince.map { -$0.timeIntervalSinceNow > fsWaitLimit } ?? false)
+            && indexer?.finishingOneFile != true
         let tagsDue = explicitTagsCanRun
             && (explicitRetagSince.map { -$0.timeIntervalSinceNow > Self.explicitRetagWait } ?? false)
         // A request is outstanding only while the indexer is still cancelled. One left set with no

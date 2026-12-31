@@ -121,7 +121,7 @@ codebase were already measured there, and many were rejected.
   and `.build/xcode-rel/Build`.
 - Tests: `swift build --build-tests && swift test --skip-build` with `OMNI_MODEL_DIR=<small model
   snapshot>` and `OMNI_NANO_MODEL_DIR=/Volumes/han2tb/ai-models/jina-embeddings-v5-omni-nano` (v5: the
-  fixtures are v5's; ANEProgramTests also with the v5.1 exports; EngineReleaseTests with `OMNI_MAPPED_MODEL_DIR=<installed v5.1 folder>`, on the internal disk) (1,384 tests). A
+  fixtures are v5's; ANEProgramTests also with the v5.1 exports; EngineReleaseTests with `OMNI_MAPPED_MODEL_DIR=<installed v5.1 folder>`, on the internal disk) (1,409 tests). A
   `[load_safetensors] Failed to open` from the external volume is transient: re-run.
 - Embedding parity: `omni-verify <modelDir> Fixtures/text_fixtures.json` (cosine >= 0.999, ids exact).
 - Heavy writes vs search: `mutbench <clone>/index.sqlite --crud <update|rename|delpaths|delfolder|delfolders|
@@ -265,6 +265,18 @@ codebase were already measured there, and many were rejected.
 - The Linked Macs map as it moves (ui.md, "A part with no middle, the map that stood aside"): `Tools/readme/linkmap.sh <new scratch>`
   (three linked copies, the Settings window at 60 frames a second, light and dark), `uv run Tools/readme/linkmap.py check <take>`
   (frames in which the drawing stands somewhere else: 0), `linkmap.py <scratch>` for the README's picture.
+- Kind codes (issue #37; index.md, "The kinds a rebuild numbered as it met them"): `omni-verify kindcheck <index.sqlite>` says
+  what the open's check would say of an index and what each step takes, and only reads (a live index too); `kindcheck
+  <clone>/index.sqlite rehearse` also makes the repair, times it and rolls it back. Through real instances: `[KILL="0.3 0.45 0.6"]
+  Tools/agenteval/kinds-probe.sh <0.26.0 or older, renamed> <renamed app> <new scratch>`: the older build damages an index two
+  ways, this build opens each (and is killed part-way), then rebuilds its own. Current: both repaired in about 10 ms, the same
+  shape as an index never damaged, `nothing differs`; on a copy of a real index with all 6.9 million contents renumbered, 21 s once.
+- Scans' text on a Mac that never rests (index.md, "The text a cancel threw away"): `[CHURN=3] [MIN=8] [LAUNCHES=2] Tools/
+  agenteval/lane-probe.sh <renamed app> <folder of scanned PDFs> <new scratch>` writes a file every CHURN seconds beside an
+  instance that indexes the scans, and says each minute how many hold their page text; `CHURN=0` is the quiet control and
+  `INDEX=<dir>` begins on a clone of an index an older build left owing. Current, 429 scans of which 407 have text to read:
+  404 after eight minutes of such writes and 407 after a relaunch (none, and 152 for good, before 2026-12-31); left alone,
+  407 when the pass ends, 755 to 794 s.
 - The proofs (index.md, "The link that led out of the folder, and the invariants proved"): `cd Proofs
   && lake build` (Lean 4.36 through elan, no Mathlib, 90 s).
 - The decision model (docs/DECISION.md): `decision-verify ref <build> <requests> <official answers>` (token
@@ -339,6 +351,23 @@ codebase were already measured there, and many were rejected.
   state cleared there is drawn once against the new data: a file chosen on one folder's map was asked of a smaller one's
   (`FolderMap.Detail.fitting`). And a `Canvas` whose drawing's bounds move gets `.drawingGroup()`: its layer is as large as what is
   drawn, and its new size and its new picture can land a frame apart (ui.md, "A part with no middle, the map that stood aside").
+- A CODE THAT IS STORED IS A FORMAT, AND WHAT EMPTIES ITS TABLE FILLS IT AGAIN. A kind is text 0, image 1, scan 2, video 3,
+  audio 4 on every row (`StoreSchema.knownKinds`). `wipeChunks` emptied the store's kind maps and left them so, and the forced
+  rebuild that followed numbered the kinds as it met them: a picture met first was written as 0, and the first open that read
+  the rows from SQLite called it text (issue #37, schema v4 to 0.26.0). The wipe seeds the maps; an open rewrites such an
+  index by what it can prove (`KindRepair`: the sidecar's numbering, else the files' names and the contents' order), reads
+  again the files it cannot, and leaves alone what two runs do not explain (index.md, "The kinds a rebuild numbered as it
+  met them").
+- WHAT IS LEFT FOR THE END OF A PASS MAY WAIT FOR GOOD: ON A MAC WITH AGENTS NO PASS ENDS. A scan's and a screenshot's text is
+  read on a lane beside the pass and added later; every cancel emptied that lane and left its files "to the enrichment", which
+  runs when a pass ends uncancelled, and a watcher batch cancels the pass every 32 s while files are being written: 632 of
+  the 672 scans on Han's index had no page text a week after the v5.1 re-read (found 2026-12-31). The lane outlives the run
+  (`ScreenTextLane`: a pause holds it, a scan stops between two pages and goes on from that page, a discard empties it; what is
+  read lands on every copy); stuck is one page older than the limit, never the length of the queue; a cancel after the walk
+  is a cancel (`p.cancelled`); the enrichment hands scans to the lane and takes last what a cancel cut short; and a wipe
+  starts the enrichment's ledger over (`EnrichLedger.startOver`). A file of the enrichment that a cancel cut short is finished
+  the next time, the waiting events waiting for that one file (`Indexer.finishingOneFile`). Work that is owed says so on disk
+  (`lane_owed`, `backfilled`) and is measured with files being written beside it (index.md, "The text a cancel threw away").
 - A PATH IS LOOKED AT WITH `lstat`, AND ONLY ENOENT AND ENOTDIR MEAN GONE. `stat` answers for a link's
   target: the watcher walked a whole folder nobody had added, and its rows outlived the link and the
   launch (issue #34). A permission or a volume that does not answer is not a deletion
@@ -346,7 +375,7 @@ codebase were already measured there, and many were rejected.
   them (`AppModel.sweepStrays`).
 - AN INVARIANT WITH A PROOF IS CHANGED WITH IT. `Proofs/Omni/` models the rules whose breaks no test
   reaches: the index runs' flags (RunState: `drainDeferredAfterPass`, `restartOrPark`, `startIndexing`),
-  the stray scan, gone paths, slots, the tail plan, paging. Change one of those functions and change the
+  the stray scan, gone paths, slots, the tail plan, paging, the kind codes' repair (`KindRepair`). Change one of those functions and change the
   model with it; each file's head names its Swift. `StrayScan.verdict` also has a fixture to regenerate
   (Proofs/Fixtures/StrayVerdicts.lean).
 
@@ -552,7 +581,11 @@ codebase were already measured there, and many were rejected.
   agents do with a search (this Mac's transcripts: asked again, pictures first, logs), and the upgrade on a
   Mac that never rests (the time left, a pause's carried work, videos decoded one at a time), and a file read
   to nothing (a pass takes its rows out as the watcher does; what the finished upgrades left), and a number from
-  outside (what quit the app from a request, a file or another Mac; `Int(saturating:)`; the probes).
+  outside (what quit the app from a request, a file or another Mac; `Int(saturating:)`; the probes), and the kinds a rebuild
+  numbered as it met them (issue #37: the wipe that left the kind maps empty, the repair at open by the sidecar's numbering or by
+  names and order, what is read again, the proof, the cost on a real index's copy; the ledger a wipe kept), and the text a
+  cancel threw away (632 of 672 scans without their page text on a real index: the lane that outlives the run, a scan read on
+  from its page, stuck by the page, the cancel after the walk, one file the events wait for).
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,

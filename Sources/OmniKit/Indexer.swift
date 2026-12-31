@@ -1113,7 +1113,10 @@ public final class Indexer: @unchecked Sendable {
         self.quarantine = ExtractionQuarantine(directory: store.dbURL.deletingLastPathComponent())
         self.streams = StreamCursors(directory: store.dbURL.deletingLastPathComponent())
         self.costs = IndexCosts(directory: store.dbURL.deletingLastPathComponent())
-        screenLane.read = { [weak self] job in self?.readScreenText(job.file, settings: job.settings) }
+        screenLane.read = { [weak self] job in
+            guard let self else { return nil }
+            return self.readScreenText(job.file, settings: job.settings, stop: { [lane = self.screenLane] in lane.pageTurn() }, partial: job.partial)
+        }
     }
 
     /// Long files being indexed a window at a time (see StreamCursors).
@@ -1211,6 +1214,7 @@ public final class Indexer: @unchecked Sendable {
 
     public func cancel(_ reason: CancelReason = .discard) {
         queue.sync { cancelled = true; cancelReason = reason }
+        if reason == .discard { screenLane.discard() }
         embedder.indexingStopping()
     }
 
@@ -1629,6 +1633,7 @@ public final class Indexer: @unchecked Sendable {
         // the queue. Time is measured per kind phase and priced back per kind.
         costs.begin(regime: IndexCosts.regime(dim: embedder.dim, settings: settings))
         store.enrichLedger.prepare(settings)
+        laneRunBegins(update: false)   // what a cancelled run left on the screen-text lane goes on
         // Per file on the consumer, so no lock: the long files part-way at the pass's start (a file
         // that starts one in this pass was work already). Usually empty.
         let streamingAtStart = streams.paths
@@ -2587,6 +2592,7 @@ public final class Indexer: @unchecked Sendable {
             if !isCancelled, !store.enrichLedger.backfilled {
                 let n = enrichMedia(settings: settings) { path in p.currentPath = path; onProgress(p) }
                 if omniPerfEnabled { omniPerfLog("enrichment: \(n) file(s)") }
+                drainScreenText()   // the scans it handed to the lane
             }
             if !isCancelled { ids.sweep() }
         }
@@ -2603,11 +2609,16 @@ public final class Indexer: @unchecked Sendable {
                                   clock: (paused?.clock ?? 0) - passStart.timeIntervalSinceNow, priced: (paused?.priced ?? 0) + priced))
         } else { p.secondsLeft = nil; p.timeDone = nil }
         p.done = true
-        p.cancelled = wasCancelled
+        // A CANCEL THAT ARRIVES AFTER THE WALK IS A CANCEL TOO. It was read once, before the pass's last
+        // phases (the lane's text, the identifiers, the enrichment), which a cancel cuts short: the
+        // pass then said it had finished, nothing started it again, and what those phases owed
+        // waited for the next launch (a file written while 429 scans were enriched: 152 done, and
+        // not one more in eight minutes).
+        p.cancelled = wasCancelled || isCancelled
         costs.save()
         if omniPerfEnabled {
             omniPerfLog(String(format: "pass-done %.1fs embedded=%d unchanged=%d cancelled=%d texts=%d",
-                               -passStart.timeIntervalSinceNow, p.embedded, p.unchanged, wasCancelled ? 1 : 0, textsEmbedded.value - textsAtStart))
+                               -passStart.timeIntervalSinceNow, p.embedded, p.unchanged, p.cancelled ? 1 : 0, textsEmbedded.value - textsAtStart))
         }
         onProgress(p)
     }
@@ -3421,68 +3432,161 @@ public final class Indexer: @unchecked Sendable {
     /// the text, alongside the audio and video phases that follow, and the consumer embeds and adds
     /// what is read in batches (addScreenText, as the enrichment adds it). A lane that also embedded
     /// waited on the GPU behind each audio batch: 157 ms a screenshot, the pass 115 s, not 102.
+    /// THE LANE OUTLIVES THE RUN THAT FILLED IT. It was emptied by every cancel, what it had read
+    /// thrown away with what it had queued, and "left to the enrichment", which runs at the end of a
+    /// pass that ends: on a Mac where a file is written every few seconds no pass does, and no scan
+    /// or screenshot indexed there ever got its text (429 scans, one file written every 3 s: none
+    /// after eight minutes; index.md, "The text a cancel threw away"). And one drain longer than
+    /// `stallLimit` (a thousand pages) was taken for a read that does not come back, after which
+    /// the process dropped every job it was given. Now: a cancel that pauses holds the lane and loses
+    /// nothing (a long scan stops between two pages and goes on from that page), the next run goes
+    /// on with it; what is read is added whenever a run comes by; stuck is one page older than the
+    /// limit, for as long as it is; and a cancel that discards empties it, as every cancel did.
     final class ScreenTextLane: @unchecked Sendable {
-        struct Job { let file: CrawledFile; let digest: String; let settings: IndexSettings }
+        /// A long scan's read, cut between two pages by a hold: the pages read and the next one.
+        final class Partial: @unchecked Sendable { var pieces: [TextPiece] = []; var page = 0; var cut = false }
+        struct Job { let file: CrawledFile; let digest: String; let settings: IndexSettings; let partial = Partial() }
         struct Read { let job: Job; let pieces: [TextPiece]? }
         private let lock = NSLock()
+        /// The next to read is the first. The first `ahead` are a watcher batch's: a file saved now
+        /// is read before a pass's backlog.
         private var jobs: [Job] = []
+        private var queued = Set<String>()   // the paths in `jobs`
+        private var ahead = 0
         private var reads: [Read] = []
         private var running = false
-        /// A read that never came back: the lane is stuck on it, and nothing waits for it again.
-        private var wedged = false
-        private let group = DispatchGroup()
+        /// A cancelled run stopped the lane: it reads nothing more until `resume`.
+        private var held = false
+        private var reading: (job: Job, since: Date, ahead: Bool, givenUp: Bool, discarded: Bool)?
+        private var dropped = 0
         private let queue = DispatchQueue(label: "omni.indexer.screen-text", qos: .utility)
         var read: ((Job) -> [TextPiece]?)?
         var readyCount: Int { lock.withLock { reads.count } }
         /// Nothing queued, being read, or read and not handed over.
         var isIdle: Bool { lock.withLock { jobs.isEmpty && reads.isEmpty && !running } }
+        /// Something is queued or being read; `aheadOnly`: of a watcher batch's.
+        func hasWork(aheadOnly: Bool = false) -> Bool {
+            lock.withLock { aheadOnly ? ahead > 0 || reading?.ahead == true : !jobs.isEmpty || reading != nil }
+        }
 
-        func add(_ job: Job) {
-            let start: Bool = lock.withLock {
-                jobs.append(job)
-                if running { return false }
+        /// A file is on the lane once. Asked again while it waits (the enrichment at each pass's end)
+        /// it keeps its place and the pages it has read; written again, its new reading takes that
+        /// place; asked by a watcher batch, it moves ahead. While it is being read, or read and not
+        /// added yet, the same reading of it is not queued twice.
+        func add(_ job: Job, ahead first: Bool = false) {
+            lock.withLock {
+                let path = job.file.path
+                func same(_ j: Job) -> Bool { j.file.path == path && j.file.modified == job.file.modified && j.digest == job.digest }
+                if queued.contains(path), let i = jobs.firstIndex(where: { $0.file.path == path }) {
+                    if !same(jobs[i]) { jobs[i] = job }
+                    if first, i >= ahead { jobs.insert(jobs.remove(at: i), at: ahead); ahead += 1 }
+                    return
+                }
+                if let r = reading, !r.discarded, same(r.job) { return }
+                if reads.contains(where: { same($0.job) }) { return }
+                queued.insert(path)
+                if first { jobs.insert(job, at: ahead); ahead += 1 } else { jobs.append(job) }
+            }
+            start()
+        }
+
+        private func start() {
+            let go: Bool = lock.withLock {
+                if running || held || jobs.isEmpty { return false }
                 running = true
-                group.enter()   // under the lock: a drain can never see the job without the runner
                 return true
             }
-            if start { queue.async { self.run() } }
+            if go { queue.async { self.run() } }
         }
 
         private func run() {
             while true {
-                let next: Job? = lock.withLock { jobs.isEmpty ? nil : jobs.removeFirst() }
-                guard let job = next else {
-                    lock.withLock { running = false }
-                    group.leave()
-                    return
+                let next: Job? = lock.withLock {
+                    if held || jobs.isEmpty { running = false; return nil }
+                    let job = jobs.removeFirst()
+                    queued.remove(job.file.path)
+                    reading = (job, Date(), ahead > 0, false, false)
+                    if ahead > 0 { ahead -= 1 }
+                    return job
                 }
-                // A pool per screenshot: the lane is one block for as long as jobs keep coming, and
+                guard let job = next else { return }
+                // A pool per file: the lane is one block for as long as jobs keep coming, and
                 // Vision and ImageIO objects are autoreleased.
                 let pieces = autoreleasepool { read?(job) }
-                lock.withLock { reads.append(Read(job: job, pieces: pieces)) }
+                lock.withLock {
+                    let was = reading
+                    reading = nil
+                    if was?.discarded == true { return }
+                    guard job.partial.cut else { reads.append(Read(job: job, pieces: pieces)); return }
+                    // Cut between two pages by the hold: back where it was, with the pages it has -
+                    // unless the file was written again meanwhile and its new reading is queued.
+                    job.partial.cut = false
+                    guard !queued.contains(job.file.path) else { return }
+                    queued.insert(job.file.path)
+                    if was?.ahead == true { jobs.insert(job, at: 0); ahead += 1 } else { jobs.insert(job, at: ahead) }
+                }
             }
         }
 
-        /// What has been read so far, handed over. `all`: wait for the lane to finish first (a
-        /// cancelled pass drops what is still queued).
-        func take(all: Bool, cancelled: Bool, limit: TimeInterval) -> (reads: [Read], dropped: Int) {
-            var dropped = 0
-            if all {
-                lock.withLock { if cancelled || wedged { dropped = jobs.count; jobs.removeAll() } }
-                // With a limit, as every read has (Indexer.waitForRead): Vision on one picture that
-                // does not come back held the end of every pass.
-                if !lock.withLock({ wedged }), group.wait(timeout: .now() + limit) == .timedOut {
-                    lock.withLock { wedged = true; dropped += jobs.count; jobs.removeAll() }
-                }
+        /// The run was cancelled and keeps its work (a pause, a watcher batch let in): a scan being
+        /// read stops between two pages, nothing is begun, and what is queued and what is read stay
+        /// for the run that comes next.
+        func hold() { lock.withLock { held = true } }
+        func resume() { lock.withLock { held = false }; start() }
+
+        /// Asked by a scan's read between two pages: true to stop there - held, discarded, or a
+        /// scan of the backlog with a watcher batch's file waiting, which it lets through and then
+        /// goes on. The page is the lane's sign of life (`giveUpIfStuck`).
+        func pageTurn() -> Bool {
+            lock.withLock {
+                guard let r = reading else { return held }
+                reading?.since = Date()
+                return held || r.discarded || (ahead > 0 && !r.ahead)
             }
-            return lock.withLock { defer { reads.removeAll() }; return (reads, dropped) }
         }
+
+        /// A cancel that discards (settings, folders, the index itself): what is queued and what is
+        /// read are of what was, and go, the read in flight when it returns. Counted for the run
+        /// that comes next, which leaves those files to the enrichment (`takeDropped`).
+        func discard() {
+            lock.withLock {
+                dropped += jobs.count + reads.count + (reading.map { $0.discarded || $0.givenUp ? 0 : 1 } ?? 0)
+                jobs.removeAll(); queued.removeAll(); ahead = 0; reads.removeAll()
+                reading?.discarded = true
+            }
+        }
+        func takeDropped() -> Int { lock.withLock { defer { dropped = 0 }; return dropped } }
+
+        /// What has been read so far, handed over; and handed back, when it could not be added now.
+        func takeReads() -> [Read] { lock.withLock { defer { reads.removeAll() }; return reads } }
+        func giveBack(_ back: [Read]) { lock.withLock { reads.insert(contentsOf: back, at: 0) } }
+
+        /// ONE READ THAT DOES NOT COME BACK (Vision on one picture held the end of every pass): a page
+        /// older than `limit` is given up, and so is what is queued behind it, which nothing can
+        /// read while it lasts. How many that is; nil while the lane moves. When the read does
+        /// return, the lane goes on by itself.
+        func giveUpIfStuck(limit: TimeInterval) -> Int? {
+            lock.withLock {
+                guard let r = reading, -r.since.timeIntervalSinceNow > limit else { return nil }
+                let n = jobs.count + (r.givenUp || r.discarded ? 0 : 1)
+                reading?.givenUp = true
+                jobs.removeAll(); queued.removeAll(); ahead = 0
+                return n
+            }
+        }
+        func isStuck(limit: TimeInterval) -> Bool { lock.withLock { reading.map { -$0.since.timeIntervalSinceNow > limit } ?? false } }
     }
 
     /// A screenshot's text, read and chunked; [] when it has none, nil when it could not be read.
     /// A scanned PDF's too, page by page (readScanText).
-    func readScreenText(_ file: CrawledFile, settings: IndexSettings) -> [TextPiece]? {
-        if FileExtractor.pdfExtensions.contains(file.ext.lowercased()) { return readScanText(file, settings: settings) }
+    /// `stop`: asked between a scan's pages. The pass's own reads stop when it is cancelled and are
+    /// begun again; the lane's stop when it is held and go on from that page (`partial`): a scan of
+    /// 345 pages is 100 s, and begun again after each cancel it never ended.
+    func readScreenText(_ file: CrawledFile, settings: IndexSettings, stop: (() -> Bool)? = nil,
+                        partial: ScreenTextLane.Partial? = nil) -> [TextPiece]? {
+        if FileExtractor.pdfExtensions.contains(file.ext.lowercased()) {
+            return readScanText(file, settings: settings, stop: stop, partial: partial)
+        }
         let text: String
         if ScreenText.inPieces {
             // From the file, at the reader's own size, not from the picture the index embeds.
@@ -3503,11 +3607,25 @@ public final class Indexer: @unchecked Sendable {
     /// PDFs are scans by the extractor's own rule (1,760 pages, ~1,060 characters read a page at
     /// 159 ms p50). Each page is rendered at the index's size and cut on its own, so every piece
     /// keeps its page as its locator. nil when the PDF cannot be opened.
-    func readScanText(_ file: CrawledFile, settings: IndexSettings) -> [TextPiece]? {
+    func readScanText(_ file: CrawledFile, settings: IndexSettings, stop: (() -> Bool)? = nil,
+                      partial: ScreenTextLane.Partial? = nil) -> [TextPiece]? {
         guard let doc = PDFDocument(url: file.url), doc.pageCount > 0 else { return nil }
         var out: [TextPiece] = []
-        for i in 0 ..< doc.pageCount {
-            if isCancelled { return nil }
+        var first = 0
+        // On from the page a hold cut it at, when the file is still the one that was being read.
+        if let partial, partial.page > 0 {
+            var st = stat()
+            if partial.page <= doc.pageCount, stat(file.path, &st) == 0, Int(st.st_size) == file.size,
+               abs(Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9 - file.modified) < 0.001 {
+                (out, first) = (partial.pieces, partial.page)
+            }
+            (partial.pieces, partial.page) = ([], 0)
+        }
+        for i in first ..< doc.pageCount {
+            if stop?() ?? isCancelled {
+                if let partial { (partial.pieces, partial.page, partial.cut) = (out, i, true) }
+                return nil
+            }
             let text: String = autoreleasepool {
                 guard let image = FileExtractor.renderPDFPage(doc, index: i, maxDimension: settings.maxImageDimension) else { return "" }
                 return ScreenText.recognize(image)
@@ -3540,32 +3658,108 @@ public final class Indexer: @unchecked Sendable {
         return true
     }
 
+    /// A COPY TAKES ITS ORIGINAL'S ROWS, AND THE ORIGINAL'S TEXT MAY NOT BE IN YET. A scan's pages and
+    /// a screenshot's picture are stored first, their text added from the lane, at the end of the
+    /// pass or 256 at a time; the original's content key lands with its pictures, so a copy decoded
+    /// in between takes the pictures alone. The enrichment gives such a copy its original's text
+    /// (enrichOne) - an enrichment that runs: on an index it had finished, nothing said there was
+    /// anything to look for, and the copy stayed without its text. The ledger says which it is: the
+    /// original's entry is written once its text is in, or it has none.
+    func copied(_ src: [IndexedChunk], key ck: String, settings: IndexSettings) -> [IndexedChunk] {
+        guard settings.screenText, let first = src.first, !src.contains(where: { $0.kind == FileKind.text.rawValue }) else { return src }
+        let scan = FileExtractor.pdfExtensions.contains((first.path as NSString).pathExtension.lowercased())
+            && src.allSatisfy { $0.kind == FileKind.scan.rawValue }
+        let shot = !scan && src.count == 1 && first.kind == FileKind.image.rawValue && Self.isScreenshot(first.path)
+        guard scan || shot else { return src }
+        let entry = EnrichLedger.key(digest: StoreSchema.contentDigestHex(ck), path: first.path, screenshot: shot)
+        // Written since these rows were read: they may be the ones from before the text.
+        guard store.enrichLedger.done([entry]).isEmpty else { return store.duplicateChunks(key: ck) ?? src }
+        store.enrichLedger.backfilled = false
+        return src
+    }
+
     /// What the lane has read, added - on the consumer, between items, so the GPU never waits on
-    /// Vision nor Vision on the GPU. `all`: the end of a pass, the lane drained first. Anything not
-    /// added is left to the enrichment (re-armed).
-    func addReadScreenText(all: Bool) {
+    /// Vision nor Vision on the GPU. `all`: the end of a run, which waits for the lane while it
+    /// moves - a pass for all of it, a watcher batch (`aheadOnly`) for its own files, the backlog
+    /// going on behind it. A cancel holds the lane and keeps everything; a read given up, or one
+    /// that failed, is left to the enrichment (re-armed).
+    func addReadScreenText(all: Bool, aheadOnly: Bool = false) {
         let t0 = omniPerfEnabled ? Date() : nil
-        let (reads, dropped) = screenLane.take(all: all, cancelled: isCancelled, limit: stallLimit)
-        defer {
-            if let t0, !reads.isEmpty || dropped > 0 {
-                omniPerfLog(String(format: "screen-text added=%d dropped=%d waited+added=%.0fms", reads.count, dropped, -t0.timeIntervalSinceNow * 1000))
+        // What a discarding cancel emptied the lane of, since the last run looked.
+        var added = 0, notDone = screenLane.takeDropped()
+        var looseEnds = false   // a file whose copies may still be without the text: the enrichment looks
+        // Cancelled to pause: what is read stays for the next run. To discard: it goes with the rest.
+        func keep(_ rest: ArraySlice<ScreenTextLane.Read>) {
+            if keepsCompletedWork { screenLane.giveBack(Array(rest)) } else { notDone += rest.count }
+        }
+        func land(_ reads: [ScreenTextLane.Read]) {
+            for (i, r) in reads.enumerated() {
+                if isCancelled { keep(reads[i...]); return }
+                let path = r.job.file.path
+                // A read that failed is not handed to the lane again: the enrichment reads it itself,
+                // and counts the passes that fail (EnrichLedger.notePassWithFailures).
+                guard let pieces = r.pieces else { notDone += 1; laneOwedLock.withLock { _ = laneFailed.insert(path) }; continue }
+                // Not the file that was read any more (written again, or out of the index): whatever
+                // reads it next brings its own job. Its copies, if it had any, are the enrichment's.
+                guard let f = store.storedFiles(paths: [path])[path], f.modified == r.job.file.modified else { looseEnds = true; continue }
+                if pieces.isEmpty || addScreenText(r.job.file, digest: r.job.digest, pieces: pieces, settings: r.job.settings) {
+                    let scan = FileExtractor.pdfExtensions.contains(r.job.file.ext.lowercased())
+                    store.enrichLedger.record([EnrichLedger.key(digest: r.job.digest, path: path, screenshot: !scan)])
+                    if !giveCopiesScreenText(of: r.job.file, digest: r.job.digest, screenshot: !scan, none: pieces.isEmpty) { looseEnds = true }
+                    added += 1
+                } else if isCancelled { keep(reads[i...]); return }
+                else { notDone += 1; laneOwedLock.withLock { _ = laneFailed.insert(path) } }
             }
         }
-        var notDone = dropped
-        for r in reads {
-            if isCancelled { notDone += 1; continue }
-            guard let pieces = r.pieces else { notDone += 1; continue }
-            if pieces.isEmpty || addScreenText(r.job.file, digest: r.job.digest, pieces: pieces, settings: r.job.settings) {
-                let scan = FileExtractor.pdfExtensions.contains(r.job.file.ext.lowercased())
-                store.enrichLedger.record([EnrichLedger.key(digest: r.job.digest, path: r.job.file.path, screenshot: !scan)])
-            } else { notDone += 1 }
+        land(screenLane.takeReads())
+        if all {
+            // A run that is not cancelled is a run the lane works for, whoever held it.
+            if !isCancelled { screenLane.resume() }
+            while !isCancelled, screenLane.hasWork(aheadOnly: aheadOnly) {
+                if let givenUp = screenLane.giveUpIfStuck(limit: stallLimit) { notDone += givenUp; break }
+                if screenLane.readyCount > 0 { land(screenLane.takeReads()) } else { Thread.sleep(forTimeInterval: 0.05) }
+            }
+            // Cancelled to pause: held, with everything kept. Cancelled to discard: `cancel` emptied it.
+            if isCancelled { screenLane.hold(); notDone += screenLane.takeDropped() } else { land(screenLane.takeReads()) }
         }
         if notDone > 0 { store.enrichLedger.backfilled = false }
+        if let t0, added > 0 || notDone > 0 {
+            omniPerfLog(String(format: "screen-text added=%d dropped=%d waited+added=%.0fms", added, notDone, -t0.timeIntervalSinceNow * 1000))
+        }
+    }
+
+    /// THE TEXT IS THE CONTENT'S. Every other file that holds these bytes with its pictures alone
+    /// (a copy taken after the original's pictures were stored and before this text was in) takes
+    /// the original's rows, as the enrichment gives them (enrichOne), and is recorded with it;
+    /// `none`: there is no text, and the copies are recorded as read too. False when a copy may
+    /// be left as it was (a cancel, a write that failed, more copies than are asked for at once):
+    /// the caller leaves those to the enrichment, which gives a copy its original's rows.
+    func giveCopiesScreenText(of file: CrawledFile, digest: String, screenshot: Bool, none: Bool) -> Bool {
+        let asked = 256
+        guard let others = store.pathsForContentDigests([digest], limit: asked)[digest], others.contains(where: { $0 != file.path }) else { return true }
+        let rows = none ? nil : store.storedChunks(path: file.path)
+        if !none, rows?.contains(where: { $0.kind == FileKind.text.rawValue }) != true { return false }
+        var all = others.count < asked
+        for other in others where other != file.path {
+            guard let f = store.storedFiles(paths: [other])[other], let had = store.storedChunks(path: other),
+                  !had.isEmpty, !had.contains(where: { $0.kind == FileKind.text.rawValue }) else { continue }
+            if isCancelled { all = false; break }
+            if let rows {
+                let copy = rows.map { r in
+                    IndexedChunk(path: other, modified: f.modified, size: f.size, kind: r.kind, chunkIndex: r.chunkIndex,
+                                 snippet: r.snippet, embedding: r.embedding, width: r.width, height: r.height,
+                                 duration: r.duration, locator: r.locator, chunkKey: r.chunkKey)
+                }
+                guard (try? Self.writeWaitingOutLocks { try store.replaceMany([(other, copy)]) }) != nil else { all = false; continue }
+            }
+            store.enrichLedger.record([EnrichLedger.key(digest: digest, path: other, screenshot: screenshot)])
+        }
+        return all
     }
 
     /// The end of a pass or an update.
     func drainScreenText() {
-        addReadScreenText(all: true)
+        addReadScreenText(all: true, aheadOnly: laneOwedLock.withLock { laneAhead })
         laneOwedLock.withLock {
             guard laneOwedNoted, screenLane.isIdle else { return }
             laneOwedNoted = false
@@ -3575,6 +3769,15 @@ public final class Indexer: @unchecked Sendable {
 
     private let laneOwedLock = NSLock()
     private var laneOwedNoted = false
+    /// The files whose read on the lane failed, or whose text could not be added, in this process.
+    private var laneFailed = Set<String>()
+    /// A watcher batch is running: its files' text is read ahead of a pass's backlog, and its end
+    /// waits for those alone.
+    private var laneAhead = false
+    func laneRunBegins(update: Bool) {
+        laneOwedLock.withLock { laneAhead = update }
+        screenLane.resume()
+    }
 
     /// A file's text onto the lane, its picture about to be stored without it: the ledger is told
     /// first (EnrichLedger.noteLaneOwed), once while the lane has work, so a kill before the text is
@@ -3582,7 +3785,7 @@ public final class Indexer: @unchecked Sendable {
     func enqueueScreenText(_ job: ScreenTextLane.Job) {
         laneOwedLock.withLock {
             if !laneOwedNoted { store.enrichLedger.noteLaneOwed(); laneOwedNoted = true }
-            screenLane.add(job)
+            screenLane.add(job, ahead: laneAhead)
         }
     }
 
@@ -3655,10 +3858,23 @@ public final class Indexer: @unchecked Sendable {
     /// at the end of each complete pass. Returns how many files were enriched.
     func enrichMedia(settings: IndexSettings, onFile: (String) -> Void) -> Int {
         let ledger = store.enrichLedger
-        let candidates = store.enrichmentCandidates(audioLongerThan: OmniAudioPreprocess.segmentSeconds)
+        let found = store.enrichmentCandidates(audioLongerThan: OmniAudioPreprocess.segmentSeconds)
             .filter { !PhotoLibrary.isPhotoPath($0.path) && ($0.kind != FileKind.image.rawValue || Self.isScreenshot($0.path)) }
-        if omniPerfEnabled { omniPerfLog("enrichment-start candidates=\(candidates.count)") }
+        if omniPerfEnabled { omniPerfLog("enrichment-start candidates=\(found.count)") }
+        // WHAT A CANCEL CUT SHORT COMES BACK LAST, AND WHAT IS ONLY HANDED ON GOES FIRST. The walk begins
+        // again at each pass's end, in the same order: a file that takes longer than the time
+        // between two cancels (a long film's soundtrack) was begun again every time, and nothing
+        // after it was ever reached. A scan is handed to the lane, which costs nothing here.
+        let cut = enrichCutShort
+        let candidates = found.enumerated().sorted { a, b in
+            let ka = (cut.contains(a.element.path) ? 2 : a.element.kind == FileKind.scan.rawValue ? 0 : 1, a.offset)
+            let kb = (cut.contains(b.element.path) ? 2 : b.element.kind == FileKind.scan.rawValue ? 0 : 1, b.offset)
+            return ka < kb
+        }.map(\.element)
         var enriched = 0, notDone = 0
+        var stood = false   // one file a pass is finished whatever waits (finishingOneFile)
+        var left = 0        // cut short twice: the next launch's
+        var handed = Set<String>()   // contents whose text the lane has now: it lands on every copy
         for start in stride(from: 0, to: candidates.count, by: 64) {
             let batch = Array(candidates[start ..< min(candidates.count, start + 64)])
             let digests = store.contentDigests(paths: batch.map(\.path))
@@ -3672,29 +3888,78 @@ public final class Indexer: @unchecked Sendable {
             let done = ledger.done(batch.compactMap { c in digests[c.path].map { key(c, $0) } })
             for c in batch {
                 if isCancelled { return enriched }
-                guard let d = digests[c.path], !done.contains(key(c, d)) else { continue }
+                guard let d = digests[c.path], !done.contains(key(c, d)), !handed.contains(d) else { continue }
+                if enrichLeft.contains(c.path) { left += 1; continue }
+                // Cut short by a cancel before: this time it is finished (finishingOneFile), one a pass.
+                let stand = !stood && cut.contains(c.path)
+                if stand { stood = true; standLock.withLock { standingSince = Date() } }
                 onFile(c.path)
                 // A pool per file: Vision, AVFoundation and PDFKit objects are autoreleased, and the
                 // whole enrichment runs inside one call of index() that drains only when it returns.
-                if autoreleasepool(invoking: { enrichOne(c, digest: d, settings: settings) }) {
+                let outcome = autoreleasepool(invoking: { enrichOne(c, digest: d, settings: settings) })
+                if stand { standLock.withLock { standingSince = nil } }
+                switch outcome {
+                case .done:
                     ledger.record([key(c, d)])
                     enriched += 1
-                } else { notDone += 1 }
+                    enrichCutShort.remove(c.path)
+                case .handed: handed.insert(d)   // recorded when its text lands (addReadScreenText)
+                case .notNow:
+                    notDone += 1
+                    guard isCancelled else { break }
+                    // Cut while everything waited for it: not begun a third time by this process.
+                    if stand { enrichLeft.insert(c.path) } else { enrichCutShort.insert(c.path) }
+                }
             }
         }
         // Pictures that waited for the image kind are tried again at the next pass's end, and so is a
         // file that failed; for a few passes, or one that always fails (a recording that no longer
         // decodes) would run this over every candidate at the end of every pass.
-        if !isCancelled, picturesWaiting == 0, notDone == 0 || ledger.notePassWithFailures() { ledger.backfilled = true }
+        if !isCancelled, picturesWaiting == 0, left == 0, notDone == 0 || ledger.notePassWithFailures() { ledger.backfilled = true }
         if !isCancelled, notDone == 0 { ledger.clearPassesWithFailures() }
         picturesWaiting = 0
+        if omniPerfEnabled, !handed.isEmpty { omniPerfLog("enrichment: \(handed.count) scan(s) handed to the screen-text lane") }
         return enriched
     }
 
-    /// One file's enrichment (see enrichMedia). True: stored, or nothing to add (a silent video,
-    /// a screenshot with no text); false: not now (changed on disk, cancelled, an embed failed).
+    /// The files whose enrichment a cancel cut short, in this process: tried last (enrichMedia).
+    private var enrichCutShort = Set<String>()
+    /// And those cut short again while they stood: left for the next launch.
+    private var enrichLeft = Set<String>()
+
+    /// ONE FILE THAT THE WAITING FILE EVENTS WAIT FOR. An enrichment longer than the time between two
+    /// cancels (a film's soundtrack, a long PDF's page pictures) is begun again by every pass and
+    /// cut by every cancel, and a pass now starts again after a cancel: on a Mac where files are
+    /// written all day that file would be all it did. So a file a cancel has cut short once is
+    /// finished the next time: whoever cancels a pass for waiting file events asks this first
+    /// (AppModel.enforceEventWaitLimit). One such file a pass and for `standLimit` at most, so a
+    /// save waits for one file and not for a row of them; cut again all the same (a Pause, the
+    /// limit), it is the next launch's. A CANCELLED BATCH COMES BACK SMALLER, OR IT NEVER ENDS.
+    public var finishingOneFile: Bool {
+        standLock.withLock { standingSince.map { -$0.timeIntervalSinceNow < standLimit } ?? false }
+    }
+    private let standLock = NSLock()
+    private var standingSince: Date?
+    var standLimit: TimeInterval = 180
+
+    /// What became of one file's enrichment. `done`: stored, or nothing to add (a silent video, a
+    /// screenshot with no text), and the ledger records it; `notNow`: changed on disk, cancelled, an
+    /// embed failed; `handed`: a scan's text, the screen-text lane's now, recorded when it lands.
+    enum Enriched { case done, notNow, handed }
+
+    /// One file's enrichment (see enrichMedia, `Enriched`).
     func enrichOne(_ c: (path: String, kind: String, modified: Double, size: Int, duration: Double), digest: String,
-                   settings: IndexSettings) -> Bool {
+                   settings: IndexSettings) -> Enriched {
+        switch enrichFile(c, digest: digest, settings: settings) {
+        case true?: return .done
+        case false?: return .notNow
+        case nil: return .handed
+        }
+    }
+
+    /// True: done; false: not now; nil: handed to the screen-text lane.
+    private func enrichFile(_ c: (path: String, kind: String, modified: Double, size: Int, duration: Double), digest: String,
+                            settings: IndexSettings) -> Bool? {
         let file = CrawledFile(path: c.path, modified: c.modified, size: c.size)
         // What it would keep (a picture, frames, pages) is another generation's: the media re-read
         // reads it whole first (Rereads, `media`).
@@ -3742,8 +4007,18 @@ public final class Indexer: @unchecked Sendable {
                                  duration: r.duration, locator: r.locator, chunkKey: r.chunkKey)
                 })
             }
+            // READ BY THE LANE, as an indexed scan's text is. Read here, a scan longer than the time
+            // between two cancels was begun again at each pass's end and never finished, with every
+            // file after it waiting; the lane keeps what it has read across a cancel. Unless a read
+            // there does not come back, or this file's failed there: then here, as it was.
+            if !screenLane.isStuck(limit: stallLimit), !laneOwedLock.withLock({ laneFailed.contains(c.path) }) {
+                enqueueScreenText(.init(file: file, digest: digest, settings: settings))
+                return nil
+            }
             guard let pieces = readScanText(file, settings: settings) else { return false }
-            return pieces.isEmpty || addScreenText(file, digest: digest, pieces: pieces, settings: settings)
+            guard pieces.isEmpty || addScreenText(file, digest: digest, pieces: pieces, settings: settings) else { return false }
+            laneOwedLock.withLock { _ = laneFailed.remove(c.path) }
+            return true
         case FileKind.image.rawValue:
             guard settings.screenText, Self.isScreenshot(c.path) else { return true }   // not a screenshot: nothing to add
             // THE FILE BECOMES WHAT INDEXING IT TODAY MAKES IT. One stored when a screenshot was read
@@ -4380,6 +4655,7 @@ public final class Indexer: @unchecked Sendable {
         // As a pass does: this may be the ledger's first touch since launch (a power hold stops the
         // pass and not the watcher), and under the default recipe that touch started it over.
         store.enrichLedger.prepare(settings)
+        laneRunBegins(update: true)
         let tUpdate = Date()
         defer { pausedWork.waited(-tUpdate.timeIntervalSinceNow) }
         let tok0 = (embedder as? OmniEngine)?.tokensProcessed ?? 0
@@ -5144,7 +5420,8 @@ public final class Indexer: @unchecked Sendable {
                                            chunkOverlap: chunkOverlap, settings: settings, generation: embedder.generation)
             if let ck = contentKey, let src = store.duplicateChunks(key: ck) {
                 noteDedupHit()
-                return DecodedItem(file: file, kind: kind, payload: .duplicate(Self.rewrite(src, to: file)),
+                return DecodedItem(file: file, kind: kind,
+                                   payload: .duplicate(Self.rewrite(copied(src, key: ck, settings: settings), to: file)),
                                    meta: meta, contentKey: ck)
             }
         }

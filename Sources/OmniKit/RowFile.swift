@@ -49,6 +49,9 @@ enum RowFile {
         return (header, file)
     }
 
+    /// The header alone: what the file says of itself, without mapping it.
+    static func header(_ url: URL) -> Header? { head(url)?.header }
+
     private static func head(_ url: URL) -> (header: Header, hashes: [UInt64])? {
         guard let fh = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? fh.close() }

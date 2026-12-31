@@ -374,12 +374,18 @@ enum StoreSchema {
             // index holds a copy of every text snippet in the database - measured at 1.51 GB
             // against 0.036 GB for v4's media-only equivalent - to serve a lookup that only ever
             // asks about media labels.
-            """
-            CREATE INDEX IF NOT EXISTS idx_snip_label ON \(snip)(kind, snippet)
-            WHERE kind IN (1, 2, 3);
-            """,
+            snippetLabelIndexSQL(on: snip),
         ]
         return out
+    }
+
+    /// The media labels' index over the snippet rows: partial, by the kinds' fixed codes. One place, since
+    /// the repair of renumbered kinds drops it and makes it again (`KindRepair.apply`).
+    static func snippetLabelIndexSQL(on snip: String = "chunk_snippet") -> String {
+        """
+        CREATE INDEX IF NOT EXISTS idx_snip_label ON \(snip)(kind, snippet)
+        WHERE kind IN (1, 2, 3);
+        """
     }
 
     /// Tables the v4 layout owns, newest-dependency first - the order a teardown wants.

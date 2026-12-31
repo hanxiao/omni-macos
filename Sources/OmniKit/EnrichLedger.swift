@@ -41,6 +41,15 @@ public final class EnrichLedger: @unchecked Sendable {
         }
     }
 
+    /// THE INDEX WAS WIPED (`VectorStore.wipeChunks`): every record here is of rows that are gone, and
+    /// "backfilled" is said of an index that no longer exists. Started over, as for another recipe.
+    /// The rebuild reads every file again and records what it enriches; what it stores without (a
+    /// copy that took its twin's rows before the lane's text landed, a read cut short) is then found
+    /// by the enrichment, which a ledger kept across the wipe told there was nothing to look for.
+    public func startOver() {
+        lock.withLock { if openLocked() { resetLocked() } }
+    }
+
     /// What the enrichment covers. s1: screenshots, videos, long audio, multi-page PDFs; s2: scans;
     /// s3: text PDFs' page pictures (`key(digest:path:textPDF:)`); s4: every screenshot, read
     /// again in pieces (`key(digest:path:screenshot:)`).

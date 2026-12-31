@@ -5531,3 +5531,178 @@ The app is in eight languages now (ui.md, "Eight languages"); what it serves is 
   indexed)" for "(1,200 indexed)" in `list_sources`, so 0.25.4 already served a German Mac's format to agents and the
   probe sees it. Two indexes written apart rank near-ties apart (a first version of the probe read that as a difference):
   both arms read one index.
+
+## The kinds a rebuild numbered as it met them (2026-12-31)
+
+Issue #37 (Stone-1024, on 0.25.4): a JPEG found only under `--kinds text`, a Markdown file only under `--kinds image`, both "up to
+date", after nothing but a restart. Their analysis was right in every part, and so was their one-line fix.
+
+- A KIND'S CODE IS A STORAGE FORMAT: text 0, image 1, scan 2, video 3, audio 4 (`StoreSchema.knownKinds`), on the file row, the
+  content row and its snippet row. The store interns kinds in memory (`kindCode`, `kindID`, `idKind`) and seeds those maps from the
+  table at open. `wipeChunks` emptied them and did not seed them, so the forced pass that follows a wipe (a new model, another
+  dimension, a vector space that differs) numbered the kinds in the order it met them, and `INSERT OR IGNORE` left the `kinds`
+  table saying otherwise. From schema v4 (67505fe, 2026-08-11) to 0.26.0.
+- THE STORE AGREED WITH ITSELF FOR AS LONG AS THE ROW SIDECAR CARRIED THAT NUMBERING: `.rows` is stamped with `idKind` and adopted
+  with it. The first open that read the rows from SQLite (a kill, a crash, any stamp that did not land) read them by the table, a
+  picture as text, and wrote new rows by the table beside the old ones. And before that open the index was already wrong wherever
+  SQL names a kind by its number: the labels' index (`WHERE kind IN (1, 2, 3)`), `mediaKindCodes`, the durations by kind.
+- A SIXTH NUMBER. A hole in the vector file is held in memory under the empty name, interned in its turn like a kind: five kinds
+  and that one over 0 to 5 (a healthy sidecar's header ends in `""`). A first run can have written a kind as 5.
+- PREVENTION: `seedKindsLocked()` after the wipe's reset, the reporter's line; and an adopted sidecar whose numbering is the
+  table's has the table's missing kinds added at their own codes.
+
+THE REPAIR, at open, asking nobody (`KindRepair`, `VectorStore.repairKindCodesLocked`). Two cases.
+
+- THE SIDECAR NAMES THE NUMBERING. Its generation is the index's, so no open has read these rows by the table: every row is that
+  numbering's. Each kind column is rewritten by it, one statement a table (a swap needs both halves at once), the generation
+  moved inside the transaction: killed before the commit the index is as it was, sidecar and all; after it the old sidecar is
+  refused by its generation. Exact, and asked on every open, since only a header can say it (the header alone is read).
+- NO SIDECAR SAYS SO: TWO RUNS, AND WHAT IS KNOWN OF THEM. A wipe leaves no row, so the rows are the run numbered as met and then
+  the run numbered by the table. A content's id is past every id there when it is written, so the first run is the ids up to some
+  point. Its numbering is one to one. A file's name says what its first chunk is, the rule the crawl sorts files by, and what may
+  follow (a picture's text; a film's film and sound; a recording's recording; a PDF's or a deck's words and pictures). A file row
+  is its first chunk's kind, a snippet row its content's. Nothing else is used: no dimensions, no guess.
+  - `through` is the last content a name refuses when read by the table. A row the table numbered is never refused, so every
+    content up to it is the first run's.
+  - Each number's READINGS are the union over every one-to-one numbering those rows allow (`readings`). One reading: proved, and
+    its rows are rewritten. More: open.
+  - PAST `through` a content is of either run. Its number's first-run candidates against what its names say: none, and it is the
+    table's, as is everything after it; exactly the kind the table gives that number, and it is right either way; anything else,
+    open.
+  - A FILE THAT HOLDS AN OPEN CONTENT LOSES ITS ROWS, as a deleted file does (`dropUnownedContentsSQL`), and the pass that follows
+    the open reads it again: derived state, never guessed. On the probe's index no file; on a copy of a real one with a third of
+    its contents renumbered, 3 files of 681,789 (PDF pages a renumbered "text" and the table's "scan" both explain).
+  - THE END IS ASKED OF THE INDEX INSIDE THE TRANSACTION (`endsClean`): no row a name refuses, every file row its first chunk's
+    kind, no number the table lacks. Not so: rolled back, stamped "unexplained", the index exactly as it was. An index two runs
+    do not explain is never touched. A statement that fails (no room, a read that does not return) is no verdict: nothing is
+    stamped and the next open asks again.
+- WHEN. The whole question is a seek for every file's first chunk: 0.9 s with the pages in memory and 9.4 s with none at 681,789
+  files, too long for an open. The first open by this build reads the file rows alone (62 ms there, 1.2 s cold, once): a file
+  row its name refuses is what nearly every such index shows, and that open repairs it. An index whose file rows are in order is
+  asked the rest 20 s later through a read connection of its own, off every queue (`checkKindCodesLater`); damage found there is
+  repaired by the next open. `kinds_checked`: "names", then "1", "damaged" or "unexplained".
+- WHAT IT COSTS A DAMAGED INDEX, ONCE. On a scratch copy of a real index's SQLite files (681,789 files, 6.9 million contents) with
+  every code renumbered by hand as a first run would have (a copy made to be damaged; `omni-verify kindcheck <copy> rehearse` makes
+  the repair, times it and rolls it back): 2.8 s to examine, 14.2 s to rewrite, 4.0 s to ask again. It was 44 s to rewrite until the
+  labels' index was dropped for it: partial by code, it held every text snippet of a run that numbered text 2, and taking six
+  million out one at a time was 38 s. It is made again inside the transaction (`StoreSchema.snippetLabelIndexSQL`). With the
+  earliest third of the contents renumbered: 3.1, 8.6 and 3.6 s.
+- A HEALTHY INDEX: Han's, read only. 681,776 files and 12.5 million occurrences, not one exception to what a name says of a first
+  chunk, no file row that differs from its first chunk, no snippet row that differs from its content; verdict clean.
+
+NOT DONE. A rebuild from the files for every damaged index: hours of the GPU where a rewrite is exact. Reading the files again
+through `replace` alone: a shared content keeps its row and its code (`INSERT OR IGNORE`), and file dedup copies rows as they are.
+A tool that repairs: an index is repaired by the app's open, or it is not repaired (`kindcheck` reads; its rehearsal commits
+nothing). The v4 tables' own partial index is not dropped for the rewrite: it is slower there and as right.
+
+THE PROOF AND THE TESTS.
+- `Proofs/Omni/KindRepair.lean`: for every index two runs explain, a row the repair rewrites becomes what it is and a row it
+  keeps carries the table's number (`repair_sound`), from `first_through` (rows up to a refused one are the first run's),
+  `go_complete` (the search leaves no one-to-one reading out), `truth_candidate` (also for a number no proved row carries) and
+  `kept_right`. Not proved: that it rewrites as much as could be. An open row costs a file read again, never a wrong kind.
+- `KindRepairTests` (13): the report's steps with and without the sidecar; the wipe as it was (`unseededWipeForTest`), which
+  writes a JPEG as 0 and reads it back as text, so the tests' damage is the bug's; each case of the repair; an index in order
+  left alone; rows no numbering explains left alone; 60 random histories against the truth each run (files of every kind, a first
+  run, a kill or a clean stop, a second run, files written again and removed), `KIND_ROUNDS=3000 KIND_SEED=<n>` for more: 12,000
+  over four seeds, 10,617 repaired and every one equal to the truth, 3,280 files sent to be read again in all, 940 indexes in
+  order, 70 with damage no name shows (a first run of text alone), which the check leaves, rightly: nothing reads them wrong.
+
+THROUGH THE APP (`Tools/agenteval/kinds-probe.sh`: 0.26.0 as downloaded against this build, both renamed copies, the eval
+tree's 239 files).
+- 0.26.0 indexes them, is made to rebuild (`testseam:obsolete:on`, the forced pass), and its sidecar is stamped
+  `["audio", "image", "video", "text", "scan"]`: 193 of 239 file rows refused by their names, 394 rows in all. A second index
+  takes more of every kind, a kill before the next stamp, and a run that reads its rows from SQLite with one file written again
+  and one removed: 197 file rows and 472 rows refused, and held to video 0.26.0 serves 93 documents, spreadsheets and pictures.
+- THIS BUILD'S OPEN. The first: 3,294 contents and 193 files by the sidecar's numbering, in 6 to 7 ms. The second: 3,292 contents and
+  197 files by names and order, 7 ms, no file to read again. Then `kindcheck` finds no row refused, and each index has the shape,
+  file by file and chunk by chunk, of one that was never damaged: the index before the rebuild for the first (the same digest),
+  one this build writes from nothing from the same files for the second. The first one's answers to twelve searches are the 120
+  that 0.26.0 gave before its rebuild; two of them stand in another place among answers of one score (0.2969).
+- KILLED 0.3, 0.4, 0.45, 0.5, 0.6 and 0.9 s after launch, each time on what the kill left: the first open that reaches the
+  store makes the repair (0.3 to 0.5 s in, run by run), every later one finds it made, and the shape at the end is the same,
+  for both.
+- THE CONTROL: this build made to rebuild its own index the same way. Its sidecar's kinds are the table's, no row is refused,
+  the shape is the one before the rebuild, the answers are the same 120 in the same order when the rows come from the sidecar,
+  and from SQLite the same 120 with two standing elsewhere among equals: an open from SQLite moves answers of one score with no
+  repair anywhere (ties go by row order), so that is the store's, not the repair's.
+
+THE LEDGER A WIPE KEPT. The first run of that control differed: of two byte-identical scans, one without its page text after this
+build's own rebuild, and for good.
+- `wipeChunks` left the enrichment's ledger (`.enriched`) as it was: "done" for files whose rows were gone, "backfilled" for an
+  index that no longer existed. The rebuild stored the second scan as a copy of the first (the first's content key lands with
+  its pictures, its text is added from the lane later), and the enrichment, which gives such a copy its original's text, did
+  not run: its ledger said there was nothing to look for. A wipe starts the ledger over (`EnrichLedger.startOver`, after the
+  wipe's commit: a kill between the two leaves the index obsolete, and the next launch wipes again).
+- THE SAME COPY OUTSIDE A REBUILD: on an index whose enrichment had finished, nothing re-armed it. `Indexer.copied`: a copy of
+  a scan or a screenshot whose rows hold no text asks the ledger for its original; not recorded there (its text is not in),
+  `backfilled` is cleared; recorded since the rows were read, the rows are read again. And the lane's text lands on every file
+  that holds those bytes (`giveCopiesScreenText`).
+- ScanTextTests: a wipe starts the ledger over; a copy taken before the text is in. Each fails with its line taken out.
+- What that led to on a real index is the next section.
+
+## The text a cancel threw away (2026-12-31)
+
+Found from the section above: the copy without its page text sent me to Han's own index, read only. 632 of its 672 scanned PDFs
+held their page pictures and no text (4,113 pages), every one of them indexed since the v5.1 re-read began (2026-12-23 17:48),
+the ones that arrived the evening before included; the enrichment's ledger said "not backfilled", and the app was idle. A scan's
+words reached search there as a picture of words, for a week.
+
+REPRODUCED with 429 of those scans (201 distinct files, about 2,800 pages) in an isolated instance of the build as it was
+(`Tools/agenteval/lane-probe.sh`):
+- LEFT ALONE: 407 hold their text when the pass ends, after 877 s (22 have none to read). The pass's end waited 308 s for the
+  lane, which is the limit, called it stuck, and the enrichment read the other 101 itself; `lane_owed` was still set at the quit.
+- A FILE WRITTEN EVERY 3 s, which is a Mac with an agent on it: the pass is cancelled for the watcher's batch every 32 s, and
+  each cancel prints `screen-text added=86 dropped=33`: what the lane had read thrown away, what it had queued dropped. After
+  eight minutes, 429 scans and none with its text. Launched again: the enrichment at the first pass's end gave 152 their text
+  before the next cancel, the pass said `cancelled=0`, nothing started another, and it was 152 eight minutes later.
+
+FIVE CAUSES, each enough by itself.
+- A CANCEL EMPTIED THE LANE (`ScreenTextLane.take`): the reads it had were counted "not done", the jobs it had queued removed,
+  and both "left to the enrichment", which runs when a pass ends uncancelled. The lane now outlives the run. A cancel that
+  pauses holds it: the scan being read stops between two pages and keeps the pages it has (`Partial`), nothing is begun, what
+  is read and what is queued stay, and the run that comes next resumes it (`laneRunBegins`) and adds what is ready. A cancel
+  that discards (settings, folders, the index itself) empties it as every cancel did, and those files are the enrichment's.
+- A READ BEGAN AGAIN AFTER EACH CANCEL. A scan of 345 pages is 100 s of Vision, and a cancel came every 32: read from its first
+  page each time, it never ended. It goes on from the page it was cut at, when the file is still the one that was being read.
+- STUCK WAS THE WHOLE DRAIN. The limit for a read that does not come back (`stallLimit`, 300 s) was put on the wait for all of
+  the lane: a thousand pages are more than that, the lane was called wedged, and from then on the process dropped every job it
+  was handed. Stuck is one page older than the limit (`giveUpIfStuck`, `pageTurn`), for as long as it is.
+- A CANCEL AFTER THE WALK WAS NOT A CANCEL. `wasCancelled` was read before the pass's last phases (the lane's text, the
+  identifiers, the enrichment); cancelled in one of those, the pass said it had finished, nothing restarted it
+  (`fsDrainThenResume` asks `p.cancelled`), and what the phase owed waited for the next launch. `p.cancelled` is asked at the end.
+- THE ENRICHMENT BEGAN AGAIN AT THE SAME FILE. It walks its candidates in one order and read a scan itself; a file longer than
+  the time between two cancels was begun again each time and nothing behind it was reached. A scan is handed to the lane
+  (`Enriched.handed`, recorded when its text lands; one whose read failed there is read by the enrichment as before, which
+  counts the passes that fail), scans go first since handing costs nothing, and a file a cancel cut short comes back last
+  (`enrichCutShort`) and is then FINISHED: the app asks `Indexer.finishingOneFile` before it cancels a pass for waiting file
+  events (`enforceEventWaitLimit`). One such file a pass, for three minutes at most, so that a save waits for one file and
+  not a row of them; cut again all the same (a Pause, the limit), it is the next launch's. Without this, a film's
+  soundtrack longer than the time between two cancels would be all the Mac did, for as long as files were being written.
+- AND: the lane's text lands on every file that holds those bytes (`giveCopiesScreenText`; what it cannot serve, the
+  enrichment is told to look for); a file is on the lane once, however often it is handed over; a watcher batch's files are
+  read ahead of a pass's backlog (`laneAhead`), a scan of the backlog steps aside for them at its next page, and the batch's
+  end waits for its own files alone: a file saved now does not wait behind a thousand pages.
+
+AFTER, the same scans and the same writes.
+- LEFT ALONE: 407 of 429 when the pass ends, after 755 and 794 s in two runs (877 for the old build, hours earlier, so not a
+  comparison). One wait of 408 and 444 s at the pass's end, past the old limit, with nothing dropped; the enrichment finds
+  nothing to do (101 files before); the ledger has all 429 and no `lane_owed`.
+- A FILE WRITTEN EVERY 3 s, from nothing: 95, 195, 285, 322, 388, 403, 403 and 404 of the scans with their text by the minute
+  (all 429 indexed by the fifth), where it was none; launched again, 407 by the fifth minute, the ledger with all 429, no
+  `lane_owed`, and the pass that follows ends `cancelled=0` and is the last.
+- THE INDEX THE OLD BUILD LEFT (429 scans, 152 with their text, the enrichment owed), opened by this build under the same
+  writes: 346 after one minute, 379, 390, 393, 393, 395, 397, 397 by the eighth, where it had stayed at 152; what is left
+  is the longest scans, at Vision's pace. One scan's 369 pieces of text landed after four cancels: read on from its page.
+- WHAT IT COSTS: while text is owed a pass is running, so a saved file waits for the pass's hold as it does behind any pass:
+  the watcher's batches came ten and eleven events at a time, every 33 s, for as long as the backlog lasted. The old build let
+  each save in at once, because it had stopped doing the work. Cancelling a pass that only waits for the lane as soon as an
+  event comes was not done: a pass begun again is a walk of every file (1.3 s at 600,000), once a save.
+- ScanTextTests (17) and EnrichmentTests: a cancel keeps what the lane read and queued; a discard empties it; a queue longer
+  than the limit is not stuck, a read that does not come back is; a scan cut between two pages goes on from that page and
+  begins again when the file was written since; one file once, a saved file ahead, the backlog's scan stepping aside; the
+  text on every copy; a file cut short finished the next time and only once. The discard and the copies fail with their
+  line taken out.
+- ON HAN'S INDEX the 632 scans get their text from the enrichment's first walk after the update (they are candidates the
+  ledger does not have), through the lane. To check there, read only: scanned PDFs with a text row,
+  `SELECT count(*), sum(EXISTS (SELECT 1 FROM occurrence o JOIN chunk c ON c.id = o.chunk_id WHERE o.file_id = f.id AND
+  c.kind = 0)) FROM files f WHERE f.kind = 2 AND f.name LIKE '%.pdf'` (672 and 40 on 2026-12-31).

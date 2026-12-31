@@ -73,7 +73,7 @@ final class PageChunkTests: XCTestCase {
 
         let f = try XCTUnwrap(store.storedFiles(paths: [file.path])[file.path])
         let d = try XCTUnwrap(store.contentDigests(paths: [file.path])[file.path])
-        XCTAssertTrue(indexer.enrichOne((file.path, f.kind, f.modified, f.size, 0), digest: d, settings: IndexSettings()))
+        XCTAssertEqual(indexer.enrichOne((file.path, f.kind, f.modified, f.size, 0), digest: d, settings: IndexSettings()), .done)
         let after = try XCTUnwrap(store.storedChunks(path: file.path)).sorted { $0.chunkIndex < $1.chunkIndex }
         XCTAssertEqual(after.map(\.locator), now.map(\.locator))
         XCTAssertEqual(after.map(\.embedding), now.map(\.embedding))
@@ -172,7 +172,7 @@ final class PageChunkTests: XCTestCase {
         XCTAssertEqual(store.chunkCount(path: file.path), 1)
         let f = try XCTUnwrap(store.storedFiles(paths: [file.path])[file.path])
         let d = try XCTUnwrap(store.contentDigests(paths: [file.path])[file.path])
-        XCTAssertTrue(indexer.enrichOne((file.path, f.kind, f.modified, f.size, 0), digest: d, settings: IndexSettings()))
+        XCTAssertEqual(indexer.enrichOne((file.path, f.kind, f.modified, f.size, 0), digest: d, settings: IndexSettings()), .done)
         let redone = try XCTUnwrap(store.storedChunks(path: file.path)).sorted { $0.chunkIndex < $1.chunkIndex }
         XCTAssertEqual(redone.map(\.locator), pages.map(\.locator), "the enrichment left the old one-chunk cut")
         XCTAssertEqual(redone.map(\.chunkKey), pages.map(\.chunkKey))
