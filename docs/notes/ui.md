@@ -2645,6 +2645,13 @@ welcome screen ... professional & warm & real-person like translation, fit to lo
   `-AppleLocale en_US` (`Tools/readme/demo-app.sh`, `DEMO_LANGUAGE` for another; `linkmap.sh`, whose recorder finds the
   window by its English title): a picture taken on a Mac set to German would otherwise be a German picture. The Linked
   Macs picture was recorded again for the new tab strip (720 frames each, 0 broken).
+- SHIPPED AS 0.26.0 (2026-12-30), THE SITE FIRST: `site.yml`, then `release.yml` once it had ended (they share a
+  concurrency group, and a release cancels what is in it). The language pages answered 404 for the minute GitHub Pages
+  took to build (the repository held them; Pages had not published) and 200 after it, all 24 with their own `lang` and
+  nine alternates. Neither workflow purges Cloudflare: its two secrets are not set, so the step ends at its first line
+  (when it runs, it names the language pages too). The release was probed as downloaded: notarized and stapled, eight
+  .lproj whose tables equal the tested build's (847 strings and 28 plural entries a language), and as a renamed copy
+  `shots.sh` in German and Japanese (21 pictures each, 8 of 8 tabs) and `switch.sh` to Korean and back.
 - A KEY THE CODE NO LONGER HAS IS REMOVED by `catalog.py sync` (Xcode would keep it as "stale", and a reviewer would read it
   again every time).
 - TRAPS. A new Swift file is in the Xcode project only once `project.yml` is touched (`build-app.sh` regenerates then). A
