@@ -5625,6 +5625,8 @@ tree's 239 files).
   the shape is the one before the rebuild, the answers are the same 120 in the same order when the rows come from the sidecar,
   and from SQLite the same 120 with two standing elsewhere among equals: an open from SQLite moves answers of one score with no
   repair anywhere (ties go by row order), so that is the store's, not the repair's.
+- 0.26.1 AS DOWNLOADED (the release's DMG, notarized, a renamed copy of its app): the same probe against 0.26.0, killed at 0.3,
+  0.45 and 0.6 s: 3,294 contents and 193 files, then 3,292 and 197, the same shapes, `instances left: 0; nothing differs`.
 
 THE LEDGER A WIPE KEPT. The first run of that control differed: of two byte-identical scans, one without its page text after this
 build's own rebuild, and for good.
@@ -5693,6 +5695,7 @@ AFTER, the same scans and the same writes.
 - THE INDEX THE OLD BUILD LEFT (429 scans, 152 with their text, the enrichment owed), opened by this build under the same
   writes: 346 after one minute, 379, 390, 393, 393, 395, 397, 397 by the eighth, where it had stayed at 152; what is left
   is the longest scans, at Vision's pace. One scan's 369 pieces of text landed after four cancels: read on from its page.
+- 0.26.1 AS DOWNLOADED, on that index under the same writes: 341 after one minute, 397 by the eighth.
 - WHAT IT COSTS: while text is owed a pass is running, so a saved file waits for the pass's hold as it does behind any pass:
   the watcher's batches came ten and eleven events at a time, every 33 s, for as long as the backlog lasted. The old build let
   each save in at once, because it had stopped doing the work. Cancelling a pass that only waits for the lane as soon as an
