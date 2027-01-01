@@ -156,6 +156,9 @@ codebase were already measured there, and many were rejected.
   probe|load|agent --bed /Volumes/han2tb/omni-eval-2`. `probe` is the deterministic A/B for anything
   the tools answer (must agree with `omni-verify eval`); `load` is connector throughput and
   `initialize` latency under N keep-alive clients; `agent` is real CLI episodes, ~$7 for all 125.
+- The setup text an agent is given (index.md, "What a new install has"): `python3 Tools/site/llms-probe.py <new dir>
+  [llms.txt]` runs the commands of llms.txt's setup steps as they are written, in a shell with a new install's PATH
+  (no `omni`, nothing on 51234). Current: 0 failed; the text before 2026-12-31, 2.
 - The funnel's recall on real vectors: `omni-verify topreal <model> <index clone> <queries.json> <out.json>` once with
   `OMNI_QUANT_BASE=0` (exact) and once with `=1`, then `Tools/bench/recall.py <exact> <funnel>`. Current, v5.1 Nano, 510 queries of the eval over
   the 9.7M-passage bench index: 100% of the exact ten; `OMNI_CANDIDATES=480` 99.7%, `=120` 95.9% (the control).
@@ -585,7 +588,8 @@ codebase were already measured there, and many were rejected.
   numbered as it met them (issue #37: the wipe that left the kind maps empty, the repair at open by the sidecar's numbering or by
   names and order, what is read again, the proof, the cost on a real index's copy; the ledger a wipe kept), and the text a
   cancel threw away (632 of 672 scans without their page text on a real index: the lane that outlives the run, a scan read on
-  from its page, stuck by the page, the cancel after the walk, one file the events wait for).
+  from its page, stuck by the page, the cancel after the walk, one file the events wait for), and what a new install has
+  for an agent (no `omni` on the PATH from the DMG, HTTP off, neither needed) and the setup text checked against it.
 - `ui.md` - native look and behaviour: search field chips, folder browser and columns, toolbar by
   mode, Liquid Glass, scroll edge, menus, settings, OCR workspace panes, drag-out, packages surveyed
   and rejected, macOS 14/15 toolbar, site, the shortcuts window and Finder folder names, Shortcuts,
@@ -666,4 +670,7 @@ codebase were already measured there, and many were rejected.
   never waits for a translation, and such a sentence is English on those pages until it has one. Its recordings of the app come from
   `Tools/readme/clips.sh`, never from a real index (ui.md, "hanxiao.io/omni"). The films: `Tools/video/series/README.md`,
   their pages from `Tools/site/films.json`; a number a film says changes in the film, the README and the site together.
+- What an agent is told to run (site/omni/llms.txt, the README's Agents section, the agents guide) runs on a new install as
+  it stands: `omni` by its full path, MCP as `omni mcp` on stdio, HTTP named as off until it is turned on. After an edit:
+  `Tools/site/llms-probe.py`.
 - No emojis, no em dashes. Lean commits and docs. License is Apache 2.0.

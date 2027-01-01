@@ -230,18 +230,23 @@ line, MCP and HTTP. How that differs from [other MCP servers for local files](ht
 ```sh
 omni search "invoice from february" --top-k 5                       # command line
 omni upgrade                                                        # the latest version, from a terminal
-claude mcp add --transport http omni http://127.0.0.1:51234/mcp     # MCP
-curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february", "top_k": 5}'   # HTTP
+claude mcp add --scope user omni -- /Applications/Omni.app/Contents/Helpers/omni mcp   # MCP
+curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february", "top_k": 5}'   # HTTP, once it is on
 ```
 
-The `omni` command ships inside the app and reaches it over a private socket, so it needs no
-token. Settings > Serving links it into `/usr/local/bin`, enables the HTTP API on
-`127.0.0.1:51234` with the MCP endpoint at `/mcp`, and shows the SKILL.md that `omni skill` prints
-for agents.
+The `omni` command ships inside the app, at `/Applications/Omni.app/Contents/Helpers/omni`, and reaches
+it over a private socket, so it needs no server and no token. `brew install omni` puts it on the PATH. After
+an install from the DMG it is not there: Settings > Serving > Install links it into `/usr/local/bin`, and
+until then the full path does the same. `omni mcp` is the MCP server on stdin and stdout, and needs nothing
+turned on either.
+
+The HTTP API is off in a new install. Serve Omni over HTTP, in Settings > Serving, turns it on at
+`127.0.0.1:51234`, with the MCP endpoint at `/mcp` (`claude mcp add --scope user --transport http omni
+http://127.0.0.1:51234/mcp`). The same page shows the SKILL.md that `omni skill` prints for agents.
 
 Claude Desktop, which starts its servers as commands, takes `omni mcp`: open `omni-mcp-<version>.mcpb`
 from the [latest release](https://github.com/hanxiao/omni-macos/releases/latest), or copy the lines
-under Settings > Serving > MCP. It needs no HTTP server. Codex and Cursor start the same command:
+under Settings > Serving > MCP. Codex and Cursor start the same command:
 [how to connect each agent](https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/).
 
 As a plugin or a skill:
@@ -254,7 +259,7 @@ claude plugin install omni-macos@omni-macos
 # Codex
 codex plugin marketplace add hanxiao/omni-macos --sparse .agents --sparse plugins
 
-# agents that read SKILL.md
+# agents that read SKILL.md (it asks which; without a terminal, add --agent claude-code -y)
 npx skills add hanxiao/omni-macos
 ```
 

@@ -5717,3 +5717,44 @@ AFTER, the same scans and the same writes.
   12%, and four of the scans hold 239 to 362 pieces of text where the median holds 2. A scan of several hundred pages
   stands in front of the short ones behind it. Shortest first was not done: it changes which scans wait, not when the last
   one is read.
+
+## What a new install has, and the setup text that asked for more (2026-12-31)
+
+An agent was walked from the download to its first search by the text it is given: llms.txt and the README's Agents
+section, on 0.26.1 (0.25.4 differs on this path by translated strings only).
+
+- A NEW INSTALL HAS NO `omni` ON THE PATH AND NO HTTP SERVER, AND NEEDS NEITHER. The DMG holds Omni.app and a link to
+  /Applications, nothing that runs. Four Macs on 0.26.1, none of the three asked installed by Homebrew: no `omni` on the
+  PATH of any, and `/usr/local/bin` is root's on three, so Install asks for a password there. The Homebrew cask links it
+  (`binary`, into `$HOMEBREW_PREFIX/bin`; read in the cask, not run: its uninstall quits the installed app). Serving is
+  off until someone turns it on (`ServingController.enabled` starts false and only a click or a launch argument sets it).
+  That is read in the code: none of the four Macs has preferences that were never touched, three serve and one does not.
+  With both as they come, the command by its full path searches, `omni mcp` answers `initialize` in 13 ms, `tools/list`
+  in 11 and a search in 424 (one run), Claude Code lists it Connected, the README's plugin connects the same command, and
+  the skill of `npx skills add` and of the plugin names the full path 17 times and `omni` alone never.
+- THE TEXT ASKED FOR BOTH. Step 4 of llms.txt ran `omni skill` as a bare command: exit 127, and `... && omni skill >
+  ~/.claude/skills/omni-local-search/SKILL.md` leaves a file of 0 bytes behind it, which Claude Code does not list as a
+  skill and which the next `ls` shows as there. Step 5 named Claude Desktop, Codex and Cursor for the command and gave
+  Claude Code the HTTP address alone: `claude mcp add` answers "Added" with status 0, and `claude mcp list` "Failed to
+  connect - ECONNREFUSED". The four lines of the README's block fail one by one after a DMG install: 127, 127, not
+  connected, curl's 7. Controls: with a link in a folder on the PATH the bare commands run, and against an Omni that
+  serves (51299 on this Mac) the README's `curl` is a 200 and the HTTP server Connected. Nothing else is in the way.
+- THE TEXT NOW CARRIES ONLY WHAT RUNS AS A NEW INSTALL COMES. The full path wherever a step is run; the skill in a folder
+  of its own name (`search-mac-files`, as the app's sheet, the plugin and `npx skills` have it: Claude Code names a skill
+  by its folder, so the old text made a second one, `omni-local-search`); Claude Code on the command, `claude mcp add
+  --scope user omni -- .../omni mcp` (without the scope it is added for one project: a second project lists no server);
+  HTTP a step of its own behind a check, `curl -s 127.0.0.1:51234/health`. The README, the agents guide, the home
+  page's MCP line and the help page's answer on connecting a client say the same. `npx skills add` asks which agents and cancels without a terminal
+  (`SKILLS_PROMPT_REQUIRES_TTY`, status 1); with `--agent claude-code -y` it runs, and the README says so.
+- THE CHECK: `python3 Tools/site/llms-probe.py <new dir> [llms.txt]` runs every command in backticks of the setup steps
+  in a shell with no profile, `~` and the clients' configuration in the scratch dir. The text as published: 2 failed. The
+  text now: 0. So a step names no command that does not run as it stands (`omni skill` is "its `skill` command" there).
+  And an agent given each text and nothing else, one episode each (Sonnet, the same rules, a scratch home): the
+  published one ran 10 commands, one failed (127), the empty SKILL.md stood until it ran the full path, its HTTP server
+  failed and it found the command form by itself; the new one ran 7, none failed but the two checks that answer no.
+- NOT DONE, AND NOT MEASURED. `omni` waits 60 s and says "still loading (try again in a minute) or a version without
+  the command line (update Omni)" when Omni runs and has no socket. A first run that was not finished is that too (the
+  socket opens when a model is attached), and the text says so now; the command does not. Seen from the command's side
+  only, with a home that has no socket: no copy was driven through a first run. Settings > Serving > MCP gives Claude Code
+  the HTTP line, under "The server is stopped" when it is, and not the command. The search of step 3 covers linked Macs
+  before the text has said there are any (both agents remarked on it).

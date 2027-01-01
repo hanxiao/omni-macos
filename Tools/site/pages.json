@@ -1,31 +1,31 @@
 {
  "": {
-  "day": "2026-12-30",
-  "hash": "b9034ca1e166"
+  "day": "2026-12-31",
+  "hash": "601110691d9c"
  },
  "de/": {
-  "day": "2026-12-30",
-  "hash": "6f6d7481fdd2"
+  "day": "2026-12-31",
+  "hash": "9edb5870447a"
  },
  "de/benchmarks/": {
   "day": "2026-12-30",
   "hash": "337ea0f5bed4"
  },
  "de/help/": {
-  "day": "2026-12-30",
-  "hash": "1628690f026d"
+  "day": "2026-12-31",
+  "hash": "93ddd81bc6a1"
  },
  "es/": {
-  "day": "2026-12-30",
-  "hash": "7074beba4aa8"
+  "day": "2026-12-31",
+  "hash": "31a6fcc89b64"
  },
  "es/benchmarks/": {
   "day": "2026-12-30",
   "hash": "88ab3941cd72"
  },
  "es/help/": {
-  "day": "2026-12-30",
-  "hash": "a534c859d8b0"
+  "day": "2026-12-31",
+  "hash": "364c272ef253"
  },
  "films/": {
   "day": "2026-12-28",
@@ -72,16 +72,16 @@
   "hash": "07c7f1de89f2"
  },
  "fr/": {
-  "day": "2026-12-30",
-  "hash": "01d9d8bbcabd"
+  "day": "2026-12-31",
+  "hash": "5e6299439e46"
  },
  "fr/benchmarks/": {
   "day": "2026-12-30",
   "hash": "4e258f2d605c"
  },
  "fr/help/": {
-  "day": "2026-12-30",
-  "hash": "eac485ce9898"
+  "day": "2026-12-31",
+  "hash": "89da6954f2d7"
  },
  "guides/": {
   "day": "2026-12-28",
@@ -120,8 +120,8 @@
   "hash": "244c6ccc5db7"
  },
  "guides/search-mac-files-from-claude-codex-cursor/": {
-  "day": "2026-12-28",
-  "hash": "94bcf79d98c4"
+  "day": "2026-12-31",
+  "hash": "10641c793584"
  },
  "guides/search-scanned-pdfs-mac/": {
   "day": "2026-12-26",
@@ -140,55 +140,55 @@
   "hash": "4ab487d4c5ba"
  },
  "help/": {
-  "day": "2026-12-30",
-  "hash": "982d67228f9c"
+  "day": "2026-12-31",
+  "hash": "fa003d5caafd"
  },
  "ja/": {
-  "day": "2026-12-30",
-  "hash": "e285df3f433a"
+  "day": "2026-12-31",
+  "hash": "38642830dfeb"
  },
  "ja/benchmarks/": {
   "day": "2026-12-30",
   "hash": "6ea224ddc0ef"
  },
  "ja/help/": {
-  "day": "2026-12-30",
-  "hash": "a154800bcffe"
+  "day": "2026-12-31",
+  "hash": "5de522f284f6"
  },
  "ko/": {
-  "day": "2026-12-30",
-  "hash": "1a9d48a16ce1"
+  "day": "2026-12-31",
+  "hash": "731e5e6a6613"
  },
  "ko/benchmarks/": {
   "day": "2026-12-30",
   "hash": "14a48c29ce54"
  },
  "ko/help/": {
-  "day": "2026-12-30",
-  "hash": "a20860714dc3"
+  "day": "2026-12-31",
+  "hash": "38d0f33dfd09"
  },
  "zh-hans/": {
-  "day": "2026-12-30",
-  "hash": "4b04fdca2903"
+  "day": "2026-12-31",
+  "hash": "a5c9237b9257"
  },
  "zh-hans/benchmarks/": {
   "day": "2026-12-30",
   "hash": "51d3ea1870f1"
  },
  "zh-hans/help/": {
-  "day": "2026-12-30",
-  "hash": "0b30efd8c63e"
+  "day": "2026-12-31",
+  "hash": "d328e69bfdc1"
  },
  "zh-hant/": {
-  "day": "2026-12-30",
-  "hash": "4e592b069ff3"
+  "day": "2026-12-31",
+  "hash": "d525bff97f2a"
  },
  "zh-hant/benchmarks/": {
   "day": "2026-12-30",
   "hash": "6938ffa466dc"
  },
  "zh-hant/help/": {
-  "day": "2026-12-30",
-  "hash": "c9cdc679319c"
+  "day": "2026-12-31",
+  "hash": "432cd7877e28"
  }
 }

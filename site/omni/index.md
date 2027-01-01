@@ -56,11 +56,11 @@ Claude Code, Codex or any other agent can search your files, read them at a page
 
 - Ask your agent to set it up: `Read https://hanxiao.io/omni/llms.txt and set up Omni as your local file search.`
 - Command line, for any shell or agent: `omni search "invoice from february" --top-k 5`
-- MCP, for Claude Code and other clients: `claude mcp add --transport http omni http://127.0.0.1:51234/mcp`
+- MCP, for Claude Code and other clients: `claude mcp add --scope user omni -- /Applications/Omni.app/Contents/Helpers/omni mcp`
 - HTTP: `curl 127.0.0.1:51234/v1/search -d '{"query": "invoice from february"}'`
 - A skill file, for agents that read them: `omni skill`
 
-Settings > Serving puts `omni` on your PATH and turns on MCP and HTTP. The HTTP server also speaks the OpenAI, Jina, Cohere and Gemini embedding formats.
+Settings > Serving puts `omni` on your PATH and turns on HTTP. The HTTP server also speaks the OpenAI, Jina, Cohere and Gemini embedding formats.
 
 - `search`: Ranks files by meaning, with filters and paging.
 - `search_inline`: Ranks passages inside the files or folders you name.
@@ -274,13 +274,13 @@ The same benchmark on 5 Macs, on an index of 946,568 passages, Omni v0.25.2.
 
 **What does Serving do?** It runs a local HTTP server (default port 51234) with /v1/search, embedding endpoints, OCR endpoints, source management under /v1/sources, and an MCP endpoint at /mcp. Turn it on in Settings > Serving or with the toolbar's network button.
 
-**How do I connect Claude Code or another MCP client?** In Settings > Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni http://127.0.0.1:51234/mcp. Claude Desktop installs Omni from the .mcpb file of the latest release instead, and needs no server.
+**How do I connect Claude Code or another MCP client?** Claude Code needs nothing turned on: claude mcp add --scope user omni -- /Applications/Omni.app/Contents/Helpers/omni mcp. Claude Desktop installs Omni from the .mcpb file of the latest release, and needs no server either. For a client that connects over HTTP, turn on Serve Omni over HTTP in Settings > Serving, then click MCP there for a ready-made config.
 
 **Which MCP tools are available?** Twelve: search, search_inline, read_file, file_status, tag_image, ocr, decide (while the decision model is installed), get_linked_file, list_sources, add_source, pause_source, and remove_source. They return paths, scores, the passage that matched, tags, and transcripts; read_file returns a document's text by page, line, or offset, including Word, Pages, Keynote, PowerPoint, Excel, and Numbers files, a slide or a sheet at a time, and an image as a JPEG.
 
 **What does the decide tool do?** It asks jina-decision-v1 about a text or JSON and returns a probability for every answer: yes or no, one of your options, or a level on a scale. Agents use it to check a command before running it, screen a page for injected instructions, or rank a list by a question. The model is an optional 16.1 GB download for Macs with 32 GB of memory or more, and it is also served at /v1/decisions.
 
-**What is the SKILL.md button for?** It shows a skill file for agents that follow written instructions, generated from Omni's own tool definitions so it always matches the app. It tells the agent to use the omni command line, which works whether or not the server is on. Save it where your agent reads skills, such as ~/.claude/skills/omni-local-search/SKILL.md, or print it with omni skill.
+**What is the SKILL.md button for?** It shows a skill file for agents that follow written instructions, generated from Omni's own tool definitions so it always matches the app. It tells the agent to use the omni command line, which works whether or not the server is on. Save it where your agent reads skills, such as ~/.claude/skills/search-mac-files/SKILL.md, or print it with omni skill.
 
 **Can I use Omni from Shortcuts, Siri, or Spotlight?** Yes. Shortcuts has Search Files by Meaning, which returns files with the passage that matched without opening Omni, plus Search in Omni and Find Similar in Omni, which open the window. Make Find Similar a Quick Action to get it in Finder's context menu. Services > Search in Omni searches for text selected in any app.
 

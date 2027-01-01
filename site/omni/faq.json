@@ -423,7 +423,7 @@
     },
     {
      "q": "How do I connect Claude Code or another MCP client?",
-     "a": "In Settings > Serving, click MCP for a ready-made config, for example: claude mcp add --transport http omni http://127.0.0.1:51234/mcp. Claude Desktop installs Omni from the .mcpb file of the latest release instead, and needs no server.",
+     "a": "Claude Code needs nothing turned on: claude mcp add --scope user omni -- /Applications/Omni.app/Contents/Helpers/omni mcp. Claude Desktop installs Omni from the .mcpb file of the latest release, and needs no server either. For a client that connects over HTTP, turn on Serve Omni over HTTP in Settings > Serving, then click MCP there for a ready-made config.",
      "shortcut": ""
     },
     {
@@ -438,7 +438,7 @@
     },
     {
      "q": "What is the SKILL.md button for?",
-     "a": "It shows a skill file for agents that follow written instructions, generated from Omni's own tool definitions so it always matches the app. It tells the agent to use the omni command line, which works whether or not the server is on. Save it where your agent reads skills, such as ~/.claude/skills/omni-local-search/SKILL.md, or print it with omni skill.",
+     "a": "It shows a skill file for agents that follow written instructions, generated from Omni's own tool definitions so it always matches the app. It tells the agent to use the omni command line, which works whether or not the server is on. Save it where your agent reads skills, such as ~/.claude/skills/search-mac-files/SKILL.md, or print it with omni skill.",
      "shortcut": ""
     },
     {

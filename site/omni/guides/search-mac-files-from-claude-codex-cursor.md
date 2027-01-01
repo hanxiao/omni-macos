@@ -6,18 +6,20 @@ An agent on your Mac can list folders and look for exact words. It cannot look f
 
 First install Omni with `brew install omni`, open it once and add the folders the agent may search. Then:
 
-**Claude Code, as a skill.** No server and nothing to turn on. The skill tells Claude to use the `omni` command.
+**Claude Code, as a skill.** No server and nothing to turn on. The skill tells Claude to use the `omni` command, by its full path inside the app.
 
 ```
 mkdir -p ~/.claude/skills/search-mac-files
 curl -fsSL https://hanxiao.io/omni/SKILL.md -o ~/.claude/skills/search-mac-files/SKILL.md
 ```
 
-**Claude Code, over MCP.** Turn on Settings > Serving in Omni, then:
+**Claude Code, over MCP.** Nothing to turn on here either:
 
 ```
-claude mcp add --transport http omni http://127.0.0.1:51234/mcp
+claude mcp add --scope user omni -- /Applications/Omni.app/Contents/Helpers/omni mcp
 ```
+
+Over HTTP instead, turn on Serve Omni over HTTP in Settings > Serving first. It is off in a new install. Then `claude mcp add --scope user --transport http omni http://127.0.0.1:51234/mcp`. `--scope user` adds it for every project, not only the folder you are in.
 
 **Claude Desktop.** Download `omni-mcp-<version>.mcpb` from the [latest release](https://github.com/hanxiao/omni-macos/releases/latest) and double-click it. Omni does not have to be serving.
 
@@ -37,7 +39,7 @@ codex mcp add omni -- /Applications/Omni.app/Contents/Helpers/omni mcp
 }
 ```
 
-**Scripts.** `omni search "invoice from february" --json`, or `POST http://127.0.0.1:51234/v1/search` with Serving on.
+**Scripts.** `omni search "invoice from february" --json`, or `POST http://127.0.0.1:51234/v1/search` with Serve Omni over HTTP on. `brew install omni` puts `omni` on the PATH; after an install from the DMG, Settings > Serving > Install does, and until then it is `/Applications/Omni.app/Contents/Helpers/omni`.
 
 Or let the agent do it: tell it to read [llms.txt](https://hanxiao.io/omni/llms.txt).
 
@@ -63,4 +65,4 @@ We gave Claude 24 questions whose answers are inside files, with Omni’s tools 
 - The server answers this Mac only. Access from the local network has to be turned on and always needs a token.
 - Something it cannot find may just not be indexed yet. Agents can ask with `file_status`.
 
-Last changed 2026-12-28. https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/
+Last changed 2026-12-31. https://hanxiao.io/omni/guides/search-mac-files-from-claude-codex-cursor/
